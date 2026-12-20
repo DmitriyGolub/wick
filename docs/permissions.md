@@ -11,6 +11,8 @@ wick decides for every tool call whether to run it, ask you first, or refuse. Th
 | `auto-edit` | the above and edits inside the project | commands that can change something | nothing |
 | `yolo` | everything | writes outside the project | `deny` rules |
 
+MCP tools have no mode of their own: they ask in `ask` and `auto-edit` and run in `yolo`. In `plan` they are refused, except tools the server marks with `readOnlyHint`; those ask, because the hint comes from the server and wick can't check it.
+
 Read-only commands are `ls`, `cat`, `head`, `tail`, `wc`, `rg`, `grep`, `pwd`, `echo`, `which`, `file`, `stat`, `find` without `-exec` and `-delete`, and `git status`, `git diff`, `git log`, `git show`, `git branch`.
 
 Set the mode per run:
@@ -39,7 +41,7 @@ deny  = ["bash(git push*)", "read(secrets/**)"]
 
 - For `bash` the pattern is the command. A trailing `*` means "and anything after it": `bash(git status*)` matches `git status -s` but not `git push`.
 - For `read`, `write` and `edit` the pattern is a path inside the project. A `read` of several files is checked file by file, and one denied file denies the whole call. `*` stays within one folder, `**` crosses folders: `edit(src/**)` covers `src/a/b.rs`.
-- MCP tools are written `mcp.server.tool`.
+- MCP tools are written `mcp__server__tool`, or `mcp.server.tool`. `mcp__server` and `mcp__server__*` cover every tool of a server. The pattern is matched against the call's arguments as compact JSON, and `*` stands for any text: `mcp__github__search({"query":"repo:me/*})`.
 
 Order:
 

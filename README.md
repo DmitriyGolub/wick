@@ -102,6 +102,23 @@ Without `-m`, wick takes `model` from `~/.config/wick/config.toml` or the first 
 | OpenRouter, OpenAI, Groq, DeepSeek, Gemini | `-m provider/model` and the provider's `*_API_KEY` |
 | Any OpenAI-compatible server | `[providers.name]` with `base_url` in the config |
 
+## MCP servers
+
+wick starts the MCP servers from the config and gives their tools to the model as `mcp__server__tool`. Only stdio servers and only tools for now.
+
+```toml
+[mcp.servers.time]
+command = "uvx"
+args = ["mcp-server-time"]
+env = { TZ = "UTC" }
+startup_timeout_secs = 30   # default
+timeout_secs = 600          # one call, default
+```
+
+A server that doesn't start in time is marked failed and wick goes on without it. `/status` shows every server. Esc stops a running call.
+
+A project's `.mcp.json` runs programs chosen by whoever wrote the repository, so wick reads it only for folders you list in your own config: `[mcp] trusted_projects = ["~/code/app"]`.
+
 ## Permissions
 
 wick asks before anything that can change your project. Reading files and commands like `ls`, `git status` or `rg` run without asking. Modes, rules and `--no-ask` are in [docs/permissions.md](docs/permissions.md).
