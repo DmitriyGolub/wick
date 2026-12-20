@@ -6,12 +6,14 @@ mod edit;
 mod files;
 mod glob;
 mod grep;
+mod output;
 mod read;
 mod spec;
 mod undo;
 mod write;
 
 pub use context::{Limits, ToolContext};
+pub use output::shorten;
 pub use spec::specs;
 pub use undo::{Checkpoints, Plan};
 

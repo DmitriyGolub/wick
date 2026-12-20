@@ -10,6 +10,8 @@ pub struct Limits {
     pub read_lines: usize,
     pub read_bytes: usize,
     pub bash_output_chars: usize,
+    /// What an MCP tool may return before the middle is cut and saved to a file.
+    pub mcp_output_chars: usize,
     pub bash_timeout_secs: u64,
     pub bash_timeout_max_secs: u64,
 }
@@ -20,6 +22,7 @@ impl Default for Limits {
             read_lines: 2000,
             read_bytes: 51_200,
             bash_output_chars: 12_000,
+            mcp_output_chars: 12_000,
             bash_timeout_secs: 120,
             bash_timeout_max_secs: 600,
         }
