@@ -17,6 +17,7 @@ mod web;
 mod write;
 
 pub use context::{Limits, ToolContext};
+pub use glob::project_files;
 pub use image::{NAME as IMAGE_TOOL, spec as image_spec};
 pub use output::shorten;
 pub use sandbox::{Sandbox, SandboxMode};

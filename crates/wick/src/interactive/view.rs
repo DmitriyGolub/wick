@@ -3,7 +3,7 @@
 use unicode_width::UnicodeWidthChar;
 
 use super::Interface;
-use super::screen::{Live, terminal_width};
+use super::screen::{Live, terminal_height, terminal_width};
 use crate::render;
 use crate::style::Color;
 
@@ -11,6 +11,39 @@ const PROMPT: &str = "❯ ";
 const RULE: &str = "─";
 
 pub fn live(interface: &Interface) -> Live {
+    let painter = interface.painter;
+    let mut lines = activity_lines(interface);
+    let width = terminal_width();
+    let rule = painter.paint(Color::Stem, &RULE.repeat(width.saturating_sub(1)));
+    let most_rows = terminal_height().saturating_sub(4).max(1);
+    let (input, input_row, column) = input_rows(interface, most_rows);
+    let mut bottom = vec![rule.clone()];
+    for (index, row) in input.iter().enumerate() {
+        let lead = if index == 0 {
+            painter.paint(Color::Moss, PROMPT)
+        } else {
+            " ".repeat(PROMPT.chars().count())
+        };
+        bottom.push(lead + row);
+    }
+    bottom.extend([rule, footer(interface)]);
+    let mut choices = choice_lines(interface);
+    let room = terminal_height().saturating_sub(1 + bottom.len());
+    fit_to_height(&mut lines, &mut choices, interface.completion_index, room);
+    lines.extend(choices);
+    let cursor_row = lines.len() + 1 + input_row;
+    let cursor_column = PROMPT.chars().count() + column;
+    lines.extend(bottom);
+    Live {
+        lines,
+        cursor_row,
+        cursor_column,
+    }
+}
+
+/// What is happening above the input: the thought, the answer line, the running tool, queued
+/// prompts, the status or a question, and news of an update.
+fn activity_lines(interface: &Interface) -> Vec<String> {
     let painter = interface.painter;
     let mut lines = Vec::new();
     if let Some(thinking) = &interface.thinking {
@@ -55,19 +88,19 @@ pub fn live(interface: &Interface) -> Live {
             painter.paint(Color::Amber, news)
         ));
     }
-    lines.extend(choice_lines(interface));
-    let rule = painter.paint(Color::Stem, &RULE.repeat(width.saturating_sub(1)));
-    lines.push(rule.clone());
-    let cursor_row = lines.len();
-    let (input, cursor_column) = input_line(interface);
-    lines.push(format!("{}{input}", painter.paint(Color::Moss, PROMPT)));
-    lines.push(rule);
-    lines.push(footer(interface));
-    Live {
-        lines,
-        cursor_row,
-        cursor_column,
-    }
+    lines
+}
+
+/// Keeps the lines above the input within `room` rows, so the live area never scrolls into the
+/// scrollback: the selected choice and its neighbours first, then the newest lines above them.
+fn fit_to_height(above: &mut Vec<String>, choices: &mut Vec<String>, selected: usize, room: usize) {
+    let selected = selected.min(choices.len().saturating_sub(1));
+    let shown = room.min(choices.len());
+    let start = (selected + 1).saturating_sub(shown).min(choices.len());
+    choices.drain(..start);
+    choices.truncate(shown);
+    let excess = above.len().saturating_sub(room - choices.len());
+    above.drain(..excess);
 }
 
 /// The `/` list above the input, the picked line marked.
@@ -133,34 +166,66 @@ fn status_line(interface: &Interface) -> Option<String> {
     super::status::working_lines(interface)
 }
 
-/// The input text, scrolled so the cursor stays visible, and the cursor column.
-fn input_line(interface: &Interface) -> (String, usize) {
+/// The input as rows, the row the cursor is on and its column after the prompt.
+fn input_rows(interface: &Interface, most_rows: usize) -> (Vec<String>, usize, usize) {
     if let Some((query, found)) = interface.editor.search_view() {
         let label = format!("search: {query}");
-        let column = PROMPT.chars().count() + width_of(&label.chars().collect::<Vec<_>>());
+        let column = width_of(&label.chars().collect::<Vec<_>>());
         let shown = format!(
             "{label}  {}",
             interface
                 .painter
                 .paint(Color::Dim, &found.replace('\n', " ↵ "))
         );
-        return (shown, column);
+        return (vec![shown], 0, column);
     }
-    let characters: Vec<char> = interface
-        .editor
-        .text()
-        .chars()
-        .map(|character| if character == '\n' { '↵' } else { character })
+    let characters: Vec<char> = interface.editor.text().chars().collect();
+    let room = terminal_width().saturating_sub(PROMPT.chars().count() + 1);
+    wrap_input(&characters, interface.editor.cursor(), room, most_rows)
+}
+
+/// Each line of the text wrapped at `room` columns, kept to `most_rows` rows that hold the
+/// cursor, with the cursor's row and column among them.
+fn wrap_input(
+    characters: &[char],
+    cursor: usize,
+    room: usize,
+    most_rows: usize,
+) -> (Vec<String>, usize, usize) {
+    let mut rows = vec![String::new()];
+    let mut column = 0;
+    let mut at = None;
+    for (index, character) in characters.iter().enumerate() {
+        let width = character.width().unwrap_or(0);
+        if *character != '\n' && column + width > room {
+            rows.push(String::new());
+            column = 0;
+        }
+        if index == cursor {
+            at = Some((rows.len() - 1, column));
+        }
+        if *character == '\n' {
+            rows.push(String::new());
+            column = 0;
+        } else if let Some(row) = rows.last_mut() {
+            row.push(*character);
+            column += width;
+        }
+    }
+    let (row, column) = at.unwrap_or_else(|| {
+        if column >= room {
+            rows.push(String::new());
+            column = 0;
+        }
+        (rows.len() - 1, column)
+    });
+    let first = (row + 1).saturating_sub(most_rows.max(1));
+    let shown = rows
+        .into_iter()
+        .skip(first)
+        .take(most_rows.max(1))
         .collect();
-    let cursor = interface.editor.cursor();
-    let room = terminal_width().saturating_sub(PROMPT.chars().count() + 2);
-    let mut start = 0;
-    while width_of(&characters[start..cursor]) > room {
-        start += 1;
-    }
-    let shown: String = characters[start..].iter().collect();
-    let column = PROMPT.chars().count() + width_of(&characters[start..cursor]);
-    (shown, column)
+    (shown, row - first, column)
 }
 
 fn width_of(characters: &[char]) -> usize {
@@ -171,6 +236,12 @@ fn width_of(characters: &[char]) -> usize {
 }
 
 fn footer(interface: &Interface) -> String {
+    if let Some(super::keys::Pending::Quit { key, at }) = interface.pending
+        && at.elapsed() < super::keys::QUIT_WINDOW
+    {
+        let hint = format!("  press {key} again to quit");
+        return interface.painter.paint(Color::Amber, &hint);
+    }
     let tokens = interface.usage.input + interface.usage.cache_read + interface.usage.output;
     let minutes = interface.opened.elapsed().as_secs() / 60;
     let context = match interface.window.filter(|window| *window > 0) {
@@ -197,4 +268,45 @@ fn footer(interface: &Interface) -> String {
         text.push_str(&remote);
     }
     interface.painter.paint(Color::Dim, &text)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn numbered(prefix: &str, count: usize) -> Vec<String> {
+        (0..count).map(|index| format!("{prefix}{index}")).collect()
+    }
+
+    #[test]
+    fn wraps_long_lines_and_breaks_at_newlines() {
+        let text: Vec<char> = "abcdefgh\nij".chars().collect();
+        let (rows, row, column) = wrap_input(&text, text.len(), 5, 10);
+        assert_eq!(rows, ["abcde", "fgh", "ij"]);
+        assert_eq!((row, column), (2, 2));
+        let (rows, row, column) = wrap_input(&text, 5, 5, 10);
+        assert_eq!((rows.len(), row, column), (3, 1, 0));
+        let (rows, row, column) = wrap_input(&text, 0, 5, 2);
+        assert_eq!(rows, ["abcde", "fgh"]);
+        assert_eq!((row, column), (0, 0));
+        let full: Vec<char> = "abcde".chars().collect();
+        assert_eq!(
+            wrap_input(&full, 5, 5, 10),
+            (vec!["abcde".into(), String::new()], 1, 0)
+        );
+    }
+
+    #[test]
+    fn keeps_the_selected_choice_and_the_newest_lines_within_the_room() {
+        let mut above = numbered("status", 3);
+        let mut choices = numbered("choice", 8);
+        fit_to_height(&mut above, &mut choices, 6, 4);
+        assert_eq!(above.len(), 0);
+        assert_eq!(choices, ["choice3", "choice4", "choice5", "choice6"]);
+        let mut above = numbered("status", 5);
+        let mut choices = numbered("choice", 2);
+        fit_to_height(&mut above, &mut choices, 0, 4);
+        assert_eq!(above, ["status3", "status4"]);
+        assert_eq!(choices.len(), 2);
+    }
 }

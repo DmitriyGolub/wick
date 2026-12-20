@@ -4,8 +4,10 @@ use std::sync::atomic::Ordering;
 use std::time::Instant;
 
 use wick_agent::bus::Answer;
+use wick_agent::permissions::Decision;
 use wick_wire::{ContentBlock, Message, Role};
 
+use super::host::Session;
 use super::{Block, Interface, commands, host};
 use crate::render;
 use crate::style::Color;
@@ -39,6 +41,10 @@ impl Interface {
             commands::run(self, prompt);
             return;
         }
+        if let Some(command) = prompt.strip_prefix('!') {
+            self.shell(command.trim());
+            return;
+        }
         self.send(prompt, None);
     }
 
@@ -65,6 +71,11 @@ impl Interface {
             .mode_note(&session.agent.history)
             .map(|note| ContentBlock::Text { text: note.into() })
             .into_iter()
+            .chain(
+                self.shell_notes
+                    .drain(..)
+                    .map(|text| ContentBlock::Text { text }),
+            )
             .chain(note.map(|text| ContentBlock::Text { text }))
             .collect();
         content.push(ContentBlock::Text {
@@ -76,6 +87,44 @@ impl Interface {
             content,
         };
         host::start_turn(session, message, self.sender.clone());
+    }
+
+    /// `!command`: runs it as the bash tool would, under the same deny rules and mode; the user
+    /// typed it, so it does not ask. Command and output go to the model with the next prompt.
+    fn shell(&mut self, command: &str) {
+        let Some(session) = self.session.take() else {
+            return;
+        };
+        let arguments = serde_json::json!({ "command": command });
+        let decision = session
+            .agent
+            .permissions
+            .decide("bash", &arguments, &session.agent.root);
+        if let Decision::Deny(reason) = decision {
+            self.session = Some(session);
+            self.say(&format!("not run: {reason}"));
+            return;
+        }
+        self.cancel.store(false, Ordering::Relaxed);
+        self.turn_started = Some(Instant::now());
+        self.running_tool = Some(("bash".into(), command.to_owned()));
+        host::start_shell(session, command.to_owned(), self.sender.clone());
+    }
+
+    pub(super) fn shell_done(
+        &mut self,
+        session: Box<Session>,
+        command: &str,
+        output: &str,
+        is_error: bool,
+    ) {
+        self.session = Some(session);
+        self.turn_started = None;
+        self.tool_done(Some(command.to_owned()), "bash", output, is_error);
+        self.running_tool = None;
+        self.finished.push(String::new());
+        self.shell_notes
+            .push(format!("I ran this command myself:\n$ {command}\n{output}"));
     }
 
     pub(super) fn answer(&mut self, answer: Answer) {

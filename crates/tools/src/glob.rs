@@ -21,10 +21,10 @@ pub fn run(arguments: &Value, context: &ToolContext) -> ToolOutput {
         Err(error) => return ToolOutput::error(error),
     };
     let mut files: Vec<(SystemTime, String)> = WalkBuilder::new(&base)
-        .overrides(filter)
         .build()
         .flatten()
         .filter(|entry| entry.path().is_file())
+        .filter(|entry| filter.matched(entry.path(), false).is_whitelist())
         .map(|entry| {
             let modified = entry
                 .metadata()
@@ -50,6 +50,24 @@ pub fn run(arguments: &Value, context: &ToolContext) -> ToolOutput {
         output.push(format!("… {total} files, showing the newest {MAX_FILES}"));
     }
     ToolOutput::ok(output.join("\n"))
+}
+
+/// Files under `root` that the ignore and hidden rules let through, relative to it, at most
+/// `limit` of them; for `@` mentions in the interface.
+pub fn project_files(root: &Path, limit: usize) -> Vec<String> {
+    WalkBuilder::new(root)
+        .build()
+        .flatten()
+        .filter(|entry| entry.file_type().is_some_and(|kind| kind.is_file()))
+        .filter_map(|entry| {
+            entry
+                .path()
+                .strip_prefix(root)
+                .ok()
+                .map(|path| path.to_string_lossy().replace('\\', "/"))
+        })
+        .take(limit)
+        .collect()
 }
 
 pub fn overrides(base: &Path, pattern: &str) -> Result<Override, String> {

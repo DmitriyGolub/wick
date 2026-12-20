@@ -23,7 +23,7 @@ pub fn edit_in_editor(interface: &mut Interface) {
             }
         });
     let file = std::env::temp_dir().join(format!("wick-prompt-{}.md", std::process::id()));
-    if std::fs::write(&file, interface.editor.text()).is_err() {
+    if std::fs::write(&file, interface.editor.expanded()).is_err() {
         interface.say("cannot write a temporary file for the editor");
         return;
     }

@@ -1,5 +1,9 @@
 //! The model's markdown, line by line, as terminal text: headings, bold, inline code, lists,
-//! tables and code blocks. No syntax colors, and the markers themselves are not shown.
+//! tables and code blocks. No syntax colors, and the markers themselves are not shown. Links
+//! become OSC 8 hyperlinks when stdout is a terminal.
+
+use std::io::IsTerminal;
+use std::sync::OnceLock;
 
 use unicode_width::UnicodeWidthChar;
 
@@ -15,6 +19,10 @@ enum Look {
     Bold,
     Code,
     Heading,
+    /// The text of a link.
+    Link,
+    /// Where the link that follows goes; takes no room on screen.
+    Target,
 }
 
 /// Remembers whether the next line is inside a fenced code block, and the rows of a table
@@ -174,6 +182,7 @@ fn table_as_list(painter: Painter, rows: &[Vec<String>], width: usize) -> Vec<St
 fn plain_spans(text: &str) -> String {
     spans(text, Look::Plain)
         .into_iter()
+        .filter(|(_, look)| *look != Look::Target)
         .map(|(text, _)| text)
         .collect()
 }
@@ -206,11 +215,46 @@ fn numbered(line: &str) -> Option<(&str, &str)> {
     Some((&line[..=digits], rest))
 }
 
-/// Splits on `**` and backticks into styled runs; unmatched markers stay as text.
+fn hyperlinks() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| std::io::stdout().is_terminal())
+}
+
 fn spans(text: &str, base: Look) -> Vec<(String, Look)> {
+    spans_with(text, base, hyperlinks())
+}
+
+/// `[label](url)` in `text`: where it starts, the label, the address and where it ends.
+fn find_link(text: &str) -> Option<(usize, &str, &str, usize)> {
+    let mut from = 0;
+    while let Some(offset) = text[from..].find('[') {
+        let start = from + offset;
+        let found = text[start..].find("](").and_then(|close| {
+            let label = &text[start + 1..start + close];
+            let url_start = start + close + 2;
+            let url_length = text[url_start..].find(')')?;
+            let url = &text[url_start..url_start + url_length];
+            let usable = !label.is_empty()
+                && !label.contains('[')
+                && url.contains("://")
+                && !url.contains(char::is_whitespace);
+            usable.then_some((start, label, url, url_start + url_length + 1))
+        });
+        if found.is_some() {
+            return found;
+        }
+        from = start + 1;
+    }
+    None
+}
+
+/// Splits on `**` and backticks into styled runs, and on links when `links` is set; unmatched
+/// markers stay as text.
+fn spans_with(text: &str, base: Look, links: bool) -> Vec<(String, Look)> {
     let mut runs: Vec<(String, Look)> = Vec::new();
     let mut rest = text;
     while !rest.is_empty() {
+        let link = find_link(rest).filter(|_| links);
         let next = [("`", Look::Code), ("**", Look::Bold)]
             .into_iter()
             .filter_map(|(marker, look)| {
@@ -219,6 +263,17 @@ fn spans(text: &str, base: Look) -> Vec<(String, Look)> {
                 Some((start, marker, look, end))
             })
             .min_by_key(|(start, ..)| *start);
+        if let Some((start, label, url, end)) = link
+            && next.is_none_or(|(marker_start, ..)| start < marker_start)
+        {
+            if start > 0 {
+                runs.push((rest[..start].to_owned(), base));
+            }
+            runs.push((url.to_owned(), Look::Target));
+            runs.push((label.to_owned(), Look::Link));
+            rest = &rest[end..];
+            continue;
+        }
         let Some((start, marker, look, length)) = next else {
             runs.push((rest.to_owned(), base));
             break;
@@ -240,6 +295,12 @@ fn wrap_spans(runs: &[(String, Look)], width: usize) -> Vec<Vec<(String, Look)>>
     let mut lines = vec![Vec::new()];
     let mut used = 0;
     for (text, look) in runs {
+        if *look == Look::Target {
+            if let Some(line) = lines.last_mut() {
+                line.push((text.clone(), Look::Target));
+            }
+            continue;
+        }
         for word in text.split_inclusive(' ') {
             let word_width = text_width(word.trim_end());
             if used > 0 && used + word_width > width {
@@ -281,15 +342,36 @@ fn trim_line_end(line: Option<&mut Vec<(String, Look)>>) {
     }
 }
 
+/// OSC 8: the text between an opening with an address and an empty closing is a link.
+const LINK_END: &str = "\x1b]8;;\x1b\\";
+
 fn paint_spans(painter: Painter, runs: &[(String, Look)]) -> String {
-    runs.iter()
-        .map(|(text, look)| match look {
-            Look::Plain => text.clone(),
-            Look::Bold => painter.bold(None, text),
-            Look::Heading => painter.bold(Some(Color::Leaf), text),
-            Look::Code => painter.paint(Color::Added, text),
-        })
-        .collect()
+    let mut output = String::new();
+    let mut open = false;
+    for (text, look) in runs {
+        match look {
+            Look::Plain => output.push_str(text),
+            Look::Bold => output.push_str(&painter.bold(None, text)),
+            Look::Heading => output.push_str(&painter.bold(Some(Color::Leaf), text)),
+            Look::Code => output.push_str(&painter.paint(Color::Added, text)),
+            Look::Target => {
+                output.push_str("\x1b]8;;");
+                output.push_str(text);
+                output.push_str("\x1b\\");
+                open = true;
+            }
+            Look::Link => {
+                output.push_str(&painter.paint(Color::Leaf, text));
+                if std::mem::take(&mut open) {
+                    output.push_str(LINK_END);
+                }
+            }
+        }
+    }
+    if open {
+        output.push_str(LINK_END);
+    }
+    output
 }
 
 fn text_width(text: &str) -> usize {
@@ -300,6 +382,29 @@ fn text_width(text: &str) -> usize {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn links_become_hyperlinks_that_take_only_the_label_room() {
+        let runs = super::spans_with(
+            "see [the docs](https://example.com/a) and [x](not a url)",
+            super::Look::Plain,
+            true,
+        );
+        let painted = super::paint_spans(crate::style::Painter::plain(), &runs);
+        assert_eq!(
+            painted,
+            "see \x1b]8;;https://example.com/a\x1b\\the docs\x1b]8;;\x1b\\ and [x](not a url)"
+        );
+        let lines = super::wrap_spans(&runs, 12);
+        let first: String = lines[0]
+            .iter()
+            .filter(|(_, look)| *look != super::Look::Target)
+            .map(|(text, _)| text.as_str())
+            .collect();
+        assert_eq!(first.trim_end(), "see the docs");
+        let plain = super::spans_with("[a](https://b.c)", super::Look::Plain, false);
+        assert_eq!(plain, [("[a](https://b.c)".to_owned(), super::Look::Plain)]);
+    }
+
     #[test]
     fn a_table_is_drawn_when_it_ends() {
         let painter = crate::style::Painter::plain();

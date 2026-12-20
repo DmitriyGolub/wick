@@ -24,6 +24,8 @@ pub enum Message {
         is_error: bool,
     },
     Update(String),
+    /// SIGTERM or SIGHUP arrived: leave as on quit, with the signal's exit status.
+    Signal(i32),
     Model(wick_wire::ModelFacts),
     /// The `/model` list, gathered in the background.
     Models {
@@ -40,6 +42,13 @@ pub enum Message {
         session: Box<Session>,
         end: TurnEnd,
     },
+    /// A `!command` the user ran finished; the session comes back with it.
+    ShellDone {
+        session: Box<Session>,
+        command: String,
+        output: String,
+        is_error: bool,
+    },
     Compacted {
         session: Box<Session>,
         result: Result<Compaction, WireError>,
@@ -53,6 +62,24 @@ pub struct Session {
     pub tools: Arc<ToolContext>,
     pub checkpoints: Checkpoints,
     pub servers: Servers,
+}
+
+impl Session {
+    pub fn start(
+        agent: Agent,
+        tools: Arc<ToolContext>,
+        servers: wick_plugins::mcp::Servers,
+    ) -> Box<Self> {
+        Box::new(Self {
+            checkpoints: wick_tools::Checkpoints::new(
+                crate::paths::Paths::detect().snapshots(&agent.root),
+                agent.root.clone(),
+            ),
+            agent,
+            tools,
+            servers,
+        })
+    }
 }
 
 struct ChannelHost<'session> {
@@ -151,6 +178,20 @@ pub fn start_turn(mut session: Box<Session>, prompt: wick_wire::Message, sender:
             session_ref.agent.run_turn_with(prompt, &mut host)
         };
         let _ = sender.send(Message::TurnDone { session, end });
+    });
+}
+
+/// Runs a command the user typed after `!` on a new thread, with the tools' sandbox and limits.
+pub fn start_shell(session: Box<Session>, command: String, sender: Sender<Message>) {
+    std::thread::spawn(move || {
+        let arguments = serde_json::json!({ "command": command });
+        let output = wick_tools::run("bash", &arguments, &session.tools);
+        let _ = sender.send(Message::ShellDone {
+            session,
+            command,
+            output: output.text,
+            is_error: output.is_error,
+        });
     });
 }
 

@@ -16,6 +16,7 @@ crossterm = "0.29.0"
 ctrlc = "3.5.4"
 serde.workspace = true
 serde_json.workspace = true
+signal-hook = "0.3.18"
 toml = "1.2.3"
 unicode-width = "0.2.3"
 wick-agent.workspace = true

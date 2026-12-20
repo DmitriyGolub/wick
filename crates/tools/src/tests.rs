@@ -77,3 +77,42 @@ fn grep_and_glob_respect_gitignore() {
         "main.rs"
     );
 }
+
+#[test]
+fn project_files_skip_ignored_and_hidden_ones() {
+    let (directory, _context) = setup();
+    std::fs::create_dir(directory.path().join(".git")).unwrap();
+    std::fs::write(directory.path().join(".gitignore"), "build/\n").unwrap();
+    std::fs::create_dir(directory.path().join("build")).unwrap();
+    std::fs::write(directory.path().join("build/out.o"), "").unwrap();
+    std::fs::create_dir(directory.path().join("src")).unwrap();
+    std::fs::write(directory.path().join("src/lib.rs"), "").unwrap();
+    assert_eq!(project_files(directory.path(), 10), ["src/lib.rs"]);
+    assert_eq!(project_files(directory.path(), 0).len(), 0);
+}
+
+#[test]
+fn glob_everything_still_skips_ignored_and_hidden_files() {
+    let (directory, context) = setup();
+    std::fs::create_dir(directory.path().join(".git")).unwrap();
+    std::fs::write(directory.path().join(".git/config"), "").unwrap();
+    std::fs::write(directory.path().join(".gitignore"), "secret.txt\nbuild/\n").unwrap();
+    std::fs::write(directory.path().join("secret.txt"), "key").unwrap();
+    std::fs::create_dir(directory.path().join("build")).unwrap();
+    std::fs::write(directory.path().join("build/out.o"), "").unwrap();
+    std::fs::create_dir(directory.path().join("src")).unwrap();
+    std::fs::write(directory.path().join("src/lib.rs"), "").unwrap();
+    assert_eq!(
+        run("glob", &json!({"pattern": "**/*"}), &context).text,
+        "src/lib.rs"
+    );
+    assert_eq!(
+        run(
+            "glob",
+            &json!({"pattern": "src/*.rs", "path": "."}),
+            &context
+        )
+        .text,
+        "src/lib.rs"
+    );
+}

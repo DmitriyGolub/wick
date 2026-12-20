@@ -1,3 +1,4 @@
+use std::io::{IsTerminal, Read};
 use std::process::ExitCode;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -30,6 +31,13 @@ pub fn print_mode(options: &Options) -> ExitCode {
     if options.resume == Some(Resume::Choose(None)) {
         return list_for_print();
     }
+    let (prompt, piped) = match read_prompt(options.prompt.as_deref().unwrap_or_default()) {
+        Ok(parts) => parts,
+        Err(message) => {
+            eprintln!("wick: {message}");
+            return ExitCode::from(EXIT_USAGE);
+        }
+    };
     match prepare(options) {
         Ok((mut agent, skills, mcp, images)) => {
             let cancel = Arc::clone(&agent.cancel);
@@ -39,7 +47,6 @@ pub fn print_mode(options: &Options) -> ExitCode {
             mcp.wait_started();
             crate::mcp::offer_tools(&mut agent, &mcp.servers);
             let mut host = PrintHost::new(tools, mcp.servers.clone(), options.json);
-            let prompt = options.prompt.clone().unwrap_or_default();
             let mut content = Vec::new();
             if agent.permissions.mode == wick_agent::permissions::Mode::Plan {
                 content.push(wick_wire::ContentBlock::Text {
@@ -55,6 +62,9 @@ pub fn print_mode(options: &Options) -> ExitCode {
                 None => {}
             }
             content.push(wick_wire::ContentBlock::Text { text: prompt });
+            if let Some(text) = piped {
+                content.push(wick_wire::ContentBlock::Text { text });
+            }
             let message = wick_wire::Message {
                 role: wick_wire::Role::User,
                 content,
@@ -70,6 +80,33 @@ pub fn print_mode(options: &Options) -> ExitCode {
             ExitCode::from(EXIT_USAGE)
         }
     }
+}
+
+/// The prompt and the text piped into stdin; `-p -` takes the prompt itself from stdin.
+fn read_prompt(given: &str) -> Result<(String, Option<String>), String> {
+    let stdin = std::io::stdin();
+    if given != "-" && stdin.is_terminal() {
+        return Ok((given.to_owned(), None));
+    }
+    let mut piped = String::new();
+    stdin
+        .lock()
+        .read_to_string(&mut piped)
+        .map_err(|error| format!("cannot read stdin: {error}"))?;
+    prompt_parts(given, piped)
+}
+
+fn prompt_parts(given: &str, piped: String) -> Result<(String, Option<String>), String> {
+    if given != "-" {
+        return Ok((
+            given.to_owned(),
+            Some(piped).filter(|text| !text.trim().is_empty()),
+        ));
+    }
+    if piped.trim().is_empty() {
+        return Err("-p - reads the prompt from stdin, and stdin was empty".into());
+    }
+    Ok((piped, None))
 }
 
 /// Looks up the model's price while the turn runs.
@@ -295,4 +332,26 @@ fn report(end: &TurnEnd, agent: &Agent, json: bool, spend: Spend) -> ExitCode {
         eprintln!("wick: {error}");
     }
     ExitCode::from(code)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn piped_text_follows_the_prompt_and_dash_takes_it_as_the_prompt() {
+        assert_eq!(
+            prompt_parts("explain", "log line\n".into()),
+            Ok(("explain".into(), Some("log line\n".into())))
+        );
+        assert_eq!(
+            prompt_parts("explain", " \n".into()),
+            Ok(("explain".into(), None))
+        );
+        assert_eq!(
+            prompt_parts("-", "fix it".into()),
+            Ok(("fix it".into(), None))
+        );
+        assert!(prompt_parts("-", String::new()).is_err());
+    }
 }

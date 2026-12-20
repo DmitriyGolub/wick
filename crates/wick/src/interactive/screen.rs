@@ -3,7 +3,7 @@
 
 use std::io::{Stdout, Write};
 
-use crossterm::cursor::{MoveToColumn, MoveUp};
+use crossterm::cursor::{MoveTo, MoveToColumn, MoveUp};
 use crossterm::queue;
 use crossterm::terminal::{Clear, ClearType};
 use unicode_width::UnicodeWidthChar;
@@ -88,6 +88,17 @@ impl Screen {
     /// Removes the live area before leaving, so the shell prompt starts on a clean line.
     pub fn close(&mut self) {
         self.erase(terminal_width());
+        self.write_and_forget();
+    }
+
+    /// Ctrl+L: clears the visible screen; the next frame draws the live area at the top.
+    pub fn clear(&mut self) {
+        let _ = queue!(self.frame, Clear(ClearType::All), MoveTo(0, 0));
+        self.write_and_forget();
+    }
+
+    /// Sends the frame and forgets the live area, so the next frame draws it anew.
+    fn write_and_forget(&mut self) {
         let _ = self.out.write_all(&self.frame);
         let _ = self.out.flush();
         self.frame.clear();
@@ -121,6 +132,10 @@ fn rows_above(widths: &[usize], cursor_row: usize, cursor_column: usize, width: 
 
 pub fn terminal_width() -> usize {
     crossterm::terminal::size().map_or(80, |(columns, _)| usize::from(columns.max(20)))
+}
+
+pub fn terminal_height() -> usize {
+    crossterm::terminal::size().map_or(24, |(_, rows)| usize::from(rows.max(5)))
 }
 
 fn to_u16(value: usize) -> u16 {

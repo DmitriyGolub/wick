@@ -58,6 +58,13 @@ impl Paths {
         self.sessions(&project_key(root))
     }
 
+    /// The prompts typed in the project at `root`, one JSON string per line.
+    pub fn input_history(&self, root: &Path) -> PathBuf {
+        self.state
+            .join("history")
+            .join(format!("{}.jsonl", project_key(root)))
+    }
+
     /// Pasted images, named by a hash of their bytes.
     pub fn blobs(&self) -> PathBuf {
         self.state.join("blobs")

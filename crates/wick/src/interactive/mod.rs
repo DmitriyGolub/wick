@@ -109,6 +109,11 @@ struct Interface {
     mcp: crate::mcp::Mcp,
     remote: Option<crate::remote::Remote>,
     quit: bool,
+    pending: Option<keys::Pending>,
+    mention_files: Vec<String>,
+    title: &'static str,
+    shell_notes: Vec<String>,
+    exit_status: u8,
 }
 
 pub fn run(options: &Options) -> ExitCode {
@@ -127,6 +132,10 @@ pub fn run(options: &Options) -> ExitCode {
         return ExitCode::from(2);
     }
     restore_terminal_on_panic();
+    let signalled = sender.clone();
+    terminal::watch_signals(move |signal| {
+        let _ = signalled.send(Message::Signal(signal));
+    });
     let news = sender.clone();
     crate::update::check_in_background(move |text| {
         let _ = news.send(Message::Update(text));
@@ -152,7 +161,7 @@ pub fn run(options: &Options) -> ExitCode {
     terminal::leave();
     interface.mcp.servers.shutdown();
     interface.goodbye();
-    ExitCode::SUCCESS
+    ExitCode::from(interface.exit_status)
 }
 
 fn restore_terminal_on_panic() {
@@ -200,20 +209,12 @@ impl Interface {
         Self {
             screen: Screen::new(),
             painter: Painter::for_stdout(),
-            editor: Editor::default(),
+            editor: Editor::with_history(crate::paths::Paths::detect().input_history(&agent.root)),
             cancel: Arc::clone(&agent.cancel),
             model: agent.target.model.clone(),
             mode: agent.permissions.mode.name().into(),
             mode_before_plan: String::new(),
-            session: Some(Box::new(Session {
-                checkpoints: wick_tools::Checkpoints::new(
-                    crate::paths::Paths::detect().snapshots(&agent.root),
-                    agent.root.clone(),
-                ),
-                agent,
-                tools,
-                servers: mcp.servers.clone(),
-            })),
+            session: Some(Session::start(agent, tools, mcp.servers.clone())),
             sender,
             skills,
             finished: Vec::new(),
@@ -252,6 +253,11 @@ impl Interface {
             mcp,
             remote: None,
             quit: false,
+            pending: None,
+            mention_files: Vec::new(),
+            title: "",
+            shell_notes: Vec::new(),
+            exit_status: 0,
         }
     }
 
@@ -287,6 +293,11 @@ impl Interface {
                 }
                 self.model_choices = choices;
             }
+            Message::Signal(signal) => {
+                self.cancel.store(true, Ordering::Relaxed);
+                self.exit_status = u8::try_from(128 + signal).unwrap_or(1);
+                self.quit = true;
+            }
             Message::Model(facts) => {
                 self.window = self.window.or(facts.window);
                 self.sees_images = facts.sees_images;
@@ -299,6 +310,7 @@ impl Interface {
             } => {
                 self.end_answer();
                 self.tell_phone(|remote| remote.ask(&tool, &summary));
+                terminal::notify(&format!("wick: {tool} is waiting for approval"));
                 self.approval = Some(Approval {
                     reply,
                     tool,
@@ -307,15 +319,39 @@ impl Interface {
                 });
             }
             Message::TurnDone { session, end } => self.turn_done(session, &end),
+            Message::ShellDone {
+                session,
+                command,
+                output,
+                is_error,
+            } => self.shell_done(session, &command, &output, is_error),
             Message::Compacted { session, result } => self.compacted(session, result),
             Message::Remote(incoming) => remote::handle(self, incoming),
         }
     }
 
     fn redraw(&mut self) {
+        let title = if self.approval.is_some() || self.confirm.is_some() {
+            "wick · waiting for approval"
+        } else if self.turn_started.is_some() || self.compacting {
+            "wick · working"
+        } else {
+            "wick · idle"
+        };
+        if title != self.title {
+            terminal::set_title(title);
+            self.title = title;
+        }
         let finished = std::mem::take(&mut self.finished);
         let live = view::live(self);
         self.screen.draw(&finished, &live);
+    }
+
+    /// Ctrl+Z: the live area goes away before the shell takes over, and comes back on `fg`.
+    fn suspend(&mut self) {
+        self.screen.close();
+        terminal::suspend();
+        self.title = "";
     }
 
     fn goodbye(&self) {

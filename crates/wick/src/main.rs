@@ -33,8 +33,12 @@ fn main() -> ExitCode {
     match cli::parse(&arguments) {
         Ok(Command::Help) => print!("{}", cli::USAGE),
         Ok(Command::Interactive(options)) => {
+            if let Some(problem) = no_interface() {
+                eprintln!("wick: {problem}; use wick -p \"task\", or pipe the task: … | wick -p -");
+                return ExitCode::from(2);
+            }
             cleanup::in_background();
-            if std::io::stdin().is_terminal() && std::io::stdout().is_terminal() {
+            if std::io::stdin().is_terminal() {
                 return interactive::run(&options);
             }
             welcome::show(false);
@@ -53,4 +57,16 @@ fn main() -> ExitCode {
         }
     }
     ExitCode::SUCCESS
+}
+
+/// Why the interface cannot run here: a terminal without cursor control, or output that does
+/// not go to a terminal.
+fn no_interface() -> Option<&'static str> {
+    if std::env::var("TERM").is_ok_and(|term| term == "dumb") {
+        Some("this terminal (TERM=dumb) cannot show the interface")
+    } else if !std::io::stdout().is_terminal() {
+        Some("the output is not a terminal")
+    } else {
+        None
+    }
 }
