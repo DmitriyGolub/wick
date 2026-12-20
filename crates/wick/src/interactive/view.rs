@@ -167,19 +167,40 @@ fn status_line(interface: &Interface) -> Option<String> {
         ));
     }
     if let Some(approval) = &interface.approval {
-        let call = render::tool_line(painter, &approval.tool, &approval.summary);
-        let question = if approval.asking_reason {
-            waiting("why not? Enter sends it to the model · Esc stops the turn")
-        } else {
-            format!(
-                "{}   {}",
-                waiting("run this?"),
-                painter.paint(Color::Dim, "y yes · a always · n no, say why · esc stop")
-            )
-        };
-        return Some(format!("{call}\n{question}"));
+        return Some(approval_lines(interface, approval).join("\n"));
     }
     super::status::working_lines(interface)
+}
+
+/// The call waiting for an answer, what it would change, and the question.
+fn approval_lines(interface: &Interface, approval: &super::Approval) -> Vec<String> {
+    let painter = interface.painter;
+    let call = render::tool_line(painter, &approval.tool, &approval.summary);
+    let cut = super::screen::visible_width(&call) >= terminal_width();
+    let mut lines = vec![call];
+    lines.extend(super::preview::question_lines(
+        painter,
+        &approval.preview.body,
+        cut,
+        terminal_height(),
+    ));
+    let waiting = |text: &str| {
+        format!(
+            "{} {}",
+            painter.paint(Color::Amber, render::WAITING_MARK),
+            painter.paint(Color::Amber, text)
+        )
+    };
+    lines.push(if approval.asking_reason {
+        waiting("why not? Enter sends it to the model · Esc stops the turn")
+    } else {
+        format!(
+            "{}   {}",
+            waiting(approval.preview.question),
+            painter.paint(Color::Dim, "y yes · a always · n no, say why · esc stop")
+        )
+    });
+    lines
 }
 
 /// The input as rows, the row the cursor is on and its column after the prompt.

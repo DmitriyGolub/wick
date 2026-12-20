@@ -120,7 +120,7 @@ impl Interface {
     ) {
         self.session = Some(session);
         self.turn_started = None;
-        self.tool_done(Some(command.to_owned()), "bash", output, is_error);
+        self.tool_done(Some(command.to_owned()), "bash", output, is_error, None);
         self.running_tool = None;
         self.finished.push(String::new());
         self.shell_notes

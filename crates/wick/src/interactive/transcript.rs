@@ -155,6 +155,7 @@ impl Interface {
         name: &str,
         output: &str,
         is_error: bool,
+        change: Option<&super::preview::Body>,
     ) {
         let summary = summary.unwrap_or_else(|| {
             self.running_tool
@@ -172,7 +173,14 @@ impl Interface {
         } else {
             summary
         };
-        let lines = render::tool_result_lines(self.painter, name, &summary, output, is_error);
+        let lines = match change {
+            Some(change) => {
+                let mut lines = vec![render::tool_line(self.painter, name, &summary)];
+                lines.extend(super::preview::transcript_lines(self.painter, change));
+                lines
+            }
+            None => render::tool_result_lines(self.painter, name, &summary, output, is_error),
+        };
         self.finished
             .extend(lines.iter().map(|line| super::screen::fit(line, width)));
     }

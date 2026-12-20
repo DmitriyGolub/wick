@@ -22,6 +22,8 @@ pub enum Message {
         name: String,
         output: String,
         is_error: bool,
+        /// The diff an edit or a write made.
+        change: Option<super::preview::Body>,
     },
     Update(String),
     /// SIGTERM or SIGHUP arrived: leave as on quit, with the signal's exit status.
@@ -36,6 +38,7 @@ pub enum Message {
     Approve {
         tool: String,
         summary: String,
+        preview: super::preview::Preview,
         reply: Sender<Answer>,
     },
     TurnDone {
@@ -107,6 +110,7 @@ impl Host for ChannelHost<'_> {
         let question = Message::Approve {
             tool: tool.to_owned(),
             summary: crate::render::with_media_note(tool, arguments, summary, self.tools),
+            preview: super::preview::of(tool, arguments, self.tools),
             reply,
         };
         if self.sender.send(question).is_err() {
@@ -124,6 +128,9 @@ impl Host for ChannelHost<'_> {
         if CHANGING_TOOLS.contains(&name) || is_mcp {
             self.checkpoints.before_change();
         }
+        let change = matches!(name, "edit" | "write")
+            .then(|| super::preview::change(name, arguments, self.tools))
+            .flatten();
         let reply = if is_mcp {
             self.servers.call(name, arguments, self.tools)
         } else {
@@ -139,6 +146,7 @@ impl Host for ChannelHost<'_> {
             name: name.to_owned(),
             output: reply.text.clone(),
             is_error: reply.is_error,
+            change: change.filter(|_| !reply.is_error),
         });
         reply
     }
@@ -153,6 +161,7 @@ impl Host for ChannelHost<'_> {
             name: name.to_owned(),
             output: reply.text.clone(),
             is_error: reply.is_error,
+            change: None,
         });
     }
 
@@ -162,6 +171,7 @@ impl Host for ChannelHost<'_> {
             name: wick_agent::turn::subagent::NAME.to_owned(),
             output: reply.text.clone(),
             is_error: reply.is_error,
+            change: None,
         });
     }
 }

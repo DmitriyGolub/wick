@@ -8,6 +8,7 @@ mod external;
 mod host;
 mod keys;
 mod mode;
+mod preview;
 mod remote;
 mod replay;
 mod screen;
@@ -44,6 +45,7 @@ struct Approval {
     reply: Sender<Answer>,
     tool: String,
     summary: String,
+    preview: preview::Preview,
     asking_reason: bool,
 }
 
@@ -292,7 +294,8 @@ impl Interface {
                 name,
                 output,
                 is_error,
-            } => self.tool_done(summary, &name, &output, is_error),
+                change,
+            } => self.tool_done(summary, &name, &output, is_error, change.as_ref()),
             Message::Update(text) => self.update = Some(text),
             Message::Models { lines, choices } => {
                 for line in &lines {
@@ -313,6 +316,7 @@ impl Interface {
             Message::Approve {
                 tool,
                 summary,
+                preview,
                 reply,
             } => {
                 self.end_answer();
@@ -322,6 +326,7 @@ impl Interface {
                     reply,
                     tool,
                     summary,
+                    preview,
                     asking_reason: false,
                 });
             }
