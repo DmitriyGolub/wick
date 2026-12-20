@@ -24,7 +24,7 @@ pub fn handle(interface: &mut Interface, event: &Event) {
                 edit(interface, key);
             }
         }
-        Event::Paste(text) => interface.editor.insert(text),
+        Event::Paste(text) => interface.editor.paste(text),
         _ => {}
     }
 }
@@ -156,8 +156,8 @@ fn edit_text(editor: &mut super::editor::Editor, key: &KeyEvent) {
         KeyCode::Right => editor.right(),
         KeyCode::Home => editor.home(),
         KeyCode::End => editor.end(),
-        KeyCode::Up => editor.history_back(),
-        KeyCode::Down => editor.history_forward(),
+        KeyCode::Up if !editor.line_up() => editor.history_back(),
+        KeyCode::Down if !editor.line_down() => editor.history_forward(),
         _ => {}
     }
 }

@@ -3,6 +3,11 @@
 use std::io::Write as _;
 use std::path::PathBuf;
 
+/// A paste longer than this, in characters or lines, shows as one `[Pasted …]` placeholder until
+/// the input is sent; Codex collapses pastes over 1000 characters.
+const PASTE_COLLAPSE_CHARACTERS: usize = 1000;
+const PASTE_COLLAPSE_LINES: usize = 10;
+
 /// Entries kept of the input history; the file is cut back to this once it holds twice as many.
 const HISTORY_KEPT: usize = 1000;
 
@@ -17,6 +22,7 @@ pub struct Editor {
     search: Option<Search>,
     history_file: Option<PathBuf>,
     killed: String,
+    pastes: Vec<(String, String)>,
 }
 
 /// Ctrl+R: the text typed so far and the history entry it matched.
@@ -71,7 +77,49 @@ impl Editor {
         }
     }
 
+    /// Inserts pasted text; a long paste goes in as a placeholder that `submit` expands.
+    pub fn paste(&mut self, text: &str) {
+        let text = text.replace('\r', "");
+        let lines = text.lines().count();
+        if text.chars().count() <= PASTE_COLLAPSE_CHARACTERS && lines <= PASTE_COLLAPSE_LINES {
+            self.insert(&text);
+            return;
+        }
+        let mut placeholder = if lines > 1 {
+            format!("[Pasted {lines} lines]")
+        } else {
+            format!("[Pasted {} characters]", text.chars().count())
+        };
+        let taken = |name: &String| self.pastes.iter().any(|(known, _)| known == name);
+        if taken(&placeholder) {
+            let base = placeholder.trim_end_matches(']').to_owned();
+            placeholder = format!("{base} #{}]", self.pastes.len() + 1);
+        }
+        self.insert(&placeholder);
+        self.pastes.push((placeholder, text));
+    }
+
+    /// The text with every paste placeholder still in it replaced by what was pasted.
+    pub fn expanded(&self) -> String {
+        let mut text = self.text();
+        for (placeholder, pasted) in &self.pastes {
+            text = text.replacen(placeholder.as_str(), pasted, 1);
+        }
+        text
+    }
+
     pub fn backspace(&mut self) {
+        let before: String = self.text[..self.cursor].iter().collect();
+        if let Some((placeholder, _)) = self
+            .pastes
+            .iter()
+            .find(|(placeholder, _)| before.ends_with(placeholder.as_str()))
+        {
+            let start = self.cursor - placeholder.chars().count();
+            self.text.drain(start..self.cursor);
+            self.cursor = start;
+            return;
+        }
         if self.cursor > 0 {
             self.cursor -= 1;
             self.text.remove(self.cursor);
@@ -149,20 +197,58 @@ impl Editor {
     }
 
     pub fn clear(&mut self) {
+        self.pastes.clear();
         self.text.clear();
         self.cursor = 0;
         self.browsing = None;
     }
 
-    /// Takes the text out and remembers it in the history, skipping repeats.
+    /// Takes the text out, pastes expanded, and remembers it in the history, skipping repeats.
     pub fn submit(&mut self) -> String {
-        let text = self.text();
+        let text = self.expanded();
         if !text.trim().is_empty() && self.history.last() != Some(&text) {
             self.history.push(text.clone());
             self.save(&text);
         }
         self.clear();
         text
+    }
+
+    /// Up in text of several lines: the same column one line higher; false on the first line.
+    pub fn line_up(&mut self) -> bool {
+        let start = self.line_start(self.cursor);
+        if start == 0 {
+            return false;
+        }
+        let column = self.cursor - start;
+        let previous = self.line_start(start - 1);
+        self.cursor = previous + column.min(start - 1 - previous);
+        true
+    }
+
+    /// Down in text of several lines; false on the last line.
+    pub fn line_down(&mut self) -> bool {
+        let Some(end) = self.text[self.cursor..]
+            .iter()
+            .position(|character| *character == '\n')
+            .map(|offset| self.cursor + offset)
+        else {
+            return false;
+        };
+        let column = self.cursor - self.line_start(self.cursor);
+        let next_end = self.text[end + 1..]
+            .iter()
+            .position(|character| *character == '\n')
+            .map_or(self.text.len(), |offset| end + 1 + offset);
+        self.cursor = (end + 1 + column).min(next_end);
+        true
+    }
+
+    fn line_start(&self, position: usize) -> usize {
+        self.text[..position]
+            .iter()
+            .rposition(|character| *character == '\n')
+            .map_or(0, |newline| newline + 1)
     }
 
     pub fn history_back(&mut self) {
@@ -308,108 +394,4 @@ impl Editor {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn edits_in_the_middle_of_unicode_text() {
-        let mut editor = Editor::default();
-        editor.insert("привет мир");
-        editor.word_left();
-        editor.insert("новый ");
-        assert_eq!(editor.text(), "привет новый мир");
-        editor.end();
-        editor.delete_word_before();
-        assert_eq!(editor.text(), "привет новый ");
-        editor.home();
-        editor.delete();
-        assert_eq!(editor.text(), "ривет новый ");
-    }
-
-    #[test]
-    fn history_walks_back_and_returns_to_the_draft() {
-        let mut editor = Editor::default();
-        editor.insert("first");
-        editor.submit();
-        editor.insert("second");
-        editor.submit();
-        editor.submit();
-        editor.insert("draft");
-        editor.history_back();
-        assert_eq!(editor.text(), "second");
-        editor.history_back();
-        editor.history_back();
-        assert_eq!(editor.text(), "first");
-        editor.history_forward();
-        editor.history_forward();
-        assert_eq!(editor.text(), "draft");
-    }
-
-    #[test]
-    fn search_finds_newest_match_then_older_ones() {
-        let mut editor = Editor::default();
-        for line in ["fix calc", "run tests", "fix readme"] {
-            editor.insert(line);
-            editor.submit();
-        }
-        editor.search_back();
-        editor.search_type("fix");
-        assert_eq!(editor.search_view().unwrap().1, "fix readme");
-        editor.search_back();
-        assert_eq!(editor.search_view().unwrap().1, "fix calc");
-        editor.search_back();
-        assert_eq!(editor.search_view().unwrap().1, "fix calc");
-        editor.search_end(true);
-        assert_eq!(editor.text(), "fix calc");
-        assert!(!editor.is_searching());
-    }
-
-    #[test]
-    fn history_survives_a_restart_in_the_same_file() {
-        let folder = tempfile::tempdir().unwrap();
-        let file = folder.path().join("history/project.jsonl");
-        let mut editor = Editor::with_history(file.clone());
-        editor.insert("first\nwith a newline");
-        editor.submit();
-        editor.insert("second");
-        editor.submit();
-        let mut reopened = Editor::with_history(file);
-        reopened.history_back();
-        assert_eq!(reopened.text(), "second");
-        reopened.history_back();
-        assert_eq!(reopened.text(), "first\nwith a newline");
-    }
-
-    #[test]
-    fn killed_text_comes_back_with_yank() {
-        let mut editor = Editor::default();
-        editor.insert("one two three");
-        editor.home();
-        editor.delete_word_after();
-        assert_eq!(editor.text(), " two three");
-        editor.word_right();
-        editor.delete_to_end();
-        assert_eq!(editor.text(), " two");
-        editor.home();
-        editor.yank();
-        assert_eq!(editor.text(), " three two");
-    }
-
-    #[test]
-    fn backslash_before_enter_becomes_a_newline() {
-        let mut editor = Editor::default();
-        editor.insert("first\\");
-        assert!(editor.newline_after_backslash());
-        editor.insert("second");
-        assert_eq!(editor.text(), "first\nsecond");
-        assert!(!editor.newline_after_backslash());
-    }
-
-    #[test]
-    fn pasted_carriage_returns_are_dropped() {
-        let mut editor = Editor::default();
-        editor.insert("a\r\nb");
-        assert_eq!(editor.text(), "a\nb");
-        assert_eq!(editor.cursor(), 3);
-    }
-}
+mod tests;
