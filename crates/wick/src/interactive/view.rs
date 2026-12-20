@@ -178,6 +178,11 @@ fn approval_lines(interface: &Interface, approval: &super::Approval) -> Vec<Stri
     let call = render::tool_line(painter, &approval.tool, &approval.summary);
     let cut = super::screen::visible_width(&call) >= terminal_width();
     let mut lines = vec![call];
+    if approval.preview.unsandboxed
+        && let Some(reason) = &interface.hints.sandbox_reason
+    {
+        lines.extend(super::preview::sandbox_lines(painter, reason));
+    }
     lines.extend(super::preview::question_lines(
         painter,
         &approval.preview.body,
@@ -191,13 +196,18 @@ fn approval_lines(interface: &Interface, approval: &super::Approval) -> Vec<Stri
             painter.paint(Color::Amber, text)
         )
     };
+    let keys = if approval.preview.unsandboxed {
+        "y yes · n no, say why · esc stop"
+    } else {
+        "y yes · a always · n no, say why · esc stop"
+    };
     lines.push(if approval.asking_reason {
         waiting("why not? Enter sends it to the model · Esc stops the turn")
     } else {
         format!(
             "{}   {}",
             waiting(approval.preview.question),
-            painter.paint(Color::Dim, "y yes · a always · n no, say why · esc stop")
+            painter.paint(Color::Dim, keys)
         )
     });
     lines

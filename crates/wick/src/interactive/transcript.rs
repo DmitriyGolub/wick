@@ -163,9 +163,13 @@ impl Interface {
                 .map_or_else(String::new, |(_, summary)| summary.clone())
         });
         self.tell_phone(|remote| remote.tool_done(name, &summary, output, is_error));
+        if name == "bash" {
+            self.hints.sandbox_reason = wick_tools::blocked_reason(output);
+        }
         let width = terminal_width();
         let summary = if name == "bash" {
-            let ending = output
+            let ending = render::without_sandbox_hint(output)
+                .0
                 .rsplit_once('\n')
                 .map_or(output, |(_, ending)| ending);
             let room = width.saturating_sub(name.len() + ending.chars().count() + 10);

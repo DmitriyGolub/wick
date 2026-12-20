@@ -163,6 +163,26 @@ pub(crate) fn notice(confinement: &Confinement) -> Option<String> {
     }
 }
 
+/// Why the sandbox probably stopped a command: the line of its output that shows it, and what
+/// the sandbox allows; `None` when the output carries no hint from `blocked_hint`.
+pub fn blocked_reason(output: &str) -> Option<String> {
+    let hint = output
+        .lines()
+        .find(|line| line.starts_with("sandbox: this may have been blocked"))?;
+    let allowed = hint
+        .split_once('(')
+        .and_then(|(_, rest)| rest.split_once(')'))
+        .map_or("", |(inside, _)| inside);
+    let blocked = output.lines().find(|line| {
+        let lowered = line.to_lowercase();
+        BLOCKED_SIGNS.iter().any(|sign| lowered.contains(sign))
+    });
+    Some(match blocked {
+        Some(line) => format!("{} · the sandbox allows {allowed}", line.trim()),
+        None => format!("the sandbox allows {allowed}"),
+    })
+}
+
 /// Advice for the model when a sandboxed command failed the way a sandbox makes it fail.
 pub(crate) fn blocked_hint(output: &str, sandbox: Sandbox) -> Option<String> {
     let lowered = output.to_lowercase();

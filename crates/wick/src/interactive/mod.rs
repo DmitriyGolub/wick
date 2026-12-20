@@ -119,6 +119,14 @@ struct Interface {
     title: &'static str,
     shell_notes: Vec<String>,
     exit_status: u8,
+    hints: Hints,
+}
+
+/// What the interface remembers to explain the next question or the input.
+#[derive(Debug, Default)]
+struct Hints {
+    /// Why the sandbox stopped the last command, for the question to run it without.
+    sandbox_reason: Option<String>,
 }
 
 pub fn run(options: &Options) -> ExitCode {
@@ -200,6 +208,14 @@ fn read_keys(sender: Sender<Message>, paused: Arc<AtomicBool>) {
     });
 }
 
+fn tool_context(
+    agent: &Agent,
+    media: &crate::run::MediaSlot,
+    skills: &Arc<Skills>,
+) -> Arc<wick_tools::ToolContext> {
+    Arc::new(crate::run::tool_context(agent, Arc::clone(media)).with_skills(Arc::clone(skills)))
+}
+
 impl Interface {
     fn new(
         agent: Agent,
@@ -208,9 +224,7 @@ impl Interface {
         media: crate::run::MediaSlot,
         sender: Sender<Message>,
     ) -> Self {
-        let tools = Arc::new(
-            crate::run::tool_context(&agent, Arc::clone(&media)).with_skills(Arc::clone(&skills)),
-        );
+        let tools = tool_context(&agent, &media, &skills);
         let requests = agent.client.gate().clone();
         let progress = Arc::clone(&tools.progress);
         Self {
@@ -267,6 +281,7 @@ impl Interface {
             title: "",
             shell_notes: Vec::new(),
             exit_status: 0,
+            hints: Hints::default(),
         }
     }
 

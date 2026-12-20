@@ -117,6 +117,13 @@ fn hints_only_at_failures_a_sandbox_causes() {
     let hint = blocked_hint("sh: /etc/x: Operation not permitted", sandbox).unwrap();
     assert!(hint.contains("\"unsandboxed\": true") && hint.contains("no network"));
     assert!(blocked_hint("error[E0308]: mismatched types", sandbox).is_none());
+    let output = format!("sh: /etc/x: Operation not permitted\nexit 1\n{hint}");
+    assert_eq!(
+        blocked_reason(&output).unwrap(),
+        "sh: /etc/x: Operation not permitted · the sandbox allows writes only in the project \
+         and temporary folders, no network"
+    );
+    assert_eq!(blocked_reason("exit 1"), None);
 }
 
 #[cfg(target_os = "macos")]

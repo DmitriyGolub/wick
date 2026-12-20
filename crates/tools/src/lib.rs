@@ -23,7 +23,7 @@ pub use glob::project_files;
 pub use image::{NAME as IMAGE_TOOL, spec as image_spec};
 pub use media::{Media, approval_note, is_media_tool};
 pub use output::shorten;
-pub use sandbox::{Sandbox, SandboxMode};
+pub use sandbox::{Sandbox, SandboxMode, blocked_reason};
 pub use skills::{Kind as SkillKind, Scope, Skill, Skills};
 pub use spec::specs;
 pub use undo::{Checkpoints, Plan};

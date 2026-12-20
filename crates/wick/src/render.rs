@@ -104,7 +104,13 @@ pub fn tool_result_lines(
 ) -> Vec<String> {
     let call = tool_line(painter, name, summary);
     if name == "bash" {
+        let (output, hint) = without_sandbox_hint(output);
         let (body, ending) = output.rsplit_once('\n').unwrap_or(("", output));
+        let ending = if hint {
+            format!("{ending} · the sandbox may have blocked it")
+        } else {
+            ending.to_owned()
+        };
         let color = if is_error { Color::Rose } else { Color::Moss };
         let mut lines = vec![format!(
             "{call} {}",
@@ -144,6 +150,16 @@ pub fn tool_result_lines(
         lines.extend(diff_lines(painter, output));
     }
     lines
+}
+
+/// A command's output without the advice for the model that `bash` adds after a blocked run.
+pub fn without_sandbox_hint(output: &str) -> (&str, bool) {
+    match output.rsplit_once('\n') {
+        Some((rest, last)) if last.starts_with("sandbox: this may have been blocked") => {
+            (rest, true)
+        }
+        _ => (output, false),
+    }
 }
 
 /// The first and last lines of a command's output under a branch, the middle counted.
@@ -229,6 +245,18 @@ mod tests {
         assert_eq!(lines.last().unwrap(), "│    8");
         let quiet = tool_result_lines(Painter::plain(), "bash", "true", "exit 0", false);
         assert_eq!(quiet[1], "│ ╰╴ (no output)");
+    }
+
+    #[test]
+    fn a_blocked_command_ends_with_its_exit_not_the_advice() {
+        let output = "touch: /etc/x: Operation not permitted\nexit 1\nsandbox: this may have been \
+                      blocked by the sandbox (no writes).";
+        let lines = tool_result_lines(Painter::plain(), "bash", "touch /etc/x", output, true);
+        assert_eq!(
+            lines[0],
+            "│ bash  touch /etc/x · exit 1 · the sandbox may have blocked it"
+        );
+        assert_eq!(lines.len(), 2);
     }
 
     #[test]

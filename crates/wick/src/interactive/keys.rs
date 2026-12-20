@@ -61,7 +61,9 @@ fn answer_question(interface: &mut Interface, key: &KeyEvent) -> bool {
     }
     match key.code {
         KeyCode::Char('y' | 'Y') | KeyCode::Enter => interface.answer(Answer::Yes),
-        KeyCode::Char('a' | 'A') => interface.answer(Answer::Always),
+        KeyCode::Char('a' | 'A') if !approval.preview.unsandboxed => {
+            interface.answer(Answer::Always);
+        }
         KeyCode::Char('n' | 'N') => {
             approval.asking_reason = true;
             interface.editor.clear();

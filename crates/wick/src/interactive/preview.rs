@@ -20,6 +20,8 @@ const ROWS_AROUND: usize = 10;
 pub struct Preview {
     pub question: &'static str,
     pub body: Body,
+    /// A run outside the sandbox: asked every time, since "always" would never apply.
+    pub unsandboxed: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -50,6 +52,7 @@ pub fn of(tool: &str, arguments: &Value, tools: &ToolContext) -> Preview {
     Preview {
         question,
         body: body.unwrap_or(Body::Nothing),
+        unsandboxed: tool == "bash" && arguments["unsandboxed"].as_bool() == Some(true),
     }
 }
 
@@ -94,6 +97,11 @@ pub fn question_lines(painter: Painter, body: &Body, cut: bool, height: usize) -
     }
 }
 
+/// Why the sandbox stopped the command that now asks to run without it.
+pub fn sandbox_lines(painter: Painter, reason: &str) -> Vec<String> {
+    indented(painter, &format!("blocked in the sandbox: {reason}"), true)
+}
+
 /// The diff an applied edit leaves in the transcript.
 pub fn transcript_lines(painter: Painter, body: &Body) -> Vec<String> {
     match body {
@@ -102,9 +110,11 @@ pub fn transcript_lines(painter: Painter, body: &Body) -> Vec<String> {
     }
 }
 
-/// Every line of `text` under the stem, indented; the screen cuts what is too wide.
+/// Every line of `text` under the stem, indented and wrapped to the terminal.
 fn indented(painter: Painter, text: &str, dim: bool) -> Vec<String> {
+    let room = super::screen::terminal_width().saturating_sub(STEM.chars().count() + 1);
     text.lines()
+        .flat_map(|line| crate::markdown::wrap_plain(line, room))
         .map(|line| {
             let line = line.replace('\t', "    ").replace('\r', "");
             let line = if dim {

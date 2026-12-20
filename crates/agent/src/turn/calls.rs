@@ -205,7 +205,10 @@ fn ask(
     match host.approve(&call.name, arguments, summary) {
         Answer::Yes => Ok(()),
         Answer::Always | Answer::AlwaysInProject => {
-            agent.permissions.allow_always(&call.name, arguments);
+            let unsandboxed = arguments["unsandboxed"].as_bool() == Some(true);
+            if !unsandboxed {
+                agent.permissions.allow_always(&call.name, arguments);
+            }
             Ok(())
         }
         Answer::No { reason } if reason.is_empty() => Err("the user declined this call".into()),
