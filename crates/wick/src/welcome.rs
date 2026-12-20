@@ -148,14 +148,7 @@ fn mascot_row(painter: Painter, top: &str, bottom: &str) -> String {
 }
 
 fn project_line(root: &Path) -> String {
-    let home = std::env::var_os("HOME").map(std::path::PathBuf::from);
-    let shown = match home
-        .as_deref()
-        .and_then(|home| root.strip_prefix(home).ok())
-    {
-        Some(relative) => format!("~/{}", relative.display()),
-        None => root.display().to_string(),
-    };
+    let shown = crate::paths::shown(root);
     match git_branch(root) {
         Some(branch) => format!("{shown} · {branch}"),
         None => shown,

@@ -1,4 +1,5 @@
-//! The live area under the conversation, and the `/` commands.
+//! The live area under the conversation: what runs, the list above the input, the input and
+//! the footer.
 
 use unicode_width::UnicodeWidthChar;
 
@@ -191,7 +192,7 @@ fn status_line(interface: &Interface) -> Option<String> {
     if let Some(approval) = &interface.approval {
         return Some(approval_lines(interface, approval).join("\n"));
     }
-    super::status::working_lines(interface)
+    super::working::working_lines(interface)
 }
 
 /// The call waiting for an answer, what it would change, and the question.

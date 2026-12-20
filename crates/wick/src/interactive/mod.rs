@@ -17,7 +17,6 @@ mod remote;
 mod replay;
 mod screen;
 mod sessions;
-mod settings;
 mod share;
 mod skills;
 mod state;
@@ -27,6 +26,7 @@ mod transcript;
 mod turns;
 mod undo;
 mod view;
+mod working;
 
 use std::process::ExitCode;
 use std::sync::Arc;

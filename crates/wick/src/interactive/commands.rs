@@ -1,7 +1,7 @@
 //! The `/` commands: one table that the list above the input, `/help` and the dispatch share.
 
-use super::{Interface, assist, compaction, diff, models, remote, sessions, settings, share};
-use super::{skills, undo};
+use super::{Interface, assist, compaction, diff, models, remote, sessions, share};
+use super::{skills, status, undo};
 use crate::style::Color;
 
 const KEYS: [&str; 3] = [
@@ -127,13 +127,13 @@ pub const COMMANDS: &[Command] = &[
         "/effort",
         "[LEVEL]",
         "how hard the model thinks: low, medium, high, off or default",
-        |interface, arguments| settings::effort(interface, arguments.first),
+        |interface, arguments| status::effort(interface, arguments.first),
     ),
     any_time(
         "/status",
         "",
         "model, provider, context, cost, cache, sandbox, MCP and the session",
-        |interface, _| settings::status(interface),
+        |interface, _| status::status(interface),
     ),
     on_session(
         "/copy",

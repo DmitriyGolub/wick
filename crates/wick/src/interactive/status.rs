@@ -1,84 +1,184 @@
-//! The line under the conversation while a turn runs: a growing sprout, a word, time, tokens and
-//! what the model is doing, with a tip under it.
-
-use std::time::Duration;
+//! `/status` and `/effort`: what the session runs with and how hard the model thinks.
 
 use super::Interface;
 use crate::render;
-use crate::style::Color;
+use wick_tools::SandboxMode;
+use wick_wire::Effort;
 
-const SPROUT: [&str; 13] = [
-    "⡀", "⡄", "⡆", "⡇", "⣇", "⣧", "⣷", "⣿", "⣾", "⣶", "⣦", "⣤", "⣀",
-];
-const SPROUT_CYCLE_MS: u128 = 1600;
-const WORDS: [&str; 6] = [
-    "Growing",
-    "Kindling",
-    "Sprouting",
-    "Rooting",
-    "Unfurling",
-    "Flickering",
-];
-const TIPS: [&str; 5] = [
-    "Shift+Enter or Ctrl+J starts a new line",
-    "↑ brings back what you typed before",
-    "n on a question lets you tell the model why not",
-    "/new starts a clean conversation, /status shows the session",
-    "Esc stops the turn, the conversation stays",
-];
-const CHARACTERS_PER_TOKEN: u64 = 4;
-const TIP_BRANCH: &str = "╰╴";
-
-pub fn working_lines(interface: &Interface) -> Option<String> {
-    let started = interface.turn.started?;
-    let painter = interface.painter;
-    let elapsed = started.elapsed();
-    let frame = (elapsed.as_millis() % SPROUT_CYCLE_MS) * SPROUT.len() as u128 / SPROUT_CYCLE_MS;
-    let sprout = SPROUT[usize::try_from(frame).unwrap_or(0)];
-    let word = WORDS[interface.turn.count % WORDS.len()];
-    let streamed =
-        u64::try_from(interface.turn.streamed_characters).unwrap_or(0) / CHARACTERS_PER_TOKEN;
-    let tokens = interface.turn.tokens + streamed;
-    let detail = format!(
-        "({} · ↓ {} tokens · {})",
-        duration(elapsed),
-        render::thousands(tokens),
-        doing(interface)
+pub fn status(interface: &mut Interface) {
+    let session = interface
+        .session
+        .as_ref()
+        .and_then(|session| session.agent.session.as_ref())
+        .map_or_else(
+            || "busy".to_owned(),
+            |log| {
+                let path = log.path.display();
+                if log.is_saved() {
+                    path.to_string()
+                } else {
+                    format!("{path} (written with the first message)")
+                }
+            },
+        );
+    let cache = interface.session.as_ref().map_or_else(
+        || vec!["busy".to_owned()],
+        |session| session.agent.cache.status(interface.meter.usage),
     );
-    let tip = TIPS[interface.turn.count % TIPS.len()];
-    Some(format!(
-        "{} {} {}\n  {} {}",
-        painter.paint(Color::Flame, sprout),
-        painter.paint(Color::Flame, &format!("{word}…")),
-        painter.paint(Color::Dim, &detail),
-        painter.paint(Color::Stem, TIP_BRANCH),
-        painter.paint(Color::Dim, &format!("tip: {tip} · esc to stop"))
-    ))
-}
-
-fn doing(interface: &Interface) -> String {
-    if interface.turn.compacting {
-        "summarizing the conversation".into()
-    } else if let Some((tool, _)) = &interface.turn.running_tool {
-        format!("running {tool}")
-    } else if interface.hints.subagent {
-        "the subagent works".into()
-    } else if interface.stream.thinking.is_some() {
-        "thinking".into()
-    } else if interface.stream.in_answer || !interface.stream.partial.is_empty() {
-        "writing".into()
-    } else {
-        "waiting for the model".into()
+    let cache = cache.into_iter().enumerate().map(|(index, line)| {
+        let label = if index == 0 { "cache" } else { "" };
+        format!("{label:<9}{line}")
+    });
+    let lines = [
+        format!("model    {}", interface.model.name),
+        format!("provider {}", provider_line(interface)),
+        format!("mode     {}", interface.modes.current),
+        format!("effort   {}", effort_name(interface)),
+        format!(
+            "context  {}",
+            context_line(interface.meter.context, interface.model.window)
+        ),
+        format!(
+            "tokens   {} in · {} out · cache {:.0}%",
+            render::thousands(interface.meter.usage.input + interface.meter.usage.cache_read),
+            render::thousands(interface.meter.usage.output),
+            interface.meter.usage.cache_hit_rate() * 100.0,
+        ),
+        format!("cost     {}", cost_line(interface)),
+        format!("sandbox  {}", sandbox_line(interface)),
+        format!("session  {session}"),
+        format!("requests {}", requests_line(interface)),
+    ];
+    let lines = lines
+        .into_iter()
+        .chain(cache)
+        .chain(crate::mcp::status_lines(&interface.services.mcp))
+        .chain(crate::media::status_lines(&interface.services.media))
+        .chain(
+            interface
+                .services
+                .jobs
+                .status_lines()
+                .into_iter()
+                .map(|job| format!("job      {job}")),
+        )
+        .chain([String::new()]);
+    for line in lines {
+        interface.say(&line);
     }
 }
 
-fn duration(elapsed: Duration) -> String {
-    let seconds = elapsed.as_secs();
-    if seconds < 60 {
-        format!("{seconds}s")
-    } else {
-        format!("{}m {}s", seconds / 60, seconds % 60)
+fn provider_line(interface: &Interface) -> String {
+    interface.session.as_ref().map_or_else(
+        || "busy".to_owned(),
+        |session| {
+            let endpoint = &session.agent.target.endpoint;
+            format!("{} · {}", endpoint.provider, host(&endpoint.base_url))
+        },
+    )
+}
+
+/// `https://openrouter.ai/api/v1` as `openrouter.ai`.
+fn host(base_url: &str) -> &str {
+    let rest = base_url
+        .split_once("://")
+        .map_or(base_url, |(_, rest)| rest);
+    rest.split('/').next().unwrap_or(rest)
+}
+
+fn context_line(context: u64, window: Option<u64>) -> String {
+    match window.filter(|window| *window > 0) {
+        Some(window) => format!(
+            "{} of {} · {}% used",
+            render::thousands(context),
+            super::models::window_label(window),
+            context * 100 / window
+        ),
+        None => format!(
+            "{} · window unknown; [models.\"provider/model\"] context sets it",
+            render::thousands(context)
+        ),
     }
+}
+
+fn sandbox_line(interface: &Interface) -> String {
+    let Some(session) = interface.session.as_ref() else {
+        return "busy".to_owned();
+    };
+    let sandbox = session.tools.sandbox;
+    let mode = match sandbox.mode {
+        SandboxMode::Off => return "off: commands run with your full rights".to_owned(),
+        SandboxMode::ReadOnly => "read-only",
+        SandboxMode::WorkspaceWrite => "workspace-write",
+    };
+    let network = if sandbox.network {
+        "network on"
+    } else {
+        "no network"
+    };
+    let system = if cfg!(any(target_os = "macos", target_os = "linux")) {
+        ""
+    } else {
+        " · not available on this system yet"
+    };
+    format!("{mode} · {network}{system}")
+}
+
+fn requests_line(interface: &Interface) -> String {
+    match interface.services.requests.limit() {
+        Some(1) => "one model request at a time, subagents included".to_owned(),
+        Some(limit) => format!("up to {limit} model requests at once"),
+        None => "no limit on model requests at once".to_owned(),
+    }
+}
+
+fn cost_line(interface: &Interface) -> String {
+    if let Some(label) = interface.meter.spend.label() {
+        return label;
+    }
+    if interface.meter.spend.unpriced {
+        format!(
+            "unknown: no price for this model; [prices] in {} sets one",
+            crate::paths::shown_config_file()
+        )
+    } else {
+        "nothing yet".into()
+    }
+}
+
+/// `/effort` shows the effort, `/effort low|medium|high|off` sets it, `/effort default` leaves
+/// it to the provider. Only a top-level field of the request changes, never the cached prefix.
+pub fn effort(interface: &mut Interface, wanted: Option<&str>) {
+    let Some(wanted) = wanted else {
+        let current = effort_name(interface);
+        interface.say(&format!(
+            "effort is {current} · /effort low, medium, high, off or default"
+        ));
+        return;
+    };
+    let effort = Effort::parse(wanted);
+    if effort.is_none() && wanted != "default" {
+        interface.say(&format!(
+            "unknown effort {wanted}; use low, medium, high, off or default"
+        ));
+        return;
+    }
+    if let Some(session) = interface.session.as_mut() {
+        session.agent.target.effort = effort;
+    }
+    let now = effort_name(interface);
+    interface.say(&format!("effort is now {now}"));
+}
+
+fn effort_name(interface: &Interface) -> String {
+    interface
+        .session
+        .as_ref()
+        .and_then(|session| session.agent.target.effort)
+        .map_or_else(
+            || "the provider's default".into(),
+            |effort| effort.name().into(),
+        )
 }
 
 #[cfg(test)]
@@ -86,8 +186,13 @@ mod tests {
     use super::*;
 
     #[test]
-    fn minutes_appear_after_a_minute() {
-        assert_eq!(duration(Duration::from_secs(59)), "59s");
-        assert_eq!(duration(Duration::from_secs(124)), "2m 4s");
+    fn shows_the_host_and_the_share_of_the_window() {
+        assert_eq!(host("https://openrouter.ai/api/v1"), "openrouter.ai");
+        assert_eq!(host("http://127.0.0.1:1234/v1"), "127.0.0.1:1234");
+        assert_eq!(
+            context_line(32_768, Some(131_072)),
+            "32.8k of 128K · 25% used"
+        );
+        assert!(context_line(10, None).contains("unknown"));
     }
 }
