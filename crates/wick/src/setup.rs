@@ -39,7 +39,7 @@ pub fn prepare(options: &Options, interactive: bool) -> Result<Setup, String> {
     let paths = Paths::detect();
     let config = config::load(&paths.config_file())?;
     let client = Client::new();
-    let (target, origin) = choose_target(options, &config, &client, &paths)?;
+    let (target, model_line) = choose_target(options, &config, &client, &paths)?;
     client.gate().set_limit(providers::request_limit(
         config.limits.parallel_requests,
         &target.endpoint.base_url,
@@ -53,7 +53,6 @@ pub fn prepare(options: &Options, interactive: bool) -> Result<Setup, String> {
     let skills = Arc::new(skills);
     let web = Arc::new(Web::new(web_settings(&config)?));
     let media = start_media(&config, &target, &paths);
-    let model_line = format!("{} · {origin}", target.model);
     let mut agent = new_agent(client, target, root, permissions, &config, interactive)?;
     equip(&mut agent, &skills, &web, &config, &paths);
     resume(&mut agent, options.resume.as_ref())?;
@@ -139,36 +138,29 @@ fn rule_sources(config: &Config, paths: &Paths) -> RuleSources {
 }
 
 /// `-m`, else the configured model, else the one last chosen with `/model` while it still
-/// resolves, else a local server; with where the choice came from.
+/// resolves, else a local server; with the line the start screen shows for it.
 fn choose_target(
     options: &Options,
     config: &Config,
     client: &Client,
     paths: &Paths,
 ) -> Result<(ModelTarget, String), String> {
+    let resolve = |wanted: &str| providers::resolve(Some(wanted), config, client);
     if let Some(wanted) = &options.model {
-        return Ok((
-            providers::resolve(Some(wanted), config, client)?,
-            "from -m".into(),
-        ));
+        return Ok((resolve(wanted)?, format!("{wanted} · from -m")));
     }
     if let Some(wanted) = config.model_name() {
-        return Ok((
-            providers::resolve(Some(wanted), config, client)?,
-            "from config".into(),
-        ));
+        return Ok((resolve(wanted)?, format!("{wanted} · from config")));
     }
-    if let Some(target) = providers::remembered(paths)
-        .and_then(|name| providers::resolve(Some(&name), config, client).ok())
+    if let Some((name, target)) = providers::remembered(paths)
+        .and_then(|name| resolve(&name).ok().map(|target| (name, target)))
     {
-        return Ok((target, "chosen with /model".into()));
+        return Ok((target, format!("{name} · chosen with /model")));
     }
     let target = providers::resolve(None, config, client)?;
-    let origin = format!(
-        "local server on :{}",
-        providers::port(&target.endpoint.base_url)
-    );
-    Ok((target, origin))
+    let port = providers::port(&target.endpoint.base_url);
+    let line = format!("{} · local server on :{port}", target.model);
+    Ok((target, line))
 }
 
 /// The media backends for the chat model, chosen in the background.
@@ -273,4 +265,37 @@ fn permissions(options: &Options, config: &Config) -> Result<Permissions, String
         &config.permissions.ask,
         &deny,
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_model_comes_from_the_flag_then_the_config_then_the_last_choice() {
+        let folder = tempfile::tempdir().unwrap();
+        let paths = Paths {
+            config: folder.path().join("config"),
+            state: folder.path().join("state"),
+        };
+        let client = Client::new();
+        let mut config: Config = toml::from_str(
+            "model = \"hub/big\"\n[providers.hub]\nbase_url = \"http://127.0.0.1:9/v1\"\n",
+        )
+        .unwrap();
+        let line = |options: &Options, config: &Config| {
+            choose_target(options, config, &client, &paths).unwrap().1
+        };
+        let flagged = Options {
+            model: Some("hub/small".into()),
+            ..Options::default()
+        };
+        assert_eq!(line(&flagged, &config), "hub/small · from -m");
+        assert_eq!(line(&Options::default(), &config), "hub/big · from config");
+        config.model = None;
+        providers::remember(&paths, "hub/chosen");
+        let (target, shown) = choose_target(&Options::default(), &config, &client, &paths).unwrap();
+        assert_eq!(shown, "hub/chosen · chosen with /model");
+        assert_eq!(target.model, "chosen");
+    }
 }
