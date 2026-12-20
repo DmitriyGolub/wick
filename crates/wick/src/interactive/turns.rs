@@ -1,0 +1,87 @@
+//! Starting turns, the queue of messages typed meanwhile, and answers to the agent's questions.
+
+use std::sync::atomic::Ordering;
+use std::time::Instant;
+
+use wick_agent::bus::Answer;
+use wick_wire::{ContentBlock, Message, Role};
+
+use super::{Block, Interface, commands, host};
+use crate::render;
+use crate::style::Color;
+
+impl Interface {
+    pub(super) fn submit(&mut self) {
+        let text = self.editor.submit();
+        let prompt = text.trim();
+        if prompt.is_empty() {
+            return;
+        }
+        if self.session.is_none() && !prompt.starts_with('/') {
+            self.queued.push(prompt.to_owned());
+            return;
+        }
+        self.start(prompt);
+    }
+
+    /// Sends the next message typed while the agent was busy.
+    pub(super) fn send_queued(&mut self) {
+        if self.session.is_some() && self.confirm.is_none() && !self.queued.is_empty() {
+            let prompt = self.queued.remove(0);
+            self.start(&prompt);
+        }
+    }
+
+    pub(super) fn start(&mut self, prompt: &str) {
+        self.echo_prompt(prompt);
+        self.previous = Some(Block::Prompt);
+        if prompt.starts_with('/') {
+            commands::run(self, prompt);
+            return;
+        }
+        let Some(session) = self.session.take() else {
+            return;
+        };
+        self.history_before_turn = session.agent.history.len();
+        prompt.clone_into(&mut self.last_prompt);
+        self.cancel.store(false, Ordering::Relaxed);
+        self.turn_started = Some(Instant::now());
+        self.turns += 1;
+        self.turn_tokens = 0;
+        self.streamed_characters = 0;
+        self.running_tool = None;
+        let mut content = vec![ContentBlock::Text {
+            text: prompt.to_owned(),
+        }];
+        content.extend(self.take_images(prompt));
+        let message = Message {
+            role: Role::User,
+            content,
+        };
+        host::start_turn(session, message, self.sender.clone());
+    }
+
+    pub(super) fn answer(&mut self, answer: Answer) {
+        let Some(approval) = self.approval.take() else {
+            return;
+        };
+        if let Answer::No { reason } = &answer {
+            let line = render::tool_line(self.painter, &approval.tool, &approval.summary);
+            let note = if reason.is_empty() {
+                "declined".to_owned()
+            } else {
+                format!("declined: {reason}")
+            };
+            self.finished
+                .push(format!("{line}  {}", self.painter.paint(Color::Dim, &note)));
+        }
+        let _ = approval.reply.send(answer);
+    }
+
+    pub(super) fn interrupt(&mut self) {
+        self.cancel.store(true, Ordering::Relaxed);
+        self.answer(Answer::No {
+            reason: "the user stopped the turn".into(),
+        });
+    }
+}

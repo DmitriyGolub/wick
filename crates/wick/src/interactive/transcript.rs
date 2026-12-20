@@ -135,6 +135,15 @@ impl Interface {
             .as_ref()
             .map_or_else(String::new, |(_, summary)| summary.clone());
         let width = terminal_width();
+        let summary = if name == "bash" {
+            let ending = output
+                .rsplit_once('\n')
+                .map_or(output, |(_, ending)| ending);
+            let room = width.saturating_sub(name.len() + ending.chars().count() + 10);
+            shorten(&summary, room)
+        } else {
+            summary
+        };
         let lines = render::tool_result_lines(self.painter, name, &summary, output, is_error);
         self.finished
             .extend(lines.iter().map(|line| super::screen::fit(line, width)));
@@ -162,6 +171,9 @@ impl Interface {
         self.end_answer();
         let problem = match end {
             TurnEnd::Answered { .. } => None,
+            TurnEnd::Cancelled if session.agent.history.len() == self.history_before_turn => {
+                Some("stopped before an answer; the prompt is back in the input".to_owned())
+            }
             TurnEnd::Cancelled => Some("stopped".to_owned()),
             TurnEnd::StepLimit => Some("stopped after too many steps".to_owned()),
             TurnEnd::Failed(WireError::Permanent { message, hint }) => {
@@ -183,8 +195,39 @@ impl Interface {
             self.finished.push(line);
             self.finished.push(String::new());
         }
+        let withdrawn = matches!(end, TurnEnd::Cancelled)
+            && session.agent.history.len() == self.history_before_turn;
+        let mut session = session;
+        if withdrawn {
+            session.checkpoints.forget_last();
+            if self.editor.is_empty() {
+                self.editor.insert(&self.last_prompt);
+            }
+        }
         self.session = Some(session);
         self.turn_started = None;
         self.approval = None;
+        if matches!(end, TurnEnd::Answered { .. }) {
+            super::commands::relieve_context(self);
+        }
+    }
+}
+
+/// The text cut to `room` characters with `…` at the end, so what follows it stays visible.
+fn shorten(text: &str, room: usize) -> String {
+    if text.chars().count() <= room {
+        return text.to_owned();
+    }
+    let mut cut: String = text.chars().take(room.saturating_sub(1)).collect();
+    cut.push('…');
+    cut
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_long_summary_is_cut_and_a_short_one_kept() {
+        assert_eq!(super::shorten("cargo test --all", 40), "cargo test --all");
+        assert_eq!(super::shorten("cargo test --workspace", 8), "cargo t…");
     }
 }

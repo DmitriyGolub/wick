@@ -58,7 +58,29 @@ fn answer_question(interface: &mut Interface, key: &KeyEvent) -> bool {
     true
 }
 
+/// Keys while Ctrl+R searches the history: typing narrows, Ctrl+R goes further back, Enter
+/// takes the entry, Esc leaves the input as it was.
+fn search(interface: &mut Interface, key: &KeyEvent) -> bool {
+    let editor = &mut interface.editor;
+    if !editor.is_searching() {
+        return false;
+    }
+    let control = key.modifiers.contains(KeyModifiers::CONTROL);
+    match key.code {
+        KeyCode::Char('r') if control => editor.search_back(),
+        KeyCode::Char('c' | 'g') if control => editor.search_end(false),
+        KeyCode::Esc => editor.search_end(false),
+        KeyCode::Char(character) if !control => editor.search_type(&character.to_string()),
+        KeyCode::Backspace => editor.search_backspace(),
+        _ => editor.search_end(true),
+    }
+    true
+}
+
 fn edit(interface: &mut Interface, key: &KeyEvent) {
+    if search(interface, key) {
+        return;
+    }
     let control = key.modifiers.contains(KeyModifiers::CONTROL);
     let alt = key.modifiers.contains(KeyModifiers::ALT);
     let shift = key.modifiers.contains(KeyModifiers::SHIFT);
@@ -66,13 +88,15 @@ fn edit(interface: &mut Interface, key: &KeyEvent) {
     match key.code {
         KeyCode::Enter if shift || alt => editor.insert("\n"),
         KeyCode::Char('j') if control => editor.insert("\n"),
-        KeyCode::Enter if interface.turn_started.is_none() => interface.submit(),
+        KeyCode::Enter => interface.submit(),
         KeyCode::Esc if interface.turn_started.is_some() => interface.interrupt(),
         KeyCode::Char('c') if control => control_c(interface),
         KeyCode::Char('d') if control && editor.is_empty() && interface.turn_started.is_none() => {
             interface.quit = true;
         }
         KeyCode::Char('g') if control => super::external::edit_in_editor(interface),
+        KeyCode::Char('r') if control => editor.search_back(),
+        KeyCode::Char('v') if control => interface.paste_image(),
         KeyCode::Char('a') if control => editor.home(),
         KeyCode::Char('e') if control => editor.end(),
         KeyCode::Char('w') if control => editor.delete_word_before(),

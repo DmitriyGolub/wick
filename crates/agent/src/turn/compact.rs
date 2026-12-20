@@ -1,17 +1,20 @@
 //! `/compact`: the model writes a summary of the conversation, and the summary replaces it.
 
 use serde_json::Value;
-use wick_wire::{Message, Role, StopReason, WireError};
+use wick_wire::{ContentBlock, Message, Role, StopReason, WireError};
 
 use super::{Agent, Host, ToolReply};
 use crate::bus::{AgentEvent, Answer};
 
-const ASK_FOR_SUMMARY: &str = "Write a summary of this conversation so that you can continue the work from it alone. Keep: the user's goal and requests, decisions made, files read or changed with what changed, commands run and their results, what is done, what is left, and anything the user asked to remember. Be concise and concrete; no greeting.";
+const ASK_FOR_SUMMARY: &str = "Write a handoff summary of this conversation so that you can continue the work from it alone. Use these sections, each short and concrete, and leave out a section with nothing in it:\n\n## Goal\nWhat the user wants, in their words where it matters.\n## Constraints\nRules, preferences and limits the user set.\n## Done\nWhat was finished, with files changed and what changed in them.\n## In progress\nWhat was being done when the summary was asked for.\n## Decisions\nChoices made and why.\n## Next steps\nWhat to do next, in order.\n## Files\nPaths that matter, one line each on why.\n\nNo greeting and no closing remarks.";
 /// The first line of the message that replaces a compacted conversation.
 pub const SUMMARY_HEADER: &str = "Summary of the conversation so far:";
 /// The assistant reply that follows the summary.
 pub const CONTINUE: &str = "Understood. I will continue from this summary.";
 const CHARACTERS_PER_TOKEN: usize = 4;
+const SUMMARY_OUTPUT_CHARS: usize = 2000;
+const MASK_SMALLEST_CHARS: usize = 400;
+const MASKED_PREFIX: &str = "[output cleared to save context:";
 
 /// The conversation size before and after, in estimated tokens.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -40,13 +43,15 @@ impl Host for Silent {
 }
 
 impl Agent {
-    /// Replaces the history with a summary the model writes. The history stays as it was when
-    /// the request fails or is cancelled.
-    pub fn compact(&mut self) -> Result<Compaction, WireError> {
+    /// Replaces older history with a summary the model writes and keeps the newest turns, up to
+    /// `keep_tokens`, word for word. The history stays as it was when the request fails or is
+    /// cancelled.
+    pub fn compact(&mut self, keep_tokens: u64) -> Result<Compaction, WireError> {
         self.cancel
             .store(false, std::sync::atomic::Ordering::Relaxed);
         let before = estimate(&self.history);
-        let mut request = self.history.clone();
+        let cut = cut_point(&self.history, keep_tokens);
+        let mut request: Vec<Message> = self.history[..cut].iter().map(clip_outputs).collect();
         request.push(Message::user_text(ASK_FOR_SUMMARY));
         let draft = self.stream_with_retries(&mut Silent, &request, &[])?;
         self.usage.add(draft.usage);
@@ -63,15 +68,16 @@ impl Agent {
                 hint: "try again or use /new".into(),
             });
         }
-        let kept = vec![
+        let mut kept = vec![
             Message::user_text(format!("{SUMMARY_HEADER}\n\n{summary}")),
             Message {
                 role: Role::Assistant,
-                content: vec![wick_wire::ContentBlock::Text {
+                content: vec![ContentBlock::Text {
                     text: CONTINUE.into(),
                 }],
             },
         ];
+        kept.extend_from_slice(&self.history[cut..]);
         if let Some(session) = &mut self.session {
             let _ = session.compaction(&kept, before);
         }
@@ -81,6 +87,136 @@ impl Agent {
             after: estimate(&self.history),
         })
     }
+}
+
+/// How much `mask_old_outputs` cleared.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Masked {
+    pub outputs: usize,
+    pub tokens: u64,
+}
+
+impl Agent {
+    /// Replaces old tool outputs with a short note that says how to get them again: the files
+    /// and commands are still there, so nothing is lost for good. The last two prompts and
+    /// whatever fits in `protect_tokens` stay whole. Clearing changes the cached prompt prefix,
+    /// so it happens only when at least `minimum_tokens` come free.
+    pub fn mask_old_outputs(&mut self, protect_tokens: u64, minimum_tokens: u64) -> Masked {
+        let boundary = protected_from(&self.history, protect_tokens);
+        let calls = call_summaries(&self.history[..boundary]);
+        let mut masked = Masked::default();
+        let mut cleared = self.history.clone();
+        for message in &mut cleared[..boundary] {
+            for block in &mut message.content {
+                let ContentBlock::ToolResult {
+                    call_id, content, ..
+                } = block
+                else {
+                    continue;
+                };
+                let size: usize = content.iter().map(text_length).sum();
+                if size < MASK_SMALLEST_CHARS || is_masked(content) {
+                    continue;
+                }
+                let call = calls.get(call_id.as_str()).cloned().unwrap_or_default();
+                *content = vec![ContentBlock::Text {
+                    text: format!("{MASKED_PREFIX} {call}; call the tool again to see it]"),
+                }];
+                masked.outputs += 1;
+                masked.tokens += (size / CHARACTERS_PER_TOKEN) as u64;
+            }
+        }
+        if masked.tokens < minimum_tokens {
+            return Masked::default();
+        }
+        self.history = cleared;
+        masked
+    }
+}
+
+/// The start of what stays whole: the second newest prompt, or earlier if more fits.
+fn protected_from(history: &[Message], protect_tokens: u64) -> usize {
+    let prompts: Vec<usize> = (0..history.len())
+        .filter(|index| is_prompt(&history[*index]))
+        .collect();
+    let last_two = prompts.iter().rev().nth(1).copied().unwrap_or(0);
+    let fits = (0..history.len())
+        .find(|index| estimate(&history[*index..]) <= protect_tokens)
+        .unwrap_or(history.len());
+    last_two.min(fits)
+}
+
+fn call_summaries(history: &[Message]) -> std::collections::HashMap<&str, String> {
+    history
+        .iter()
+        .flat_map(|message| &message.content)
+        .filter_map(|block| match block {
+            ContentBlock::ToolCall {
+                id,
+                name,
+                arguments,
+            } => Some((
+                id.as_str(),
+                format!("{name} {}", super::calls::summary(name, arguments)),
+            )),
+            _ => None,
+        })
+        .collect()
+}
+
+fn text_length(block: &ContentBlock) -> usize {
+    match block {
+        ContentBlock::Text { text } => text.len(),
+        _ => 0,
+    }
+}
+
+fn is_masked(content: &[ContentBlock]) -> bool {
+    matches!(content.first(), Some(ContentBlock::Text { text }) if text.starts_with(MASKED_PREFIX))
+}
+
+/// Where the summarized part ends: the start of the oldest prompt whose turns, to the end, fit
+/// in `keep_tokens`. Cutting at a prompt keeps every call with its result. With no such prompt
+/// past the first message, everything is summarized.
+fn cut_point(history: &[Message], keep_tokens: u64) -> usize {
+    let mut cut = history.len();
+    for index in (1..history.len()).rev() {
+        if estimate(&history[index..]) > keep_tokens {
+            break;
+        }
+        if is_prompt(&history[index]) {
+            cut = index;
+        }
+    }
+    cut
+}
+
+fn is_prompt(message: &Message) -> bool {
+    message.role == Role::User
+        && message
+            .content
+            .iter()
+            .any(|block| matches!(block, ContentBlock::Text { .. }))
+}
+
+/// Long tool outputs are shortened for the summarizer; the summary needs what they showed, not
+/// every line.
+fn clip_outputs(message: &Message) -> Message {
+    let mut message = message.clone();
+    for block in &mut message.content {
+        if let ContentBlock::ToolResult { content, .. } = block {
+            for part in content.iter_mut() {
+                if let ContentBlock::Text { text } = part
+                    && text.len() > SUMMARY_OUTPUT_CHARS
+                {
+                    let end = text.floor_char_boundary(SUMMARY_OUTPUT_CHARS);
+                    text.truncate(end);
+                    text.push_str("\n… cut for the summary");
+                }
+            }
+        }
+    }
+    message
 }
 
 /// A rough token count of messages: their JSON size divided by four.

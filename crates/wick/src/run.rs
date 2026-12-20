@@ -57,6 +57,7 @@ pub fn prepare(options: &Options) -> Result<Agent, String> {
         tools: wick_tools::specs(),
         target,
         permissions,
+        blobs: paths.blobs(),
         root,
         history: Vec::new(),
         session: Some(session),

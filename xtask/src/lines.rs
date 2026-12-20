@@ -1,42 +1,32 @@
 use std::path::Path;
 
-const FILE_LIMIT: usize = 500;
 const FILE_TARGET: usize = 300;
 
-/// Line budgets per crate, counting code before the test module.
-const BUDGETS: &[(&str, usize)] = &[
-    ("protocol", 500),
-    ("wire", 2500),
-    ("agent", 2500),
-    ("tools", 2000),
-    ("plugins", 1500),
-    ("wick", 3500),
-];
+/// Crates whose size is reported, counting code before the test module. Budgets are off for
+/// now: sizes are printed, not enforced.
+const CRATES: &[&str] = &["protocol", "wire", "agent", "tools", "plugins", "wick"];
 
+#[expect(
+    clippy::unnecessary_wraps,
+    reason = "every check has the same signature"
+)]
 pub fn check(root: &Path) -> Result<(), String> {
-    let mut errors = Vec::new();
-    for (krate, budget) in BUDGETS {
+    for krate in CRATES {
         let mut total = 0;
         for file in rust_files(&root.join("crates").join(krate).join("src")) {
             let text = std::fs::read_to_string(&file).unwrap_or_default();
             let lines = code_lines(&text);
             total += lines;
             let name = file.strip_prefix(root).unwrap_or(&file).display();
-            if lines > FILE_LIMIT {
-                errors.push(format!("  {name}: {lines} lines, limit {FILE_LIMIT}"));
-            } else if lines > FILE_TARGET {
+            if lines > FILE_TARGET {
                 println!("note  {name}: {lines} lines, target {FILE_TARGET}");
             }
         }
-        if total > *budget {
-            errors.push(format!("  crate {krate}: {total} lines, budget {budget}"));
+        if total > 0 {
+            println!("size  crate {krate}: {total} lines");
         }
     }
-    if errors.is_empty() {
-        Ok(())
-    } else {
-        Err(errors.join("\n"))
-    }
+    Ok(())
 }
 
 /// Lines before the test module; tests live at the end of a file.

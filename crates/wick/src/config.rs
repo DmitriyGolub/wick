@@ -45,6 +45,10 @@ pub struct LimitConfig {
     pub stream_idle_secs: u64,
     pub stream_idle_local_secs: u64,
     pub max_output_tokens: Option<u32>,
+    /// The model's context in tokens, for servers that do not report it.
+    pub context_window: Option<u64>,
+    /// Share of the context after which the conversation is compacted by itself.
+    pub compact_at: f64,
 }
 
 impl Default for LimitConfig {
@@ -53,6 +57,8 @@ impl Default for LimitConfig {
             stream_idle_secs: 120,
             stream_idle_local_secs: 600,
             max_output_tokens: None,
+            context_window: None,
+            compact_at: 0.8,
         }
     }
 }

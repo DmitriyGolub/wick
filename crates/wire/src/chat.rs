@@ -1,8 +1,12 @@
 //! `OpenAI` Chat Completions: request body and streamed chunk decoding.
 
+use std::path::Path;
+
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD;
 use serde_json::{Value, json};
 
-use crate::{ContentBlock, Message, Role, StopReason, StreamEvent, ToolSpec, Usage};
+use crate::{BlobRef, ContentBlock, Message, Role, StopReason, StreamEvent, ToolSpec, Usage};
 
 pub struct ChatRequest<'a> {
     pub model: &'a str,
@@ -10,12 +14,14 @@ pub struct ChatRequest<'a> {
     pub messages: &'a [Message],
     pub tools: &'a [ToolSpec],
     pub max_tokens: Option<u32>,
+    /// Where image files are kept; images are sent inline as data URLs.
+    pub blobs: &'a Path,
 }
 
 pub fn request_body(request: &ChatRequest) -> Value {
     let mut messages = vec![json!({"role": "system", "content": request.system})];
     for message in request.messages {
-        messages.extend(wire_messages(message));
+        messages.extend(wire_messages(message, request.blobs));
     }
     let mut body = json!({
         "model": request.model,
@@ -38,17 +44,27 @@ fn tool_json(tool: &ToolSpec) -> Value {
     }})
 }
 
+fn image_url(blobs: &Path, media_type: &str, data: &BlobRef) -> Option<String> {
+    let bytes = std::fs::read(blobs.join(&data.0)).ok()?;
+    Some(format!(
+        "data:{media_type};base64,{}",
+        STANDARD.encode(bytes)
+    ))
+}
+
 /// One internal message can become several wire messages: tool results go output as `role: tool`.
-fn wire_messages(message: &Message) -> Vec<Value> {
+fn wire_messages(message: &Message, blobs: &Path) -> Vec<Value> {
     let mut text = String::new();
+    let mut images = Vec::new();
     let mut tool_calls = Vec::new();
     let mut results = Vec::new();
     for block in &message.content {
         match block {
             ContentBlock::Text { text: part } => text.push_str(part),
-            ContentBlock::Image { .. } => {
-                text.push_str("[image not supported by this provider yet]");
-            }
+            ContentBlock::Image { media_type, data } => match image_url(blobs, media_type, data) {
+                Some(url) => images.push(json!({"type": "image_url", "image_url": {"url": url}})),
+                None => text.push_str("[an image that is no longer on disk]"),
+            },
             ContentBlock::Thinking { .. } => {}
             ContentBlock::ToolCall {
                 id,
@@ -70,7 +86,11 @@ fn wire_messages(message: &Message) -> Vec<Value> {
         Role::Assistant => "assistant",
     };
     let mut output = results;
-    if !text.is_empty() || !tool_calls.is_empty() {
+    if !images.is_empty() {
+        let mut parts = vec![json!({"type": "text", "text": text})];
+        parts.extend(images);
+        output.push(json!({"role": role, "content": parts}));
+    } else if !text.is_empty() || !tool_calls.is_empty() {
         let mut wire = json!({"role": role, "content": text});
         if !tool_calls.is_empty() {
             wire["tool_calls"] = Value::Array(tool_calls);

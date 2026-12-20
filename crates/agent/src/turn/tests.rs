@@ -95,6 +95,7 @@ fn agent(address: String, mode: Mode) -> Agent {
         tools: vec![],
         permissions: Permissions::new(mode, &[], &[], &[]),
         root: PathBuf::from("/work"),
+        blobs: PathBuf::from("/work/blobs"),
         history: vec![],
         session: None,
         cancel: Arc::new(AtomicBool::new(false)),
@@ -224,7 +225,7 @@ fn compaction_replaces_history_with_the_summary_and_sends_no_tools() {
         Message::user_text("fix calc"),
         Message::user_text("and test it"),
     ];
-    let compaction = agent.compact().unwrap();
+    let compaction = agent.compact(0).unwrap();
     assert_eq!(agent.history.len(), 2);
     assert!(compaction.after > 0);
     let Some(ContentBlock::Text { text }) = agent.history[0].content.first() else {
@@ -237,4 +238,94 @@ fn compaction_replaces_history_with_the_summary_and_sends_no_tools() {
             .get("tools")
             .is_none_or(|tools| tools.as_array().is_some_and(Vec::is_empty))
     );
+}
+
+#[test]
+fn stopping_does_not_wait_for_a_silent_server() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = format!("http://{}", listener.local_addr().unwrap());
+    std::thread::spawn(move || {
+        let _connection = listener.accept();
+        std::thread::sleep(Duration::from_secs(5));
+    });
+    let mut agent = agent(address, Mode::Ask);
+    let cancel = Arc::clone(&agent.cancel);
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(100));
+        cancel.store(true, std::sync::atomic::Ordering::Relaxed);
+    });
+    let mut host = RecordingHost {
+        approvals: vec![],
+        answer: Answer::Yes,
+    };
+    let started = std::time::Instant::now();
+    assert_eq!(agent.run_turn("hi", &mut host), TurnEnd::Cancelled);
+    assert!(started.elapsed() < Duration::from_secs(1));
+    assert_eq!(agent.history, Vec::<Message>::new());
+}
+
+fn call_and_result(id: &str, path: &str, output: &str) -> [Message; 2] {
+    [
+        Message {
+            role: wick_wire::Role::Assistant,
+            content: vec![ContentBlock::ToolCall {
+                id: id.into(),
+                name: "read".into(),
+                arguments: json!({"path": path}),
+            }],
+        },
+        Message {
+            role: wick_wire::Role::User,
+            content: vec![ContentBlock::ToolResult {
+                call_id: id.into(),
+                content: vec![ContentBlock::Text {
+                    text: output.into(),
+                }],
+                is_error: false,
+            }],
+        },
+    ]
+}
+
+#[test]
+fn old_tool_outputs_are_cleared_but_the_last_two_turns_stay_whole() {
+    let mut agent = agent("http://unused".into(), Mode::Ask);
+    let long = "x".repeat(4000);
+    agent.history.push(Message::user_text("first"));
+    agent.history.extend(call_and_result("c1", "a.rs", &long));
+    agent.history.push(Message::user_text("second"));
+    agent.history.extend(call_and_result("c2", "b.rs", &long));
+    agent.history.push(Message::user_text("third"));
+    agent.history.extend(call_and_result("c3", "c.rs", &long));
+    assert_eq!(agent.mask_old_outputs(0, 5000), crate::Masked::default());
+    let masked = agent.mask_old_outputs(0, 500);
+    assert_eq!((masked.outputs, masked.tokens), (1, 1000));
+    let Some(ContentBlock::ToolResult { content, .. }) = agent.history[2].content.first() else {
+        panic!("no result")
+    };
+    assert_eq!(
+        content,
+        &[ContentBlock::Text {
+            text: "[output cleared to save context: read a.rs; call the tool again to see it]"
+                .into()
+        }]
+    );
+    assert_eq!(agent.mask_old_outputs(0, 1), crate::Masked::default());
+}
+
+#[test]
+fn compaction_keeps_the_newest_turns_word_for_word() {
+    let (address, server) = fake_model(vec![text_reply("Summary.")]);
+    let mut agent = agent(address, Mode::Ask);
+    agent.history.push(Message::user_text("old request"));
+    agent
+        .history
+        .extend(call_and_result("c1", "a.rs", &"y".repeat(4000)));
+    agent.history.push(Message::user_text("new request"));
+    agent.compact(100).unwrap();
+    assert_eq!(agent.history.len(), 3);
+    assert_eq!(agent.history[2], Message::user_text("new request"));
+    let requests = server.join().unwrap();
+    let sent = requests[0]["messages"].to_string();
+    assert!(sent.contains("cut for the summary") && !sent.contains("new request"));
 }

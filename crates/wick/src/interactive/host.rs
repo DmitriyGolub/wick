@@ -20,6 +20,7 @@ pub enum Message {
         is_error: bool,
     },
     Update(String),
+    Model(wick_wire::ModelFacts),
     Approve {
         tool: String,
         summary: String,
@@ -90,7 +91,7 @@ impl Host for ChannelHost<'_> {
 }
 
 /// Runs one turn on a new thread and sends the session back when it ends.
-pub fn start_turn(mut session: Box<Session>, prompt: String, sender: Sender<Message>) {
+pub fn start_turn(mut session: Box<Session>, prompt: wick_wire::Message, sender: Sender<Message>) {
     std::thread::spawn(move || {
         let session_ref = &mut *session;
         session_ref
@@ -102,16 +103,16 @@ pub fn start_turn(mut session: Box<Session>, prompt: String, sender: Sender<Mess
                 tools: &session_ref.tools,
                 checkpoints: &mut session_ref.checkpoints,
             };
-            session_ref.agent.run_turn(&prompt, &mut host)
+            session_ref.agent.run_turn_with(prompt, &mut host)
         };
         let _ = sender.send(Message::TurnDone { session, end });
     });
 }
 
 /// Asks the model for a summary on a new thread and sends the session back.
-pub fn start_compact(mut session: Box<Session>, sender: Sender<Message>) {
+pub fn start_compact(mut session: Box<Session>, keep_tokens: u64, sender: Sender<Message>) {
     std::thread::spawn(move || {
-        let result = session.agent.compact();
+        let result = session.agent.compact(keep_tokens);
         if result.is_ok() {
             session.checkpoints.clear();
         }

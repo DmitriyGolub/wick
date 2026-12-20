@@ -7,5 +7,5 @@ mod redact;
 pub mod session;
 pub mod turn;
 
-pub use turn::compact::Compaction;
+pub use turn::compact::{Compaction, Masked};
 pub use turn::{Agent, Host, ModelTarget, ToolReply, TurnEnd, summary};

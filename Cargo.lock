@@ -1129,6 +1129,7 @@ dependencies = [
 name = "wick-wire"
 version = "0.0.1-a"
 dependencies = [
+ "base64",
  "serde",
  "serde_json",
  "ureq",

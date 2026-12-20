@@ -1,9 +1,13 @@
-use std::sync::mpsc::Receiver;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{Receiver, RecvTimeoutError};
+use std::time::Duration;
 
 use wick_wire::{ContentBlock, Message, Role, StopReason, StreamEvent, Usage, WireError};
 
 use super::Host;
 use crate::bus::AgentEvent;
+
+const CANCEL_CHECK: Duration = Duration::from_millis(50);
 
 #[derive(Debug, Clone)]
 pub struct PendingCall {
@@ -57,9 +61,25 @@ impl Draft {
     }
 }
 
-pub fn collect(events: &Receiver<StreamEvent>, host: &mut dyn Host) -> Result<Draft, WireError> {
+/// Gathers one reply. Stopping does not wait for the server: while it is still reading the
+/// prompt nothing arrives, so `cancel` is checked between short waits. Calls cut off by a stop
+/// are dropped, since they would have no results.
+pub fn collect(
+    events: &Receiver<StreamEvent>,
+    host: &mut dyn Host,
+    cancel: &AtomicBool,
+) -> Result<Draft, WireError> {
     let mut draft = Draft::default();
-    for event in events {
+    loop {
+        if cancel.load(Ordering::Relaxed) {
+            draft.stop = StopReason::Cancelled;
+            break;
+        }
+        let event = match events.recv_timeout(CANCEL_CHECK) {
+            Ok(event) => event,
+            Err(RecvTimeoutError::Timeout) => continue,
+            Err(RecvTimeoutError::Disconnected) => break,
+        };
         match &event {
             StreamEvent::TextDelta(text) => draft.text.push_str(text),
             StreamEvent::ThinkingDelta(text) => draft.thinking.push_str(text),
@@ -79,6 +99,9 @@ pub fn collect(events: &Receiver<StreamEvent>, host: &mut dyn Host) -> Result<Dr
             StreamEvent::Error(error) => return Err(error.clone()),
         }
         host.event(AgentEvent::Stream(event));
+    }
+    if draft.stop == StopReason::Cancelled {
+        draft.calls.clear();
     }
     Ok(draft)
 }

@@ -8,7 +8,7 @@ pub enum Role {
     Assistant,
 }
 
-/// SHA-256 hex of a file in the state `blobs/` folder.
+/// The name of a file in the state `blobs/` folder, made from a hash of its bytes.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct BlobRef(pub String);

@@ -9,5 +9,5 @@ pub mod sse;
 
 pub use client::{Client, Endpoint};
 pub use event::{StopReason, StreamEvent, Usage, WireError};
-pub use local::LocalServer;
+pub use local::{LocalServer, ModelFacts};
 pub use message::{BlobRef, ContentBlock, Message, Role, ToolSpec};

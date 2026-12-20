@@ -50,6 +50,11 @@ impl Paths {
         self.sessions(&project_key(root))
     }
 
+    /// Pasted images, named by a hash of their bytes.
+    pub fn blobs(&self) -> PathBuf {
+        self.state.join("blobs")
+    }
+
     pub fn spill(&self) -> PathBuf {
         self.state.join("outputs")
     }

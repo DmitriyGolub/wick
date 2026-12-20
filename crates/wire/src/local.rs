@@ -26,6 +26,31 @@ impl Client {
         Some(model_ids(&body))
     }
 
+    /// What a local server says about a model: its context size and whether it takes images.
+    pub fn model_facts(&self, base_url: &str, model: &str) -> ModelFacts {
+        let root = base_url.trim_end_matches('/').trim_end_matches("/v1");
+        let timeout = Duration::from_millis(800);
+        if let Some(info) = self.get_json(&format!("{root}/api/v0/models/{model}"), None, timeout) {
+            return ModelFacts {
+                window: info["loaded_context_length"].as_u64(),
+                sees_images: info["type"].as_str().map(|kind| kind == "vlm"),
+            };
+        }
+        let window = self
+            .get_json(&format!("{root}/api/ps"), None, timeout)
+            .and_then(|running| {
+                running["models"]
+                    .as_array()?
+                    .iter()
+                    .find(|entry| entry["name"] == model || entry["model"] == model)?["context_length"]
+                    .as_u64()
+            });
+        ModelFacts {
+            window,
+            sees_images: None,
+        }
+    }
+
     /// A JSON document from a plain GET, or nothing on any error or a status other than 200.
     pub fn get_json(&self, url: &str, api_key: Option<&str>, timeout: Duration) -> Option<Value> {
         serde_json::from_str(&self.get_text(url, api_key, timeout)?).ok()
@@ -79,4 +104,11 @@ mod tests {
         let body = json!({"object": "list", "data": [{"id": "qwen3-coder"}, {"id": "nomic-embed-text"}, {"id": "gemma"}]});
         assert_eq!(model_ids(&body), ["qwen3-coder", "gemma"]);
     }
+}
+
+/// Facts about a model; `None` where the server does not say.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct ModelFacts {
+    pub window: Option<u64>,
+    pub sees_images: Option<bool>,
 }

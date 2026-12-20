@@ -8,6 +8,14 @@ pub struct Editor {
     history: Vec<String>,
     browsing: Option<usize>,
     draft: String,
+    search: Option<Search>,
+}
+
+/// Ctrl+R: the text typed so far and the history entry it matched.
+#[derive(Debug, Default)]
+struct Search {
+    query: String,
+    found: Option<usize>,
 }
 
 impl Editor {
@@ -131,6 +139,73 @@ impl Editor {
         }
     }
 
+    pub fn is_searching(&self) -> bool {
+        self.search.is_some()
+    }
+
+    /// The search query and the entry it found, for showing in place of the input.
+    pub fn search_view(&self) -> Option<(String, String)> {
+        let search = self.search.as_ref()?;
+        let found = search
+            .found
+            .and_then(|index| self.history.get(index))
+            .cloned()
+            .unwrap_or_default();
+        Some((search.query.clone(), found))
+    }
+
+    /// Starts a search, or looks further back when one is running.
+    pub fn search_back(&mut self) {
+        match &self.search {
+            None => self.search = Some(Search::default()),
+            Some(search) => {
+                let before = search.found.unwrap_or(self.history.len());
+                self.find_before(before);
+            }
+        }
+    }
+
+    pub fn search_type(&mut self, text: &str) {
+        if let Some(search) = &mut self.search {
+            search.query.push_str(text);
+            self.find_before(self.history.len());
+        }
+    }
+
+    pub fn search_backspace(&mut self) {
+        if let Some(search) = &mut self.search {
+            search.query.pop();
+            self.find_before(self.history.len());
+        }
+    }
+
+    /// Ends the search; `keep` puts the found entry into the input.
+    pub fn search_end(&mut self, keep: bool) {
+        let Some(search) = self.search.take() else {
+            return;
+        };
+        if let Some(found) = search.found.filter(|_| keep) {
+            let entry = self.history[found].clone();
+            self.replace(&entry);
+        }
+    }
+
+    fn find_before(&mut self, before: usize) {
+        let Some(search) = &mut self.search else {
+            return;
+        };
+        if search.query.is_empty() {
+            search.found = None;
+            return;
+        }
+        let found = self.history[..before.min(self.history.len())]
+            .iter()
+            .rposition(|entry| entry.contains(&search.query));
+        if found.is_some() || before == self.history.len() {
+            search.found = found;
+        }
+    }
+
     fn replace(&mut self, text: &str) {
         self.text = text.chars().collect();
         self.cursor = self.text.len();
@@ -184,6 +259,25 @@ mod tests {
         editor.history_forward();
         editor.history_forward();
         assert_eq!(editor.text(), "draft");
+    }
+
+    #[test]
+    fn search_finds_newest_match_then_older_ones() {
+        let mut editor = Editor::default();
+        for line in ["fix calc", "run tests", "fix readme"] {
+            editor.insert(line);
+            editor.submit();
+        }
+        editor.search_back();
+        editor.search_type("fix");
+        assert_eq!(editor.search_view().unwrap().1, "fix readme");
+        editor.search_back();
+        assert_eq!(editor.search_view().unwrap().1, "fix calc");
+        editor.search_back();
+        assert_eq!(editor.search_view().unwrap().1, "fix calc");
+        editor.search_end(true);
+        assert_eq!(editor.text(), "fix calc");
+        assert!(!editor.is_searching());
     }
 
     #[test]

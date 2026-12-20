@@ -63,6 +63,8 @@ pub struct Agent {
     pub tools: Vec<ToolSpec>,
     pub permissions: Permissions,
     pub root: PathBuf,
+    /// Where pasted images are kept.
+    pub blobs: PathBuf,
     pub history: Vec<Message>,
     pub session: Option<SessionLog>,
     pub cancel: Arc<AtomicBool>,
@@ -71,12 +73,24 @@ pub struct Agent {
 
 impl Agent {
     pub fn run_turn(&mut self, prompt: &str, host: &mut dyn Host) -> TurnEnd {
+        self.run_turn_with(Message::user_text(prompt), host)
+    }
+
+    /// A turn that starts from a prepared message, for prompts with pasted images.
+    pub fn run_turn_with(&mut self, message: Message, host: &mut dyn Host) -> TurnEnd {
         self.cancel.store(false, Ordering::Relaxed);
         let started = Instant::now();
         let mut turn_usage = Usage::default();
-        self.remember(Message::user_text(prompt), None);
+        let before = self.history.len();
+        self.remember(message, None);
         host.event(AgentEvent::TurnStart);
         let end = self.steps(host, &mut turn_usage);
+        if end == TurnEnd::Cancelled && self.nothing_answered_since(before + 1) {
+            self.history.truncate(before);
+            if let Some(session) = &mut self.session {
+                let _ = session.rewind(before);
+            }
+        }
         let elapsed_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
         host.event(AgentEvent::TurnEnd {
             usage: turn_usage,
@@ -133,11 +147,12 @@ impl Agent {
                 messages,
                 tools,
                 max_tokens: self.target.max_tokens,
+                blobs: &self.blobs,
             });
             let events =
                 self.client
                     .stream_chat(&self.target.endpoint, body, Arc::clone(&self.cancel));
-            match draft::collect(&events, host) {
+            match draft::collect(&events, host, &self.cancel) {
                 Err(WireError::Transient {
                     message,
                     retry_after_ms,
@@ -168,6 +183,21 @@ impl Agent {
             std::thread::sleep(Duration::from_millis(50));
         }
         false
+    }
+
+    /// A turn stopped before the model said anything is taken back whole, prompt included, so
+    /// the next prompt does not inherit a request nobody answered.
+    fn nothing_answered_since(&self, index: usize) -> bool {
+        self.history[index.min(self.history.len())..]
+            .iter()
+            .all(|message| {
+                message.role == wick_wire::Role::Assistant
+                    && message.content.iter().all(|block| match block {
+                        wick_wire::ContentBlock::Text { text } => text.trim().is_empty(),
+                        wick_wire::ContentBlock::Thinking { .. } => true,
+                        _ => false,
+                    })
+            })
     }
 
     fn remember(&mut self, message: Message, usage: Option<Usage>) {

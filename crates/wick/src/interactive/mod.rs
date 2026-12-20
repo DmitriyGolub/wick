@@ -1,5 +1,6 @@
 //! `wick` with no prompt: a conversation in the terminal with the input pinned at the bottom.
 
+mod clipboard;
 mod commands;
 mod editor;
 mod external;
@@ -9,6 +10,7 @@ mod replay;
 mod screen;
 mod status;
 mod transcript;
+mod turns;
 mod view;
 
 use std::process::ExitCode;
@@ -26,7 +28,6 @@ use wick_tools::ToolContext;
 use wick_wire::Usage;
 
 use crate::cli::Options;
-use crate::render;
 use crate::style::{Color, Painter};
 use editor::Editor;
 use host::{Message, Session};
@@ -87,6 +88,13 @@ struct Interface {
     confirm: Option<commands::Confirm>,
     model_choices: Vec<String>,
     compacting: bool,
+    queued: Vec<String>,
+    images: Vec<wick_wire::BlobRef>,
+    history_before_turn: usize,
+    last_prompt: String,
+    window: Option<u64>,
+    sees_images: Option<bool>,
+    compact_at: f64,
     keys_paused: Arc<AtomicBool>,
     quit: bool,
 }
@@ -113,6 +121,7 @@ pub fn run(options: &Options) -> ExitCode {
         let _ = news.send(Message::Update(text));
     });
     read_keys(sender, Arc::clone(&interface.keys_paused));
+    commands::detect_window(&mut interface);
     if interface
         .session
         .as_ref()
@@ -202,6 +211,13 @@ impl Interface {
             confirm: None,
             model_choices: Vec::new(),
             compacting: false,
+            queued: Vec::new(),
+            images: Vec::new(),
+            history_before_turn: 0,
+            last_prompt: String::new(),
+            window: None,
+            sees_images: None,
+            compact_at: 1.0,
             keys_paused: Arc::new(AtomicBool::new(false)),
             quit: false,
         }
@@ -217,6 +233,7 @@ impl Interface {
             while let Ok(message) = receiver.try_recv() {
                 self.handle(message);
             }
+            self.send_queued();
             self.redraw();
         }
     }
@@ -231,6 +248,10 @@ impl Interface {
                 is_error,
             } => self.tool_done(&name, &output, is_error),
             Message::Update(text) => self.update = Some(text),
+            Message::Model(facts) => {
+                self.window = self.window.or(facts.window);
+                self.sees_images = facts.sees_images;
+            }
             Message::Approve {
                 tool,
                 summary,
@@ -247,54 +268,6 @@ impl Interface {
             Message::TurnDone { session, end } => self.turn_done(session, &end),
             Message::Compacted { session, result } => self.compacted(session, result),
         }
-    }
-
-    fn submit(&mut self) {
-        let text = self.editor.submit();
-        let prompt = text.trim();
-        if prompt.is_empty() {
-            return;
-        }
-        self.echo_prompt(prompt);
-        self.previous = Some(Block::Prompt);
-        if prompt.starts_with('/') {
-            commands::run(self, prompt);
-            return;
-        }
-        let Some(session) = self.session.take() else {
-            return;
-        };
-        self.cancel.store(false, Ordering::Relaxed);
-        self.turn_started = Some(Instant::now());
-        self.turns += 1;
-        self.turn_tokens = 0;
-        self.streamed_characters = 0;
-        self.running_tool = None;
-        host::start_turn(session, prompt.to_owned(), self.sender.clone());
-    }
-
-    fn answer(&mut self, answer: Answer) {
-        let Some(approval) = self.approval.take() else {
-            return;
-        };
-        if let Answer::No { reason } = &answer {
-            let line = render::tool_line(self.painter, &approval.tool, &approval.summary);
-            let note = if reason.is_empty() {
-                "declined".to_owned()
-            } else {
-                format!("declined: {reason}")
-            };
-            self.finished
-                .push(format!("{line}  {}", self.painter.paint(Color::Dim, &note)));
-        }
-        let _ = approval.reply.send(answer);
-    }
-
-    fn interrupt(&mut self) {
-        self.cancel.store(true, Ordering::Relaxed);
-        self.answer(Answer::No {
-            reason: "the user stopped the turn".into(),
-        });
     }
 
     fn redraw(&mut self) {

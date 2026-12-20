@@ -39,6 +39,10 @@ pub fn live(interface: &Interface) -> Live {
     if let Some((name, summary)) = &interface.running_tool {
         lines.push(render::tool_line(painter, name, summary));
     }
+    for queued in &interface.queued {
+        let text = format!("queued: {}", queued.replace('\n', " ↵ "));
+        lines.push(format!("  {}", painter.paint(Color::Dim, &text)));
+    }
     if let Some(status) = status_line(interface) {
         lines.extend(status.split('\n').map(str::to_owned));
     }
@@ -99,6 +103,17 @@ fn status_line(interface: &Interface) -> Option<String> {
 
 /// The input text, scrolled so the cursor stays visible, and the cursor column.
 fn input_line(interface: &Interface) -> (String, usize) {
+    if let Some((query, found)) = interface.editor.search_view() {
+        let label = format!("search: {query}");
+        let column = PROMPT.chars().count() + width_of(&label.chars().collect::<Vec<_>>());
+        let shown = format!(
+            "{label}  {}",
+            interface
+                .painter
+                .paint(Color::Dim, &found.replace('\n', " ↵ "))
+        );
+        return (shown, column);
+    }
     let characters: Vec<char> = interface
         .editor
         .text()
@@ -126,10 +141,13 @@ fn width_of(characters: &[char]) -> usize {
 fn footer(interface: &Interface) -> String {
     let tokens = interface.usage.input + interface.usage.cache_read + interface.usage.output;
     let minutes = interface.opened.elapsed().as_secs() / 60;
+    let context = match interface.window.filter(|window| *window > 0) {
+        Some(window) => format!("{:.0}%", interface.context as f64 * 100.0 / window as f64),
+        None => render::thousands(interface.context),
+    };
     let text = format!(
-        "  {} · ctx {} · {} tok · {minutes}m · {}",
+        "  {} · ctx {context} · {} tok · {minutes}m · {}",
         interface.model,
-        render::thousands(interface.context),
         render::thousands(tokens),
         interface.mode
     );
