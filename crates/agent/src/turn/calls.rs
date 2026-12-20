@@ -141,6 +141,7 @@ pub fn summary(tool: &str, arguments: &Value) -> String {
         "bash" => "command",
         "grep" | "glob" => "pattern",
         "agent" => "task",
+        "skill" => "name",
         _ => "path",
     };
     arguments[key].as_str().unwrap_or_default().to_owned()

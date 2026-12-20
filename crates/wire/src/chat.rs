@@ -62,7 +62,12 @@ fn wire_messages(message: &Message, blobs: Option<&Path>) -> Vec<Value> {
     let mut results = Vec::new();
     for block in &message.content {
         match block {
-            ContentBlock::Text { text: part } => text.push_str(part),
+            ContentBlock::Text { text: part } => {
+                if !text.is_empty() {
+                    text.push_str("\n\n");
+                }
+                text.push_str(part);
+            }
             ContentBlock::Image { media_type, data } => match blobs {
                 None => text.push_str("[an image was here; this model does not take images]"),
                 Some(blobs) => match image_url(blobs, media_type, data) {

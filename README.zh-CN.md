@@ -106,6 +106,12 @@ wick --json -p "…"                            # 以 JSON 输出回答、token 
 
 任何可能改动项目的操作，wick 都会先询问。读取文件以及 `ls`、`git status`、`rg` 这类命令不需要确认。模式、规则和 `--no-ask` 见 [docs/permissions.md](docs/permissions.md)（英文）。
 
+## 技能
+
+wick 读取 [Agent Skills](https://agentskills.io/specification)：带 `SKILL.md` 的文件夹，与 Codex、Claude Code 等代理通用。查找顺序：项目里的 `.agents/skills`、`.wick/skills` 和 `.claude/skills`（从当前文件夹一直到仓库根目录），然后是 `~/.config/wick/skills`、`~/.agents/skills` 和 `~/.claude/skills`。同名时项目里的技能优先。
+
+模型只看到名称和描述，需要时用 `skill` 工具加载技能正文，旁边的文件按需读取。`/skills` 列出找到的技能，`/名称 文本` 手动启动一个技能。
+
 ## 开发
 
 ```sh

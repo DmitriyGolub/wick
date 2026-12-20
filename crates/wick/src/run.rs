@@ -7,12 +7,12 @@ use wick_agent::environment::{Environment, project_rules, system_prompt};
 use wick_agent::permissions::{DEFAULT_DENY, Mode, Permissions};
 use wick_agent::session::{self as sessions, SessionLog};
 use wick_agent::{Agent, TurnEnd};
-use wick_tools::ToolContext;
+use wick_tools::{Skills, ToolContext};
 use wick_wire::{Client, Usage, WireError};
 
 use crate::cli::{Options, Resume};
 use crate::config::Config;
-use crate::paths::{Paths, project_key};
+use crate::paths::{Paths, home, project_key};
 use crate::print::PrintHost;
 use crate::{clock, config, providers};
 
@@ -25,11 +25,12 @@ pub fn print_mode(options: &Options) -> ExitCode {
         return list_for_print();
     }
     match prepare(options) {
-        Ok(mut agent) => {
+        Ok((mut agent, skills)) => {
             let cancel = Arc::clone(&agent.cancel);
             watch_ctrl_c(cancel);
             let tools = ToolContext::new(agent.root.clone(), Paths::detect().spill())
-                .with_cancel(Arc::clone(&agent.cancel));
+                .with_cancel(Arc::clone(&agent.cancel))
+                .with_skills(Arc::clone(&skills));
             let mut host = PrintHost::new(tools, options.json);
             let prompt = options.prompt.clone().unwrap_or_default();
             let mut content = Vec::new();
@@ -37,6 +38,14 @@ pub fn print_mode(options: &Options) -> ExitCode {
                 content.push(wick_wire::ContentBlock::Text {
                     text: wick_agent::permissions::PLAN_ON.into(),
                 });
+            }
+            match skills.user_note(prompt.trim()) {
+                Some(Ok(note)) => content.push(wick_wire::ContentBlock::Text { text: note }),
+                Some(Err(problem)) => {
+                    eprintln!("wick: {problem}");
+                    return ExitCode::from(EXIT_USAGE);
+                }
+                None => {}
             }
             content.push(wick_wire::ContentBlock::Text { text: prompt });
             let message = wick_wire::Message {
@@ -53,7 +62,8 @@ pub fn print_mode(options: &Options) -> ExitCode {
     }
 }
 
-pub fn prepare(options: &Options) -> Result<Agent, String> {
+/// The agent for this session and the skills found for it.
+pub fn prepare(options: &Options) -> Result<(Agent, Arc<Skills>), String> {
     let paths = Paths::detect();
     let config = config::load(&paths.config_file())?;
     let client = Client::new();
@@ -62,14 +72,14 @@ pub fn prepare(options: &Options) -> Result<Agent, String> {
     let permissions = permissions(options, &config)?;
     let environment = Environment::detect(root.clone(), clock::today());
     let session = open_session(&root, &target.model)?;
+    let skills = Skills::discover(&paths.skill_folders(&root, home().as_deref()));
+    let mut tools = wick_tools::specs();
+    tools.push(wick_agent::turn::subagent::spec());
+    tools.extend(skills.spec());
     let mut agent = Agent {
         client,
-        system: system_prompt(&environment, &project_rules(&root)),
-        tools: {
-            let mut tools = wick_tools::specs();
-            tools.push(wick_agent::turn::subagent::spec());
-            tools
-        },
+        system: system_prompt(&environment, &project_rules(&root), &skills.catalog()),
+        tools,
         target,
         permissions,
         blobs: paths.blobs(),
@@ -82,7 +92,7 @@ pub fn prepare(options: &Options) -> Result<Agent, String> {
         usage: Usage::default(),
     };
     resume(&mut agent, options.resume.as_ref())?;
-    Ok(agent)
+    Ok((agent, Arc::new(skills)))
 }
 
 fn list_for_print() -> ExitCode {

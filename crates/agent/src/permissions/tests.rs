@@ -140,6 +140,10 @@ fn plan_mode_reads_and_runs_read_only_commands_but_never_asks() {
         decide(&permissions, "edit", &json!({"path": "src/main.rs"})),
         Decision::Deny(_)
     ));
+    assert_eq!(
+        decide(&permissions, "skill", &json!({"name": "review"})),
+        Decision::Allow
+    );
 }
 
 #[test]

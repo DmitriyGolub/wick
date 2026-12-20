@@ -5,6 +5,8 @@ use std::sync::Mutex;
 use std::sync::atomic::AtomicBool;
 use std::time::SystemTime;
 
+use crate::skills::Skills;
+
 #[derive(Debug, Clone)]
 pub struct Limits {
     pub read_lines: usize,
@@ -49,6 +51,8 @@ pub struct ToolContext {
     pub cancel: Arc<AtomicBool>,
     /// Where full `bash` outputs are kept.
     pub spill_dir: PathBuf,
+    /// The skills found at the start of the session, for the `skill` tool.
+    pub skills: Arc<Skills>,
     reads: Mutex<HashMap<PathBuf, Stamp>>,
 }
 
@@ -59,6 +63,7 @@ impl ToolContext {
             limits: Limits::default(),
             cancel: Arc::new(AtomicBool::new(false)),
             spill_dir,
+            skills: Arc::new(Skills::default()),
             reads: Mutex::new(HashMap::new()),
         }
     }
@@ -66,6 +71,12 @@ impl ToolContext {
     #[must_use]
     pub fn with_cancel(mut self, cancel: Arc<AtomicBool>) -> Self {
         self.cancel = cancel;
+        self
+    }
+
+    #[must_use]
+    pub fn with_skills(mut self, skills: Arc<Skills>) -> Self {
+        self.skills = skills;
         self
     }
 

@@ -1,4 +1,12 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+
+use wick_tools::Scope;
+
+/// Skill folders inside a project folder, in the order they are searched: the shared
+/// `.agents/skills` (Codex, Gemini CLI, opencode, Cursor), wick's own, then Claude Code's.
+const PROJECT_SKILLS: [&str; 3] = [".agents/skills", ".wick/skills", ".claude/skills"];
+/// The same in the home folder; wick's own lives in the config folder instead.
+const HOME_SKILLS: [&str; 2] = [".agents/skills", ".claude/skills"];
 
 /// Where wick keeps its config and its state.
 #[derive(Debug, Clone)]
@@ -41,12 +49,12 @@ impl Paths {
     }
 
     /// The separate git repository with `/undo` snapshots of one project.
-    pub fn snapshots(&self, root: &std::path::Path) -> PathBuf {
+    pub fn snapshots(&self, root: &Path) -> PathBuf {
         self.state.join("snapshots").join(project_key(root))
     }
 
     /// The session files of the project at `root`.
-    pub fn project_sessions(&self, root: &std::path::Path) -> PathBuf {
+    pub fn project_sessions(&self, root: &Path) -> PathBuf {
         self.sessions(&project_key(root))
     }
 
@@ -58,6 +66,31 @@ impl Paths {
     pub fn spill(&self) -> PathBuf {
         self.state.join("outputs")
     }
+
+    /// Where skills are looked for, the first found name winning: the project from `root` up to
+    /// the repository root, nearest first, then `skills` in the config folder and the home
+    /// folders other agents share.
+    pub fn skill_folders(&self, root: &Path, home: Option<&Path>) -> Vec<(PathBuf, Scope)> {
+        let top = root
+            .ancestors()
+            .find(|folder| folder.join(".git").exists())
+            .unwrap_or(root);
+        let mut folders: Vec<(PathBuf, Scope)> = root
+            .ancestors()
+            .take_while(|folder| folder.starts_with(top))
+            .flat_map(|folder| PROJECT_SKILLS.map(|inside| (folder.join(inside), Scope::Project)))
+            .collect();
+        folders.push((self.config.join("skills"), Scope::User));
+        if let Some(home) = home {
+            folders.extend(HOME_SKILLS.map(|inside| (home.join(inside), Scope::User)));
+        }
+        folders
+    }
+}
+
+/// The user's home folder, for the skill folders other agents share.
+pub fn home() -> Option<PathBuf> {
+    env_path("HOME").or_else(|| env_path("USERPROFILE"))
 }
 
 fn env_path(name: &str) -> Option<PathBuf> {
@@ -67,7 +100,7 @@ fn env_path(name: &str) -> Option<PathBuf> {
 }
 
 /// Stable short key for a project folder: FNV-1a of the canonical path, 12 hex digits.
-pub fn project_key(root: &std::path::Path) -> String {
+pub fn project_key(root: &Path) -> String {
     let canonical = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
     let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
     for byte in canonical.to_string_lossy().bytes() {
@@ -75,4 +108,42 @@ pub fn project_key(root: &std::path::Path) -> String {
         hash = hash.wrapping_mul(0x0100_0000_01b3);
     }
     format!("{:012x}", hash & 0xffff_ffff_ffff)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn skill_folders_go_from_the_nearest_project_folder_to_home() {
+        let base = std::env::temp_dir().join(format!("wick-skill-folders-{}", std::process::id()));
+        let top = base.join("repo");
+        let inner = top.join("crates/app");
+        std::fs::create_dir_all(top.join(".git")).unwrap();
+        std::fs::create_dir_all(&inner).unwrap();
+        let paths = Paths {
+            config: base.join("config/wick"),
+            state: base.join("state"),
+        };
+        let home = base.join("home");
+        let folders = paths.skill_folders(&inner, Some(&home));
+        let shown: Vec<String> = folders
+            .iter()
+            .map(|(path, _)| path.strip_prefix(&base).unwrap().display().to_string())
+            .collect();
+        assert_eq!(shown.len(), 12);
+        assert_eq!(shown[0], "repo/crates/app/.agents/skills");
+        assert_eq!(shown[8], "repo/.claude/skills");
+        assert_eq!(
+            shown[9..],
+            [
+                "config/wick/skills",
+                "home/.agents/skills",
+                "home/.claude/skills"
+            ]
+        );
+        assert_eq!(folders[8].1, Scope::Project);
+        assert_eq!(folders[9].1, Scope::User);
+        std::fs::remove_dir_all(base).unwrap();
+    }
 }
