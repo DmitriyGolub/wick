@@ -149,3 +149,22 @@ fn prices_read_per_unit() {
     assert_eq!(price_label(0.4, MediaKind::Video), "$0.40/s");
     assert_eq!(price_label(0.039, MediaKind::Image), "$0.039/image");
 }
+
+#[test]
+fn video_prices_come_from_the_720p_output_tier() {
+    let price = |skus: serde_json::Value| price_per_second(&skus);
+    assert_eq!(
+        price(json!({"duration_seconds_with_audio": "0.40"})),
+        Some(0.4)
+    );
+    let tiers = json!({"duration_seconds_480p": "0.05", "duration_seconds_720p": "0.1", "input_video_seconds_720p": "0.01"});
+    assert_eq!(price(tiers), Some(0.1));
+    let cents = json!({"cents_per_second_output_low_720p": "10", "cents_per_second_output_high_720p": "12", "cents_per_second_reference_low_720p": "1"});
+    assert_eq!(price(cents), Some(0.1));
+    assert_eq!(
+        price(json!({"video_output_seconds_720p": "0.08", "video_input_seconds": "0.01"})),
+        Some(0.08)
+    );
+    assert_eq!(price(json!({"video_tokens": "0.0000117"})), None);
+    assert_eq!(price(json!(null)), None);
+}

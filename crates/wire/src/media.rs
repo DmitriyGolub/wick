@@ -317,29 +317,55 @@ fn by_family(api: MediaApi, listed: Vec<MediaModel>) -> MediaModels {
     models
 }
 
-/// Video models with their price per second: with audio when the model makes sound, else
-/// without; keys with `cents` are in cents.
+/// Video models with their price per second of output.
 fn openrouter_videos(answer: &Value) -> Vec<MediaModel> {
-    let skus = [
-        "duration_seconds_with_audio",
-        "duration_seconds_without_audio",
-        "duration_seconds",
-    ];
     answer["data"]
         .as_array()
         .into_iter()
         .flatten()
         .filter_map(|listed| {
-            let id = listed["id"].as_str()?;
-            let pricing = &listed["pricing_skus"];
-            let dollars = skus.iter().find_map(|key| number(&pricing[key]));
-            let cents = number(&pricing["cents_per_second_output"]).map(|cents| cents / 100.0);
             Some(MediaModel {
-                id: id.to_owned(),
-                price: dollars.or(cents),
+                id: listed["id"].as_str()?.to_owned(),
+                price: price_per_second(&listed["pricing_skus"]),
             })
         })
         .collect()
+}
+
+/// The SKUs name their unit and tier: `duration_seconds_720p`, `video_output_seconds`,
+/// `cents_per_second_output_low_720p`, `video_tokens`. The price per second of output at 720p
+/// is taken, else at no named resolution, else the lowest; inputs, references and token prices
+/// are not per second of video and are skipped. `cents` keys are in cents.
+fn price_per_second(skus: &Value) -> Option<f64> {
+    let output: Vec<(&str, f64)> = skus
+        .as_object()?
+        .iter()
+        .filter(|(key, _)| {
+            key.contains("second") && !key.contains("input") && !key.contains("reference")
+        })
+        .filter_map(|(key, value)| {
+            let price = number(value)?;
+            Some((
+                key.as_str(),
+                if key.contains("cents") {
+                    price / 100.0
+                } else {
+                    price
+                },
+            ))
+        })
+        .collect();
+    let lowest = |wanted: &dyn Fn(&str) -> bool| {
+        output
+            .iter()
+            .filter(|(key, _)| wanted(key))
+            .map(|(_, price)| *price)
+            .min_by(f64::total_cmp)
+    };
+    let tiers = ["480p", "720p", "1080p", "2k", "4k"];
+    lowest(&|key| key.contains("720p"))
+        .or_else(|| lowest(&|key| !tiers.iter().any(|tier| key.contains(tier))))
+        .or_else(|| lowest(&|_| true))
 }
 
 fn number(value: &Value) -> Option<f64> {
