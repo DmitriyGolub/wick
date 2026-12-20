@@ -1131,6 +1131,7 @@ dependencies = [
 name = "wick-cli"
 version = "0.0.1-a"
 dependencies = [
+ "base64",
  "crossterm",
  "ctrlc",
  "serde",

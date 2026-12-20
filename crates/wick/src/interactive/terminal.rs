@@ -133,6 +133,12 @@ pub fn set_title(text: &str) {
     write_now(&format!("\x1b]2;{text}\x07"));
 }
 
+/// Asks the terminal to put base64 `encoded` text on the clipboard (OSC 52), which reaches the
+/// local clipboard over SSH too.
+pub fn set_clipboard(encoded: &str) {
+    write_now(&format!("\x1b]52;c;{encoded}\x07"));
+}
+
 fn write_now(text: &str) {
     use std::io::Write as _;
     let mut stdout = std::io::stdout();

@@ -56,6 +56,12 @@ pub const COMMANDS: &[(&str, &str)] = &[
         "/status",
         "model, provider, context, cost, cache, sandbox, MCP and the session",
     ),
+    ("/copy", "copy the last answer to the clipboard"),
+    (
+        "/export [FILE]",
+        "save the conversation as Markdown, wick-ID.md by default",
+    ),
+    ("/rename NAME", "name this conversation in /resume"),
     (
         "/skills",
         "the skills and commands found here and in your home folder",

@@ -1,9 +1,15 @@
 //! Ctrl+V: an image from the clipboard becomes `[Image #N]` in the input and goes to the model
 //! with the message. The terminal pastes only text, so the image is read here, the way each
 //! system allows: `osascript` on macOS, `wl-paste` or `xclip` on Linux, PowerShell on Windows.
+//! `/copy` writes text the other way: `pbcopy`, `wl-copy`, `xclip` or `clip`, and the
+//! terminal's own clipboard (OSC 52) over SSH or when none of them works.
 
+use std::io::Write;
 use std::path::Path;
 use std::process::{Command, Stdio};
+
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD;
 
 use wick_wire::{BlobRef, ContentBlock};
 
@@ -55,6 +61,48 @@ impl Interface {
             })
             .collect()
     }
+}
+
+/// Puts `text` on the clipboard; the answer says how, for the user.
+pub fn copy_text(text: &str) -> &'static str {
+    let over_ssh =
+        std::env::var_os("SSH_TTY").is_some() || std::env::var_os("SSH_CONNECTION").is_some();
+    if !over_ssh
+        && let Some(program) = copy_programs()
+            .into_iter()
+            .find(|(program, arguments)| pipe_to(program, arguments, text))
+    {
+        return program.0;
+    }
+    super::terminal::set_clipboard(&STANDARD.encode(text));
+    "the terminal (OSC 52)"
+}
+
+fn copy_programs() -> Vec<(&'static str, &'static [&'static str])> {
+    if cfg!(target_os = "macos") {
+        vec![("pbcopy", &[])]
+    } else if cfg!(windows) {
+        vec![("clip", &[])]
+    } else {
+        vec![("wl-copy", &[]), ("xclip", &["-selection", "clipboard"])]
+    }
+}
+
+fn pipe_to(program: &str, arguments: &[&str], text: &str) -> bool {
+    let Ok(mut child) = Command::new(program)
+        .args(arguments)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+    else {
+        return false;
+    };
+    let written = child
+        .stdin
+        .take()
+        .is_some_and(|mut input| input.write_all(text.as_bytes()).is_ok());
+    child.wait().is_ok_and(|status| status.success()) && written
 }
 
 fn clipboard_png() -> Option<Vec<u8>> {

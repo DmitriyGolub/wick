@@ -16,6 +16,7 @@ mod remote;
 mod replay;
 mod screen;
 mod settings;
+mod share;
 mod skills;
 mod status;
 mod terminal;

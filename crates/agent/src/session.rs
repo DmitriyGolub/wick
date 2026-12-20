@@ -84,6 +84,11 @@ impl SessionLog {
         self.entry(json!({"type": "rewind", "keep": keep}))
     }
 
+    /// Names the conversation; the last name wins in lists.
+    pub fn rename(&mut self, name: &str) -> std::io::Result<()> {
+        self.entry(json!({"type": "name", "name": name}))
+    }
+
     /// Records that everything before was replaced by these messages.
     pub fn compaction(&mut self, messages: &[Message], tokens_before: u64) -> std::io::Result<()> {
         self.entry(
@@ -201,22 +206,35 @@ pub fn list(directory: &Path) -> Vec<Saved> {
         .collect()
 }
 
+/// The name the conversation was last given with `/rename`, if any.
+pub fn read_name(path: &Path) -> Option<String> {
+    let text = std::fs::read_to_string(path).ok()?;
+    text.lines()
+        .rev()
+        .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+        .filter(|entry| entry["type"] == "name")
+        .find_map(|entry| entry["name"].as_str().map(str::to_owned))
+}
+
 fn describe(path: &Path) -> Option<Saved> {
     let messages = read_messages(path).ok()?;
     if messages.is_empty() {
         return None;
     }
-    let title = messages
-        .iter()
-        .filter(|message| message.role == Role::User)
-        .flat_map(|message| &message.content)
-        .find_map(|block| match block {
-            ContentBlock::Text { text } if !crate::permissions::is_wick_note(text) => {
-                Some(text.lines().next().unwrap_or_default().to_owned())
-            }
-            _ => None,
-        })
-        .unwrap_or_default();
+    let first_prompt = || {
+        messages
+            .iter()
+            .filter(|message| message.role == Role::User)
+            .flat_map(|message| &message.content)
+            .find_map(|block| match block {
+                ContentBlock::Text { text } if !crate::permissions::is_wick_note(text) => {
+                    Some(text.lines().next().unwrap_or_default().to_owned())
+                }
+                _ => None,
+            })
+            .unwrap_or_default()
+    };
+    let title = read_name(path).unwrap_or_else(first_prompt);
     Some(Saved {
         id: path.file_stem()?.to_string_lossy().into_owned(),
         path: path.to_owned(),
@@ -337,6 +355,10 @@ mod tests {
         }
         log.rewind(2).unwrap();
         assert_eq!(read_messages(&path).unwrap().len(), 2);
+        assert_eq!(describe(&path).unwrap().title, "one");
+        log.rename("auth fix").unwrap();
+        assert_eq!(read_messages(&path).unwrap().len(), 2);
+        assert_eq!(describe(&path).unwrap().title, "auth fix");
         let mut log = SessionLog::open(&path).unwrap();
         log.compaction(&[Message::user_text("summary")], 900)
             .unwrap();
@@ -347,7 +369,7 @@ mod tests {
             [Message::user_text("summary"), Message::user_text("four")]
         );
         let last = std::fs::read_to_string(&path).unwrap();
-        assert!(last.lines().last().unwrap().contains("\"id\":\"e6\""));
+        assert!(last.lines().last().unwrap().contains("\"id\":\"e7\""));
         std::fs::remove_dir_all(directory).unwrap();
     }
 }

@@ -37,9 +37,13 @@ pub fn run(interface: &mut Interface, line: &str) {
     let mut words = line.split_whitespace();
     let name = words.next().unwrap_or_default();
     let argument = words.next();
+    let rest = line
+        .split_once(char::is_whitespace)
+        .map(|(_, rest)| rest.trim())
+        .filter(|rest| !rest.is_empty());
     let needs_session = [
         "/new", "/clear", "/resume", "/undo", "/compact", "/model", "/plan", "/effort", "/mode",
-        "/init", "/review", "/diff",
+        "/init", "/review", "/diff", "/copy", "/export", "/rename",
     ];
     if needs_session.contains(&name) && interface.session.is_none() {
         interface.say("wait for the turn to end");
@@ -65,6 +69,9 @@ pub fn run(interface: &mut Interface, line: &str) {
         "/init" => super::assist::init(interface),
         "/review" => super::assist::review(interface, argument),
         "/diff" => super::diff::show(interface, argument),
+        "/copy" => super::share::copy(interface),
+        "/export" => super::share::export(interface, rest),
+        "/rename" => super::share::rename(interface, rest),
         "/skills" => skills::list(interface),
         "/remote" => super::remote::command(interface, argument),
         other => {
