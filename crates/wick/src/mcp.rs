@@ -245,6 +245,7 @@ mod tests {
             size: wick_wire::Size::DEFAULT,
             strength: None,
             timeout: Duration::from_secs(1),
+            price: None,
         });
         let stale = wick_wire::ToolSpec {
             name: format!("{MCP_PREFIX}gone__tool"),

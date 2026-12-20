@@ -67,6 +67,7 @@ fn backend(api: MediaApi, base_url: &str, model: Option<&str>) -> ImageBackend {
         size: Size::DEFAULT,
         strength: None,
         timeout: Duration::from_secs(5),
+        price: None,
     }
 }
 

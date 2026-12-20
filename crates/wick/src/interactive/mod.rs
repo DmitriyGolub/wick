@@ -106,12 +106,15 @@ struct Interface {
     compact_at: Option<f64>,
     keys_paused: Arc<AtomicBool>,
     mcp: crate::mcp::Mcp,
+    /// The media backends and what a running generation is doing, shared with the turn thread.
+    media: crate::run::MediaSlot,
+    progress: Arc<std::sync::Mutex<String>>,
     remote: Option<crate::remote::Remote>,
     quit: bool,
 }
 
 pub fn run(options: &Options) -> ExitCode {
-    let (agent, skills, mcp, images) = match crate::run::prepare(options) {
+    let (agent, skills, mcp, media) = match crate::run::prepare(options) {
         Ok(prepared) => prepared,
         Err(message) => {
             eprintln!("wick: {message}");
@@ -120,7 +123,7 @@ pub fn run(options: &Options) -> ExitCode {
     };
     crate::welcome::show(true);
     let (sender, receiver) = channel();
-    let mut interface = Interface::new(agent, skills, mcp, images, sender.clone());
+    let mut interface = Interface::new(agent, skills, mcp, media, sender.clone());
     if !terminal::enter() {
         eprintln!("wick: this terminal does not support the interface; use wick -p");
         return ExitCode::from(2);
@@ -190,10 +193,12 @@ impl Interface {
         agent: Agent,
         skills: Arc<Skills>,
         mcp: crate::mcp::Mcp,
-        images: crate::run::Images,
+        media: crate::run::MediaSlot,
         sender: Sender<Message>,
     ) -> Self {
-        let tools = crate::run::tool_context(&agent, images).with_skills(Arc::clone(&skills));
+        let tools =
+            crate::run::tool_context(&agent, Arc::clone(&media)).with_skills(Arc::clone(&skills));
+        let progress = Arc::clone(&tools.progress);
         Self {
             screen: Screen::new(),
             painter: Painter::for_stdout(),
@@ -246,6 +251,8 @@ impl Interface {
             compact_at: None,
             keys_paused: Arc::new(AtomicBool::new(false)),
             mcp,
+            media,
+            progress,
             remote: None,
             quit: false,
         }

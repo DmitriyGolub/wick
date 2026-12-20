@@ -27,6 +27,7 @@ pub fn status(interface: &mut Interface) {
     let lines = lines
         .into_iter()
         .chain(crate::mcp::status_lines(&interface.mcp))
+        .chain(crate::media::status_lines(&interface.media))
         .chain([String::new()]);
     for line in lines {
         interface.say(&line);

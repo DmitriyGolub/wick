@@ -72,6 +72,8 @@ pub struct ImageBackend {
     /// How far Draw Things may move from an input image; unset, chosen from the model.
     pub strength: Option<f64>,
     pub timeout: Duration,
+    /// Dollars per image, when known.
+    pub price: Option<f64>,
 }
 
 impl ImageBackend {

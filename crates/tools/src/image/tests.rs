@@ -56,12 +56,13 @@ fn setup(base_url: &str) -> (tempfile::TempDir, ToolContext) {
         size: Size::DEFAULT,
         strength: Some(0.9),
         timeout: Duration::from_secs(5),
+        price: None,
     };
     let context = ToolContext::new(
         directory.path().to_path_buf(),
         directory.path().join(".spill"),
     )
-    .with_images(Some(Arc::new(backend)), directory.path().join(".blobs"));
+    .with_media(media_with(backend), directory.path().join(".blobs"));
     (directory, context)
 }
 
@@ -139,7 +140,10 @@ fn says_how_to_set_it_up_when_there_is_no_backend() {
     let directory = tempfile::tempdir().unwrap();
     let context = ToolContext::new(directory.path().to_path_buf(), directory.path().join(".s"));
     let output = run(&json!({"prompt": "a fox", "path": "fox.png"}), &context);
-    assert!(output.text.contains("[images] provider"));
+    assert_eq!(
+        output.text,
+        "no backend that makes images; /status says why"
+    );
 }
 
 #[test]
@@ -150,4 +154,12 @@ fn stops_waiting_when_cancelled() {
     let output = run(&json!({"prompt": "a fox", "path": "fox.png"}), &context);
     assert_eq!(output.text, "cancelled; nothing was saved");
     assert!(!context.root.join("fox.png").exists());
+}
+
+fn media_with(backend: ImageBackend) -> Arc<std::sync::OnceLock<crate::Media>> {
+    let media = crate::Media {
+        image: Some(Arc::new(backend)),
+        ..crate::Media::default()
+    };
+    Arc::new(std::sync::OnceLock::from(media))
 }
