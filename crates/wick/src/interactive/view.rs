@@ -3,7 +3,7 @@
 use unicode_width::UnicodeWidthChar;
 
 use super::Interface;
-use super::screen::{Live, terminal_width};
+use super::screen::{Live, terminal_height, terminal_width};
 use crate::render;
 use crate::style::Color;
 
@@ -11,6 +11,33 @@ const PROMPT: &str = "❯ ";
 const RULE: &str = "─";
 
 pub fn live(interface: &Interface) -> Live {
+    let painter = interface.painter;
+    let mut lines = activity_lines(interface);
+    let width = terminal_width();
+    let rule = painter.paint(Color::Stem, &RULE.repeat(width.saturating_sub(1)));
+    let (input, cursor_column) = input_line(interface);
+    let bottom = [
+        rule.clone(),
+        format!("{}{input}", painter.paint(Color::Moss, PROMPT)),
+        rule,
+        footer(interface),
+    ];
+    let mut choices = choice_lines(interface);
+    let room = terminal_height().saturating_sub(1 + bottom.len());
+    fit_to_height(&mut lines, &mut choices, interface.completion_index, room);
+    lines.extend(choices);
+    let cursor_row = lines.len() + 1;
+    lines.extend(bottom);
+    Live {
+        lines,
+        cursor_row,
+        cursor_column,
+    }
+}
+
+/// What is happening above the input: the thought, the answer line, the running tool, queued
+/// prompts, the status or a question, and news of an update.
+fn activity_lines(interface: &Interface) -> Vec<String> {
     let painter = interface.painter;
     let mut lines = Vec::new();
     if let Some(thinking) = &interface.thinking {
@@ -55,19 +82,19 @@ pub fn live(interface: &Interface) -> Live {
             painter.paint(Color::Amber, news)
         ));
     }
-    lines.extend(choice_lines(interface));
-    let rule = painter.paint(Color::Stem, &RULE.repeat(width.saturating_sub(1)));
-    lines.push(rule.clone());
-    let cursor_row = lines.len();
-    let (input, cursor_column) = input_line(interface);
-    lines.push(format!("{}{input}", painter.paint(Color::Moss, PROMPT)));
-    lines.push(rule);
-    lines.push(footer(interface));
-    Live {
-        lines,
-        cursor_row,
-        cursor_column,
-    }
+    lines
+}
+
+/// Keeps the lines above the input within `room` rows, so the live area never scrolls into the
+/// scrollback: the selected choice and its neighbours first, then the newest lines above them.
+fn fit_to_height(above: &mut Vec<String>, choices: &mut Vec<String>, selected: usize, room: usize) {
+    let selected = selected.min(choices.len().saturating_sub(1));
+    let shown = room.min(choices.len());
+    let start = (selected + 1).saturating_sub(shown).min(choices.len());
+    choices.drain(..start);
+    choices.truncate(shown);
+    let excess = above.len().saturating_sub(room - choices.len());
+    above.drain(..excess);
 }
 
 /// The `/` list above the input, the picked line marked.
@@ -184,4 +211,27 @@ fn footer(interface: &Interface) -> String {
         interface.mode
     );
     interface.painter.paint(Color::Dim, &text)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn numbered(prefix: &str, count: usize) -> Vec<String> {
+        (0..count).map(|index| format!("{prefix}{index}")).collect()
+    }
+
+    #[test]
+    fn keeps_the_selected_choice_and_the_newest_lines_within_the_room() {
+        let mut above = numbered("status", 3);
+        let mut choices = numbered("choice", 8);
+        fit_to_height(&mut above, &mut choices, 6, 4);
+        assert_eq!(above.len(), 0);
+        assert_eq!(choices, ["choice3", "choice4", "choice5", "choice6"]);
+        let mut above = numbered("status", 5);
+        let mut choices = numbered("choice", 2);
+        fit_to_height(&mut above, &mut choices, 0, 4);
+        assert_eq!(above, ["status3", "status4"]);
+        assert_eq!(choices.len(), 2);
+    }
 }

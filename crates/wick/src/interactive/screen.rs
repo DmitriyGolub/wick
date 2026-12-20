@@ -123,6 +123,10 @@ pub fn terminal_width() -> usize {
     crossterm::terminal::size().map_or(80, |(columns, _)| usize::from(columns.max(20)))
 }
 
+pub fn terminal_height() -> usize {
+    crossterm::terminal::size().map_or(24, |(_, rows)| usize::from(rows.max(5)))
+}
+
 fn to_u16(value: usize) -> u16 {
     u16::try_from(value).unwrap_or(u16::MAX)
 }
