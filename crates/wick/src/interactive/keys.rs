@@ -24,6 +24,9 @@ pub fn handle(interface: &mut Interface, event: &Event) {
                 edit(interface, key);
                 interface.refresh_mentions();
             }
+            if interface.editor.is_empty() {
+                interface.hints.undone_prompt = false;
+            }
         }
         Event::Paste(text) => interface.editor.paste(text),
         _ => {}

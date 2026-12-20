@@ -127,6 +127,8 @@ struct Interface {
 struct Hints {
     /// Why the sandbox stopped the last command, for the question to run it without.
     sandbox_reason: Option<String>,
+    /// `/undo` put the prompt back in the input; a line says so until the input is emptied.
+    undone_prompt: bool,
 }
 
 pub fn run(options: &Options) -> ExitCode {

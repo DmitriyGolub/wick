@@ -77,6 +77,10 @@ fn activity_lines(interface: &Interface) -> Vec<String> {
     if let Some(status) = status_line(interface) {
         lines.extend(status.split('\n').map(str::to_owned));
     }
+    if interface.hints.undone_prompt {
+        let hint = "the undone prompt is back in the input · Ctrl+U clears it";
+        lines.push(format!("  {}", painter.paint(Color::Dim, hint)));
+    }
     let width = terminal_width();
     if let Some(news) = &interface.update {
         let pad = width.saturating_sub(news.chars().count() + 2);

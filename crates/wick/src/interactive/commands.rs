@@ -245,6 +245,7 @@ pub fn confirm(interface: &mut Interface, accepted: bool) {
     if let Some(prompt) = prompt {
         interface.editor.clear();
         interface.editor.insert(&prompt);
+        interface.hints.undone_prompt = true;
     }
 }
 
