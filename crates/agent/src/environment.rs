@@ -1,7 +1,9 @@
 use std::fmt::Write;
 use std::path::{Path, PathBuf};
 
-const RULE_FILES: &[&str] = &["AGENTS.md", "CLAUDE.md"];
+/// Per folder, the first of these that exists; `AGENTS.override.md` replaces `AGENTS.md` there,
+/// as in Codex.
+const RULE_FILES: &[&str] = &["AGENTS.override.md", "AGENTS.md", "CLAUDE.md"];
 const RULES_LIMIT: usize = 32 * 1024;
 const BASE_PROMPT: &str = include_str!("prompt.md");
 
@@ -106,22 +108,44 @@ pub fn system_prompt(environment: &Environment, project_rules: &str) -> String {
     prompt
 }
 
-/// The first of AGENTS.md or CLAUDE.md in the project root, cut at 32 KB.
+/// The rules for work in `root`: one file per folder from the repository root down to `root`,
+/// outer first, so the nearest folder has the last word (agents.md, Codex). Cut at 32 KB.
 pub fn project_rules(root: &Path) -> String {
-    let Some(text) = RULE_FILES
+    let top = root
+        .ancestors()
+        .find(|folder| folder.join(".git").exists())
+        .unwrap_or(root);
+    let mut folders: Vec<&Path> = root
+        .ancestors()
+        .take_while(|folder| folder.starts_with(top))
+        .collect();
+    folders.reverse();
+    let found: Vec<(PathBuf, String)> = folders
         .iter()
-        .find_map(|name| std::fs::read_to_string(root.join(name)).ok())
-    else {
-        return String::new();
+        .filter_map(|folder| {
+            RULE_FILES.iter().find_map(|name| {
+                let path = folder.join(name);
+                std::fs::read_to_string(&path).ok().map(|text| (path, text))
+            })
+        })
+        .collect();
+    let mut text = match found.as_slice() {
+        [] => return String::new(),
+        [(_, only)] => only.clone(),
+        many => many
+            .iter()
+            .map(|(path, text)| {
+                let shown = path.strip_prefix(top).unwrap_or(path);
+                format!("# {}\n\n{}", shown.display(), text.trim_end())
+            })
+            .collect::<Vec<_>>()
+            .join("\n\n"),
     };
-    if text.len() <= RULES_LIMIT {
-        return text;
+    if text.len() > RULES_LIMIT {
+        text.truncate(text.floor_char_boundary(RULES_LIMIT));
+        text.push_str("\n[rules cut at 32 KB]");
     }
-    let mut end = RULES_LIMIT;
-    while !text.is_char_boundary(end) {
-        end -= 1;
-    }
-    format!("{}\n[rules cut at 32 KB]", &text[..end])
+    text
 }
 
 #[cfg(test)]
@@ -139,5 +163,22 @@ mod tests {
         };
         let prompt = system_prompt(&environment, "use tabs");
         assert!(prompt.contains("- project: /work/app") && prompt.ends_with("use tabs\n"));
+    }
+
+    #[test]
+    fn rules_gather_from_the_repository_root_down_and_override_wins() {
+        let base = std::env::temp_dir().join(format!("wick-rules-{}", std::process::id()));
+        let inner = base.join("crates/app");
+        std::fs::create_dir_all(base.join(".git")).unwrap();
+        std::fs::create_dir_all(&inner).unwrap();
+        std::fs::write(base.join("AGENTS.md"), "use tabs").unwrap();
+        std::fs::write(inner.join("AGENTS.md"), "app rules").unwrap();
+        std::fs::write(inner.join("AGENTS.override.md"), "override rules").unwrap();
+        assert_eq!(
+            project_rules(&inner),
+            "# AGENTS.md\n\nuse tabs\n\n# crates/app/AGENTS.override.md\n\noverride rules"
+        );
+        assert_eq!(project_rules(&base), "use tabs");
+        std::fs::remove_dir_all(base).unwrap();
     }
 }

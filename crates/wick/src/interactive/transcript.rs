@@ -216,6 +216,12 @@ impl Interface {
             }
         }
         self.session = Some(session);
+        if self
+            .turn_started
+            .is_some_and(|started| started.elapsed() >= super::terminal::NOTIFY_AFTER)
+        {
+            super::terminal::notify("wick: the turn is done");
+        }
         self.turn_started = None;
         self.approval = None;
         if matches!(end, TurnEnd::Answered { .. }) {

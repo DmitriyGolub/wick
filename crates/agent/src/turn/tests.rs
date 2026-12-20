@@ -96,6 +96,7 @@ fn agent(address: String, mode: Mode) -> Agent {
         permissions: Permissions::new(mode, &[], &[], &[]),
         root: PathBuf::from("/work"),
         blobs: PathBuf::from("/work/blobs"),
+        sees_images: true,
         history: vec![],
         session: None,
         cancel: Arc::new(AtomicBool::new(false)),

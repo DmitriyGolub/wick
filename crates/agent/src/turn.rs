@@ -66,6 +66,8 @@ pub struct Agent {
     pub root: PathBuf,
     /// Where pasted images are kept.
     pub blobs: PathBuf,
+    /// False once the server says the model does not take images.
+    pub sees_images: bool,
     pub history: Vec<Message>,
     pub session: Option<SessionLog>,
     pub cancel: Arc<AtomicBool>,
@@ -148,7 +150,7 @@ impl Agent {
                 messages,
                 tools,
                 max_tokens: self.target.max_tokens,
-                blobs: &self.blobs,
+                blobs: self.sees_images.then_some(self.blobs.as_path()),
             });
             let events =
                 self.client

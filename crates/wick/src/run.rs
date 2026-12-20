@@ -69,6 +69,7 @@ pub fn prepare(options: &Options) -> Result<Agent, String> {
         target,
         permissions,
         blobs: paths.blobs(),
+        sees_images: true,
         root,
         history: Vec::new(),
         session: Some(session),

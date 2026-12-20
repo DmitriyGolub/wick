@@ -3,8 +3,6 @@
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
-use crossterm::terminal::{disable_raw_mode, enable_raw_mode};
-
 use super::Interface;
 
 const KEY_READER_SETTLE: Duration = Duration::from_millis(120);
@@ -32,9 +30,9 @@ pub fn edit_in_editor(interface: &mut Interface) {
     interface.keys_paused.store(true, Ordering::Relaxed);
     std::thread::sleep(KEY_READER_SETTLE);
     interface.screen.close();
-    let _ = disable_raw_mode();
+    super::terminal::pause();
     let status = open(&editor, &file);
-    let _ = enable_raw_mode();
+    super::terminal::resume();
     interface.keys_paused.store(false, Ordering::Relaxed);
     match status {
         Ok(true) => {

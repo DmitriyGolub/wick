@@ -75,7 +75,7 @@ fn tool_results_become_tool_role_messages() {
         messages: &messages,
         tools: &[],
         max_tokens: None,
-        blobs: std::path::Path::new("/nowhere"),
+        blobs: Some(std::path::Path::new("/nowhere")),
     });
     let wire = body["messages"].as_array().unwrap();
     assert_eq!(wire[0]["role"], "system");
@@ -113,7 +113,7 @@ fn images_go_inline_as_data_urls_after_the_text() {
         messages: &messages,
         tools: &[],
         max_tokens: None,
-        blobs: &blobs,
+        blobs: Some(&blobs),
     });
     assert_eq!(
         body["messages"][1]["content"],
@@ -123,4 +123,43 @@ fn images_go_inline_as_data_urls_after_the_text() {
         ])
     );
     std::fs::remove_dir_all(blobs).unwrap();
+}
+
+#[test]
+fn think_tags_in_content_become_thinking_even_when_split_across_chunks() {
+    let mut decoder = ChunkDecoder::default();
+    let mut events = Vec::new();
+    for piece in ["<thi", "nk>plan it</th", "ink>\n\nDone.", " <"] {
+        events.extend(decoder.decode(&json!({"choices": [{"delta": {"content": piece}}]})));
+    }
+    assert_eq!(
+        events,
+        [
+            StreamEvent::ThinkingDelta("plan it".into()),
+            StreamEvent::TextDelta("\n\nDone.".into()),
+            StreamEvent::TextDelta(" ".into()),
+        ]
+    );
+    assert_eq!(decoder.finish()[0], StreamEvent::TextDelta("<".into()));
+}
+
+#[test]
+fn a_model_without_images_gets_a_note_in_their_place() {
+    let message = Message {
+        role: Role::User,
+        content: vec![
+            ContentBlock::Text {
+                text: "what is this? ".into(),
+            },
+            ContentBlock::Image {
+                media_type: "image/png".into(),
+                data: BlobRef("aa.png".into()),
+            },
+        ],
+    };
+    let wire = wire_messages(&message, None);
+    assert_eq!(
+        wire[0]["content"],
+        "what is this? [an image was here; this model does not take images]"
+    );
 }

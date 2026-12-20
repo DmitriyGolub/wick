@@ -15,7 +15,9 @@ pub struct ChatRequest<'a> {
     pub tools: &'a [ToolSpec],
     pub max_tokens: Option<u32>,
     /// Where image files are kept; images are sent inline as data URLs.
-    pub blobs: &'a Path,
+    /// Where pasted images are; `None` for a model that does not take images, which then gets
+    /// a note in their place, as Codex does.
+    pub blobs: Option<&'a Path>,
 }
 
 pub fn request_body(request: &ChatRequest) -> Value {
@@ -53,7 +55,7 @@ fn image_url(blobs: &Path, media_type: &str, data: &BlobRef) -> Option<String> {
 }
 
 /// One internal message can become several wire messages: tool results go output as `role: tool`.
-fn wire_messages(message: &Message, blobs: &Path) -> Vec<Value> {
+fn wire_messages(message: &Message, blobs: Option<&Path>) -> Vec<Value> {
     let mut text = String::new();
     let mut images = Vec::new();
     let mut tool_calls = Vec::new();
@@ -61,9 +63,14 @@ fn wire_messages(message: &Message, blobs: &Path) -> Vec<Value> {
     for block in &message.content {
         match block {
             ContentBlock::Text { text: part } => text.push_str(part),
-            ContentBlock::Image { media_type, data } => match image_url(blobs, media_type, data) {
-                Some(url) => images.push(json!({"type": "image_url", "image_url": {"url": url}})),
-                None => text.push_str("[an image that is no longer on disk]"),
+            ContentBlock::Image { media_type, data } => match blobs {
+                None => text.push_str("[an image was here; this model does not take images]"),
+                Some(blobs) => match image_url(blobs, media_type, data) {
+                    Some(url) => {
+                        images.push(json!({"type": "image_url", "image_url": {"url": url}}));
+                    }
+                    None => text.push_str("[an image that is no longer on disk]"),
+                },
             },
             ContentBlock::Thinking { .. } => {}
             ContentBlock::ToolCall {
@@ -111,11 +118,16 @@ fn plain_text(content: &[ContentBlock]) -> String {
         .join("\n")
 }
 
+const THINK_START: &str = "<think>";
+const THINK_END: &str = "</think>";
+
 /// Turns streamed chunks into events. Tool calls are keyed by `index` on the wire.
 #[derive(Default)]
 pub struct ChunkDecoder {
     open_calls: Vec<(u64, String)>,
     stop: Option<StopReason>,
+    in_think: bool,
+    held: String,
 }
 
 impl ChunkDecoder {
@@ -134,7 +146,7 @@ impl ChunkDecoder {
             }
         }
         if let Some(text) = delta["content"].as_str().filter(|text| !text.is_empty()) {
-            events.push(StreamEvent::TextDelta(text.to_owned()));
+            self.content(text, &mut events);
         }
         for call in delta["tool_calls"].as_array().into_iter().flatten() {
             self.tool_call_delta(call, &mut events);
@@ -143,6 +155,45 @@ impl ChunkDecoder {
             self.stop = Some(stop_reason(reason));
         }
         events
+    }
+
+    /// Text in `content`, where servers that leave reasoning unparsed (llama.cpp with
+    /// `--reasoning-format none`, some Ollama models) put it between `<think>` tags. A tag cut
+    /// between two chunks waits for the next one.
+    fn content(&mut self, text: &str, events: &mut Vec<StreamEvent>) {
+        let mut rest = std::mem::take(&mut self.held) + text;
+        loop {
+            let tag = if self.in_think {
+                THINK_END
+            } else {
+                THINK_START
+            };
+            if let Some(at) = rest.find(tag) {
+                self.emit(&rest[..at], events);
+                rest.drain(..at + tag.len());
+                self.in_think = !self.in_think;
+                continue;
+            }
+            let keep = (1..tag.len())
+                .rev()
+                .find(|size| rest.ends_with(&tag[..*size]))
+                .unwrap_or(0);
+            let split = rest.len() - keep;
+            self.emit(&rest[..split], events);
+            rest[split..].clone_into(&mut self.held);
+            return;
+        }
+    }
+
+    fn emit(&self, text: &str, events: &mut Vec<StreamEvent>) {
+        if text.is_empty() {
+            return;
+        }
+        events.push(if self.in_think {
+            StreamEvent::ThinkingDelta(text.to_owned())
+        } else {
+            StreamEvent::TextDelta(text.to_owned())
+        });
     }
 
     fn tool_call_delta(&mut self, call: &Value, events: &mut Vec<StreamEvent>) {
@@ -178,11 +229,14 @@ impl ChunkDecoder {
 
     /// Closes open tool calls and reports why the model stopped.
     pub fn finish(&mut self) -> Vec<StreamEvent> {
-        let mut events: Vec<_> = self
-            .open_calls
-            .drain(..)
-            .map(|(_, id)| StreamEvent::ToolCallEnd { id })
-            .collect();
+        let mut events = Vec::new();
+        let held = std::mem::take(&mut self.held);
+        self.emit(&held, &mut events);
+        events.extend(
+            self.open_calls
+                .drain(..)
+                .map(|(_, id)| StreamEvent::ToolCallEnd { id }),
+        );
         let stop = self.stop.take().unwrap_or(StopReason::EndTurn);
         events.push(StreamEvent::Done { stop });
         events

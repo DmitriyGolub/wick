@@ -39,9 +39,10 @@ impl Interface {
             commands::run(self, prompt);
             return;
         }
-        let Some(session) = self.session.take() else {
+        let Some(mut session) = self.session.take() else {
             return;
         };
+        session.agent.sees_images = self.sees_images != Some(false);
         self.history_before_turn = session.agent.history.len();
         prompt.clone_into(&mut self.last_prompt);
         self.cancel.store(false, Ordering::Relaxed);

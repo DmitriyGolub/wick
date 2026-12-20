@@ -8,6 +8,11 @@ use crossterm::queue;
 use crossterm::terminal::{Clear, ClearType};
 use unicode_width::UnicodeWidthChar;
 
+/// Synchronized output (DEC mode 2026): the terminal shows a frame whole, without flicker;
+/// terminals without it ignore the marks.
+const SYNC_BEGIN: &[u8] = b"\x1b[?2026h";
+const SYNC_END: &[u8] = b"\x1b[?2026l";
+
 /// What to draw at the bottom and where the cursor goes.
 #[derive(Debug, Default)]
 pub struct Live {
@@ -37,6 +42,7 @@ impl Screen {
     /// Prints finished lines above the live area, then draws the live area under them.
     pub fn draw(&mut self, finished: &[String], live: &Live) {
         let width = terminal_width();
+        self.frame.extend_from_slice(SYNC_BEGIN);
         self.erase(width);
         for line in finished {
             let _ = write!(self.frame, "{line}\x1b[0m\r\n");
@@ -56,6 +62,7 @@ impl Screen {
         }
         let column = live.cursor_column.min(width.saturating_sub(1));
         let _ = queue!(self.frame, MoveToColumn(to_u16(column)));
+        self.frame.extend_from_slice(SYNC_END);
         let _ = self.out.write_all(&self.frame);
         let _ = self.out.flush();
         self.frame.clear();

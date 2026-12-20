@@ -10,6 +10,7 @@ mod mode;
 mod replay;
 mod screen;
 mod status;
+mod terminal;
 mod transcript;
 mod turns;
 mod view;
@@ -20,9 +21,6 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::time::{Duration, Instant};
 
-use crossterm::event::{DisableBracketedPaste, EnableBracketedPaste};
-use crossterm::execute;
-use crossterm::terminal::{disable_raw_mode, enable_raw_mode};
 use wick_agent::Agent;
 use wick_agent::bus::Answer;
 use wick_tools::ToolContext;
@@ -112,11 +110,10 @@ pub fn run(options: &Options) -> ExitCode {
     crate::welcome::show(true);
     let (sender, receiver) = channel();
     let mut interface = Interface::new(agent, options, sender.clone());
-    if enable_raw_mode().is_err() {
+    if !terminal::enter() {
         eprintln!("wick: this terminal does not support the interface; use wick -p");
         return ExitCode::from(2);
     }
-    let _ = execute!(std::io::stdout(), EnableBracketedPaste);
     restore_terminal_on_panic();
     let news = sender.clone();
     crate::update::check_in_background(move |text| {
@@ -136,8 +133,7 @@ pub fn run(options: &Options) -> ExitCode {
     interface.redraw();
     interface.event_loop(&receiver);
     interface.screen.close();
-    let _ = execute!(std::io::stdout(), DisableBracketedPaste);
-    let _ = disable_raw_mode();
+    terminal::leave();
     interface.goodbye();
     ExitCode::SUCCESS
 }
@@ -145,7 +141,7 @@ pub fn run(options: &Options) -> ExitCode {
 fn restore_terminal_on_panic() {
     let previous = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
-        let _ = disable_raw_mode();
+        terminal::leave();
         previous(info);
     }));
 }
