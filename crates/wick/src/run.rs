@@ -19,31 +19,24 @@ use crate::cli::{Options, Resume};
 use crate::config::Config;
 use crate::paths::{Paths, project_key};
 use crate::pricing::{Price, Spend};
-use crate::print::PrintHost;
+use crate::print::{EXIT_CANCELLED, EXIT_ERROR, EXIT_USAGE, PrintHost, fail, print_hint};
 use crate::{auth, clock, config, media, pricing, providers, trust};
 
 /// The media backends, chosen in the background.
 pub type MediaSlot = Arc<OnceLock<wick_tools::Media>>;
 
-const EXIT_ERROR: u8 = 1;
-const EXIT_USAGE: u8 = 2;
-const EXIT_CANCELLED: u8 = 130;
-
 pub fn print_mode(options: &Options) -> ExitCode {
     if options.resume == Some(Resume::Choose(None)) {
-        return list_for_print();
+        return list_for_print(options.json);
     }
     let (prompt, piped) = match read_prompt(options.prompt.as_deref().unwrap_or_default()) {
         Ok(parts) => parts,
-        Err(message) => {
-            eprintln!("wick: {message}");
-            return ExitCode::from(EXIT_USAGE);
-        }
+        Err(message) => return fail(options.json, EXIT_USAGE, &message),
     };
     match prepare(options, false) {
         Ok((mut agent, skills, mcp, media)) => {
             let cancel = Arc::clone(&agent.cancel);
-            watch_ctrl_c(cancel);
+            watch_ctrl_c(cancel, options.json);
             let price = price_in_background(&agent);
             let tools = tool_context(&agent, media).with_skills(Arc::clone(&skills));
             mcp.wait_started();
@@ -64,10 +57,7 @@ pub fn print_mode(options: &Options) -> ExitCode {
                     }
                     content.push(wick_wire::ContentBlock::Text { text: note });
                 }
-                Some(Err(problem)) => {
-                    eprintln!("wick: {problem}");
-                    return ExitCode::from(EXIT_USAGE);
-                }
+                Some(Err(problem)) => return fail(options.json, EXIT_USAGE, &problem),
                 None => {}
             }
             content.push(wick_wire::ContentBlock::Text { text: prompt });
@@ -84,10 +74,7 @@ pub fn print_mode(options: &Options) -> ExitCode {
             spend.add(&agent.usage, price.join().ok().flatten());
             report(&end, &agent, options.json, spend)
         }
-        Err(message) => {
-            eprintln!("wick: {message}");
-            ExitCode::from(EXIT_USAGE)
-        }
+        Err(message) => fail(options.json, EXIT_USAGE, &message),
     }
 }
 
@@ -268,12 +255,18 @@ fn hooks(config: &Config, cancel: &Arc<AtomicBool>) -> Result<HookState, String>
     })
 }
 
-fn list_for_print() -> ExitCode {
+fn list_for_print(json: bool) -> ExitCode {
     let root = std::env::current_dir().unwrap_or_default();
     let saved = sessions::list(&Paths::detect().project_sessions(&root));
     if saved.is_empty() {
-        eprintln!("wick: no earlier conversations in this folder");
-        return ExitCode::from(EXIT_USAGE);
+        return fail(json, EXIT_USAGE, "no earlier conversations in this folder");
+    }
+    if json {
+        return fail(
+            json,
+            EXIT_USAGE,
+            "-r without an ID lists the conversations; run wick -r ID -p \"…\" to continue one",
+        );
     }
     for (index, session) in saved.iter().take(sessions::LISTED).enumerate() {
         println!("{:>2}  {}  {}", index + 1, session.id, session.title);
@@ -356,11 +349,12 @@ fn permissions(options: &Options, config: &Config) -> Result<Permissions, String
 }
 
 /// First Ctrl+C cancels the turn, the second one leaves at once.
-fn watch_ctrl_c(cancel: Arc<AtomicBool>) {
+fn watch_ctrl_c(cancel: Arc<AtomicBool>, json: bool) {
     let presses = AtomicUsize::new(0);
     let _ = ctrlc::set_handler(move || {
         cancel.store(true, Ordering::Relaxed);
         if presses.fetch_add(1, Ordering::Relaxed) > 0 {
+            let _ = fail(json, EXIT_CANCELLED, "cancelled");
             std::process::exit(i32::from(EXIT_CANCELLED));
         }
         eprintln!("\n  cancelling… press Ctrl+C again to quit");
@@ -384,7 +378,7 @@ fn report(end: &TurnEnd, agent: &Agent, json: bool, spend: Spend) -> ExitCode {
         TurnEnd::Failed(WireError::Permanent { message, hint }) => (
             EXIT_ERROR,
             String::new(),
-            Some(format!("{message} · {hint}")),
+            Some(format!("{message} · {}", print_hint(hint))),
         ),
         TurnEnd::Failed(WireError::Transient { message, .. }) => (
             EXIT_ERROR,

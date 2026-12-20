@@ -11,6 +11,49 @@ use wick_wire::{StreamEvent, Usage};
 use crate::render::{self, ANSWER_MARK, WAITING_MARK};
 use crate::style::{Color, Painter};
 
+/// Exit codes of print mode, as `wick --help` lists them.
+pub const EXIT_ERROR: u8 = 1;
+pub const EXIT_USAGE: u8 = 2;
+pub const EXIT_CANCELLED: u8 = 130;
+
+/// Hints that name interface commands, and what print mode says instead.
+const PRINT_HINTS: [(&str, &str); 5] = [
+    (
+        "/compact frees room, /new starts over",
+        "start over without -c or -r, or pick a model with a larger context with -m",
+    ),
+    ("with /model", "with -m provider/model"),
+    ("/model picks another provider", "-m picks another provider"),
+    (
+        "/model lists the ones it can use",
+        "pick another with -m provider/model",
+    ),
+    ("/model lists the models", "-m provider/model picks another"),
+];
+
+/// A failure that ends print mode without an answer: one JSON object with `error` under
+/// `--json`, one line on stderr otherwise.
+pub fn fail(json: bool, code: u8, message: &str) -> std::process::ExitCode {
+    if json {
+        println!(
+            "{}",
+            serde_json::json!({"answer": "", "error": message, "exit": code})
+        );
+    } else {
+        eprintln!("wick: {message}");
+    }
+    std::process::ExitCode::from(code)
+}
+
+/// A hint written for the interface, with its commands replaced by command line flags.
+pub fn print_hint(hint: &str) -> String {
+    PRINT_HINTS
+        .iter()
+        .fold(hint.to_owned(), |text, (command, flag)| {
+            text.replace(command, flag)
+        })
+}
+
 /// Print mode: the answer streams to stdout, tool activity and questions go to stderr.
 pub struct PrintHost {
     pub tools: Arc<ToolContext>,
@@ -158,6 +201,32 @@ impl Host for PrintHost {
             text: output.text,
             is_error: output.is_error,
             images: output.images,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn hints_in_print_mode_name_flags_not_commands() {
+        for hint in [
+            "start the model server, or pick another model with /model",
+            "top up the account, or /model picks another provider",
+            "the key may not cover this model; /model lists the ones it can use",
+            "/model lists the models; for a custom provider check base_url",
+            "/compact frees room, /new starts over",
+        ] {
+            let printed = print_hint(hint);
+            assert!(
+                !printed.contains("/compact") && !printed.contains("/new"),
+                "{printed}"
+            );
+            assert!(
+                !printed.contains(" /model") && !printed.starts_with("/model"),
+                "{printed}"
+            );
         }
     }
 }

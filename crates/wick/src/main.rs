@@ -42,8 +42,11 @@ fn main() -> ExitCode {
                 return run::print_mode(&options);
             }
             if let Some(problem) = no_interface() {
-                eprintln!("wick: {problem}; use wick -p \"task\", or pipe the task: … | wick -p -");
-                return ExitCode::from(2);
+                return print::fail(
+                    options.json,
+                    print::EXIT_USAGE,
+                    &format!("{problem}; use wick -p \"task\", or pipe the task: … | wick -p -"),
+                );
             }
             cleanup::in_background();
             if std::io::stdin().is_terminal() {
@@ -60,8 +63,8 @@ fn main() -> ExitCode {
             return run::print_mode(&options);
         }
         Err(message) => {
-            eprintln!("wick: {message}");
-            return ExitCode::from(2);
+            let json = arguments.iter().any(|word| word == "--json");
+            return print::fail(json, print::EXIT_USAGE, &message);
         }
     }
     ExitCode::SUCCESS

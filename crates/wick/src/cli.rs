@@ -22,6 +22,9 @@ Options:
 Without -m, wick uses `model` from CONFIG_FILE, then the model last chosen with /model, then
 the first local server it finds. When the output or input is not a terminal, wick PROMPT works
 like wick -p PROMPT.
+
+Exit codes with -p: 0 answered, 1 the task failed, 2 a usage or setup error, 130 cancelled.
+With --json, a failure prints one JSON object whose `error` says what went wrong.
 ";
 
 /// The help with the config file where it really is, `WICK_HOME` included.
