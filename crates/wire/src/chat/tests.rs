@@ -1,6 +1,6 @@
 use super::*;
-use crate::Usage;
 use crate::sse::read_events;
+use crate::{StopReason, StreamEvent, Usage};
 
 fn decode_fixture(sse: &str) -> Vec<StreamEvent> {
     let mut decoder = ChunkDecoder::default();
