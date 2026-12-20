@@ -106,6 +106,7 @@ struct Interface {
     pending: Option<keys::Pending>,
     mention_files: Vec<String>,
     title: &'static str,
+    shell_notes: Vec<String>,
     exit_status: u8,
 }
 
@@ -246,6 +247,7 @@ impl Interface {
             pending: None,
             mention_files: Vec::new(),
             title: "",
+            shell_notes: Vec::new(),
             exit_status: 0,
         }
     }
@@ -300,6 +302,12 @@ impl Interface {
                 });
             }
             Message::TurnDone { session, end } => self.turn_done(session, &end),
+            Message::ShellDone {
+                session,
+                command,
+                output,
+                is_error,
+            } => self.shell_done(session, &command, &output, is_error),
             Message::Compacted { session, result } => self.compacted(session, result),
         }
     }

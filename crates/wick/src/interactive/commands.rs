@@ -38,7 +38,9 @@ pub fn run(interface: &mut Interface, line: &str) {
     let mut words = line.split_whitespace();
     let name = words.next().unwrap_or_default();
     let argument = words.next();
-    let needs_session = ["/new", "/resume", "/undo", "/compact", "/model", "/plan"];
+    let needs_session = [
+        "/new", "/clear", "/resume", "/undo", "/compact", "/model", "/plan",
+    ];
     if needs_session.contains(&name) && interface.session.is_none() {
         interface.say("wait for the turn to end");
         return;
@@ -46,7 +48,7 @@ pub fn run(interface: &mut Interface, line: &str) {
     match name {
         "/quit" | "/exit" | "/q" => interface.quit = true,
         "/help" => help(interface),
-        "/new" => new_conversation(interface),
+        "/new" | "/clear" => new_conversation(interface),
         "/status" => status(interface),
         "/resume" => resume(interface, argument),
         "/undo" => propose_undo(interface, argument),
@@ -98,6 +100,7 @@ fn new_conversation(interface: &mut Interface) {
     }
     interface.usage = wick_wire::Usage::default();
     interface.context = 0;
+    interface.shell_notes.clear();
     interface.say("new conversation");
     interface.finished.push(String::new());
 }

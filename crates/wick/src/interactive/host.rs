@@ -35,6 +35,13 @@ pub enum Message {
         session: Box<Session>,
         end: TurnEnd,
     },
+    /// A `!command` the user ran finished; the session comes back with it.
+    ShellDone {
+        session: Box<Session>,
+        command: String,
+        output: String,
+        is_error: bool,
+    },
     Compacted {
         session: Box<Session>,
         result: Result<Compaction, WireError>,
@@ -128,6 +135,20 @@ pub fn start_turn(mut session: Box<Session>, prompt: wick_wire::Message, sender:
             session_ref.agent.run_turn_with(prompt, &mut host)
         };
         let _ = sender.send(Message::TurnDone { session, end });
+    });
+}
+
+/// Runs a command the user typed after `!` on a new thread, with the tools' sandbox and limits.
+pub fn start_shell(session: Box<Session>, command: String, sender: Sender<Message>) {
+    std::thread::spawn(move || {
+        let arguments = serde_json::json!({ "command": command });
+        let output = wick_tools::run("bash", &arguments, &session.tools);
+        let _ = sender.send(Message::ShellDone {
+            session,
+            command,
+            output: output.text,
+            is_error: output.is_error,
+        });
     });
 }
 

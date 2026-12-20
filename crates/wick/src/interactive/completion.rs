@@ -9,6 +9,7 @@ use super::Interface;
 /// The `/` commands with their arguments and what they do; `/help` prints the same list.
 pub const COMMANDS: &[(&str, &str)] = &[
     ("/new", "start a new conversation"),
+    ("/clear", "the same as /new"),
     (
         "/resume [N]",
         "list earlier conversations here, or continue number N",
