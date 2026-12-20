@@ -27,5 +27,5 @@ fn spill(output: &str, kind: &str, context: &ToolContext) -> Option<String> {
         .as_nanos();
     let path = context.spill_dir.join(format!("{kind}-{stamp}.log"));
     std::fs::write(&path, output).ok()?;
-    Some(path.display().to_string())
+    Some(crate::slashed(&path))
 }

@@ -33,15 +33,15 @@ impl Skills {
             Ok(text) => text,
             Err(error) => {
                 self.warnings
-                    .push(format!("{} skipped: {error}", file.display()));
+                    .push(format!("{} skipped: {error}", crate::slashed(file)));
                 return;
             }
         };
         if let Some(first) = self.find(&name) {
             self.warnings.push(format!(
                 "{} is hidden by {}",
-                file.display(),
-                first.location.display()
+                crate::slashed(file),
+                crate::slashed(&first.location)
             ));
             return;
         }
