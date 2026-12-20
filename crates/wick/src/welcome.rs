@@ -1,11 +1,12 @@
 use std::path::Path;
 
-use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
+use unicode_width::UnicodeWidthStr;
 use wick_wire::Client;
 
 use crate::config;
 use crate::paths::Paths;
 use crate::style::{Color, Painter};
+use crate::text::{cut, cut_front};
 
 /// The mascot as pixels, two per terminal row: `o` and `a` flame, `l` leaf, `s` stem.
 const MASCOT: [&str; 10] = [
@@ -118,29 +119,6 @@ fn hint(painter: Painter, width: usize, command: &str, what: &str) {
     );
 }
 
-/// The end of `text` in `room` columns, for paths, whose last folders say the most.
-fn cut_front(text: &str, room: usize) -> String {
-    let reversed: String = text.chars().rev().collect();
-    cut(&reversed, room).chars().rev().collect()
-}
-
-/// `text` cut to `room` columns, an ellipsis marking the cut.
-fn cut(text: &str, room: usize) -> String {
-    if UnicodeWidthStr::width(text) <= room {
-        return text.to_owned();
-    }
-    let mut used = 0;
-    let mut kept = String::new();
-    for character in text.chars() {
-        used += UnicodeWidthChar::width(character).unwrap_or(0);
-        if used + 1 > room {
-            break;
-        }
-        kept.push(character);
-    }
-    kept + "…"
-}
-
 fn pixel_color(pixel: u8) -> Option<Color> {
     match pixel {
         b'o' => Some(Color::Flame),
@@ -218,18 +196,5 @@ fn model_line(chosen: Option<&str>) -> String {
             format!("{model} · local server on :{port}")
         }
         None => "none yet · start a local server or pass -m".into(),
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn cuts_to_the_room_with_an_ellipsis() {
-        assert_eq!(cut("short", 10), "short");
-        assert_eq!(cut("~/projects/wick", 8), "~/proje…");
-        assert_eq!(cut_front("~/projects/wick", 8), "…ts/wick");
-        assert_eq!(UnicodeWidthStr::width(cut("修复测试修复", 7).as_str()), 7);
     }
 }

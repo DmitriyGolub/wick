@@ -181,7 +181,7 @@ impl Interface {
                 .rsplit_once('\n')
                 .map_or(output, |(_, ending)| ending);
             let room = width.saturating_sub(name.len() + ending.chars().count() + 10);
-            shorten(&summary, room)
+            crate::text::cut(&summary, room)
         } else {
             summary
         };
@@ -317,16 +317,6 @@ fn subagent_ending(
     lines.into_iter().skip(1).collect()
 }
 
-/// The text cut to `room` characters with `…` at the end, so what follows it stays visible.
-fn shorten(text: &str, room: usize) -> String {
-    if text.chars().count() <= room {
-        return text.to_owned();
-    }
-    let mut cut: String = text.chars().take(room.saturating_sub(1)).collect();
-    cut.push('…');
-    cut
-}
-
 #[cfg(test)]
 mod tests {
     #[test]
@@ -339,11 +329,5 @@ mod tests {
             super::nest(crate::style::Painter::plain(), lines),
             ["│ ↳ bash  ls · exit 0", "│   ╰╴ notes.txt"]
         );
-    }
-
-    #[test]
-    fn a_long_summary_is_cut_and_a_short_one_kept() {
-        assert_eq!(super::shorten("cargo test --all", 40), "cargo test --all");
-        assert_eq!(super::shorten("cargo test --workspace", 8), "cargo t…");
     }
 }

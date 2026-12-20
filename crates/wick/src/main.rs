@@ -21,6 +21,7 @@ mod remote;
 mod render;
 mod run;
 mod style;
+mod text;
 mod trust;
 mod update;
 mod welcome;

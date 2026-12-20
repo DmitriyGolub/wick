@@ -6,6 +6,7 @@ use crossterm::event::{KeyCode, KeyEvent};
 use wick_tools::{Skill, SkillKind};
 
 use super::Interface;
+use crate::text::first_line;
 
 /// The `/` commands with their arguments and what they do; `/help` prints the same list.
 pub const COMMANDS: &[(&str, &str)] = &[
@@ -74,6 +75,7 @@ pub const COMMANDS: &[(&str, &str)] = &[
     ("/quit", "leave (Ctrl+D also works)"),
 ];
 const SHOWN: usize = 8;
+const HINT_WIDTH: usize = 60;
 /// Files read for `@` mentions, so a huge tree does not stall the input.
 const MENTION_FILES: usize = 20_000;
 
@@ -224,17 +226,11 @@ fn skill_hint(skill: &Skill) -> String {
         SkillKind::Command => "command",
     };
     match &skill.argument_hint {
-        Some(hint) => format!("{kind} {hint} · {}", first_line(&skill.description)),
-        None => format!("{kind} · {}", first_line(&skill.description)),
-    }
-}
-
-fn first_line(text: &str) -> String {
-    let line = text.lines().next().unwrap_or_default();
-    if line.chars().count() > 60 {
-        line.chars().take(59).collect::<String>() + "…"
-    } else {
-        line.to_owned()
+        Some(hint) => format!(
+            "{kind} {hint} · {}",
+            first_line(&skill.description, HINT_WIDTH)
+        ),
+        None => format!("{kind} · {}", first_line(&skill.description, HINT_WIDTH)),
     }
 }
 

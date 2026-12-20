@@ -21,7 +21,7 @@ pub fn list(interface: &mut Interface) {
         interface.say(&format!(
             "{}  {}",
             usage.trim_end(),
-            short(&skill.description)
+            crate::text::one_line(&skill.description, 80)
         ));
         interface.say(&format!("    {}", details(skill)));
     }
@@ -72,13 +72,4 @@ fn details(skill: &Skill) -> String {
         let _ = write!(text, " · allows {}", skill.allowed_tools.join(", "));
     }
     text
-}
-
-fn short(description: &str) -> String {
-    let line = description.split_whitespace().collect::<Vec<_>>().join(" ");
-    if line.chars().count() <= 80 {
-        return line;
-    }
-    let cut: String = line.chars().take(79).collect();
-    format!("{}…", cut.trim_end())
 }

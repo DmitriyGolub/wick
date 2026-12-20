@@ -94,7 +94,8 @@ fn git_changes(root: &Path) -> Option<String> {
     Some(patch)
 }
 
-fn git(root: &Path, arguments: &[&str]) -> Option<String> {
+/// What `git` printed, or nothing when it failed or is not there.
+pub fn git(root: &Path, arguments: &[&str]) -> Option<String> {
     let output = std::process::Command::new("git")
         .args(["-c", "core.quotepath=false"])
         .args(arguments)

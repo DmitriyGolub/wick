@@ -184,7 +184,10 @@ fn propose_undo(interface: &mut Interface, turns: Option<&str>) {
     } else {
         format!("{} turns, back to", plan.turns)
     };
-    interface.say(&format!("undo {what} “{}”", first_line(&prompt)));
+    interface.say(&format!(
+        "undo {what} “{}”",
+        crate::text::first_line(&prompt, 60)
+    ));
     if too_big {
         interface.say("this folder has over 100000 files, so files were not saved; only the conversation goes back");
     } else if !plan.saved {
@@ -337,13 +340,4 @@ fn files(count: usize) -> String {
     } else {
         format!("{count} files")
     }
-}
-
-fn first_line(text: &str) -> String {
-    text.lines()
-        .next()
-        .unwrap_or_default()
-        .chars()
-        .take(60)
-        .collect()
 }
