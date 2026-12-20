@@ -5,7 +5,7 @@ use serde_json::{Value, json};
 
 /// Marks the system prompt and the newest message that has text. The system prompt never
 /// changes, and the newest message is the end of the prefix the next request repeats.
-pub fn mark_breakpoints(messages: &mut [Value]) {
+pub(super) fn mark_breakpoints(messages: &mut [Value]) {
     let Some((system, rest)) = messages.split_first_mut() else {
         return;
     };

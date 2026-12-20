@@ -57,6 +57,10 @@ impl Client {
         &self.gate
     }
 
+    pub(crate) fn agent(&self) -> &Agent {
+        &self.agent
+    }
+
     /// Starts a Chat Completions request. Events arrive on the returned channel and always
     /// end with `Done` or `Error`. Setting `cancel` stops the stream at the next read.
     pub fn stream_chat(
@@ -83,12 +87,6 @@ impl Client {
             let _ = sender.send(last);
         });
         receiver
-    }
-}
-
-impl Client {
-    pub(crate) fn agent(&self) -> &Agent {
-        &self.agent
     }
 }
 

@@ -37,7 +37,7 @@ impl MediaKind {
     }
 
     /// How the price of one unit reads: per image, per second of video.
-    pub fn price_unit(self) -> &'static str {
+    fn price_unit(self) -> &'static str {
         match self {
             Self::Image => "image",
             Self::Video => "s",

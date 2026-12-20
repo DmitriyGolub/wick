@@ -50,7 +50,7 @@ impl Size {
         })
     }
 
-    pub fn longer_side(self) -> u32 {
+    pub(crate) fn longer_side(self) -> u32 {
         self.width.max(self.height)
     }
 }

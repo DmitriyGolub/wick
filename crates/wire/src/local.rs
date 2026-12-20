@@ -1,3 +1,6 @@
+//! Local model servers and OpenAI-compatible model lists: what runs where, and what each
+//! server says about a model.
+
 use std::time::Duration;
 
 use serde_json::Value;
@@ -5,7 +8,7 @@ use serde_json::Value;
 use crate::Client;
 
 /// Ports of Ollama, LM Studio, Lemonade, llama-server and vLLM, in that order.
-pub const LOCAL_PORTS: &[u16] = &[11434, 1234, 9931, 8080, 8000];
+const LOCAL_PORTS: &[u16] = &[11434, 1234, 9931, 8080, 8000];
 
 /// Words in the names of models that draw, speak, listen or rank instead of chatting.
 const NOT_CHAT_WORDS: &[&str] = &[
@@ -54,7 +57,7 @@ pub struct ModelFacts {
 
 impl Client {
     /// Model ids from an OpenAI-compatible `/models` endpoint.
-    pub fn list_models(
+    fn list_models(
         &self,
         base_url: &str,
         api_key: Option<&str>,

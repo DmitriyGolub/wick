@@ -191,7 +191,7 @@ const THINK_END: &str = "</think>";
 
 /// Turns streamed chunks into events. Tool calls are keyed by `index` on the wire.
 #[derive(Default)]
-pub struct ChunkDecoder {
+pub(crate) struct ChunkDecoder {
     open_calls: Vec<(u64, String)>,
     stop: Option<StopReason>,
     in_think: bool,

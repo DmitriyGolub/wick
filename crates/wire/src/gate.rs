@@ -21,7 +21,7 @@ pub struct RequestGate {
 
 /// One running request; the slot frees when it is dropped.
 #[derive(Debug)]
-pub struct Permit {
+pub(crate) struct Permit {
     gate: RequestGate,
 }
 
@@ -37,7 +37,7 @@ impl RequestGate {
     }
 
     /// Waits for a free slot; `None` when `cancel` is set first.
-    pub fn enter(&self, cancel: &AtomicBool) -> Option<Permit> {
+    pub(crate) fn enter(&self, cancel: &AtomicBool) -> Option<Permit> {
         let mut state = self.lock();
         while state.limit.is_some_and(|limit| state.running >= limit) {
             if cancel.load(Ordering::Relaxed) {

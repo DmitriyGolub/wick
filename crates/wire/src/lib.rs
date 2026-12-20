@@ -1,19 +1,19 @@
 //! Model wire protocols reduced to one message and event model.
 
 pub mod chat;
-pub mod client;
+mod client;
 mod errors;
-pub mod event;
+mod event;
 #[cfg(any(test, feature = "fake-server"))]
 pub mod fake_server;
-pub mod gate;
+mod gate;
 pub mod images;
-pub mod local;
+mod local;
 pub mod media;
-pub mod message;
-pub mod prefix;
-pub mod reasoning;
-pub mod sse;
+mod message;
+mod prefix;
+mod reasoning;
+mod sse;
 pub mod video;
 pub mod windows;
 

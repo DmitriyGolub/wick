@@ -59,7 +59,7 @@ pub struct VideoRequest<'a> {
 
 /// Where a job stands after one answer.
 #[derive(Debug, Clone, PartialEq)]
-pub enum JobState {
+pub(crate) enum JobState {
     Running {
         step: String,
         percent: Option<f64>,
@@ -145,7 +145,7 @@ impl Client {
     }
 
     /// Asks the provider to stop a job; `OpenRouter` has no way to, so the job runs on there.
-    pub fn cancel_video(&self, backend: &VideoBackend, id: &str) -> bool {
+    fn cancel_video(&self, backend: &VideoBackend, id: &str) -> bool {
         let Some(url) = shapes::cancel_url(backend, id) else {
             return false;
         };
