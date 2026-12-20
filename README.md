@@ -107,6 +107,24 @@ In the conversation, type `/` for the list of commands; it narrows as you type, 
 | `/status` | model, mode, tokens, cost, cache and MCP servers |
 | `/remote` | drive this session from Telegram |
 
+## Keys
+
+| Key | What it does |
+|---|---|
+| Enter / Shift+Enter, Alt+Enter, Ctrl+J, `\` Enter | send / new line |
+| Esc | stop the turn |
+| Shift+Tab | ask → auto-edit → plan |
+| `/` and `@` | command list and project files, narrowing as you type |
+| `!command` | run it in the shell; the output goes to the model with your next message |
+| Up / Down, Ctrl+R | earlier prompts of this project, kept between sessions |
+| Ctrl+V | paste an image |
+| Ctrl+G, Ctrl+X Ctrl+E | write the prompt in `$EDITOR` |
+| Ctrl+A/E/K/U/W/Y, Alt+B/F/D | readline editing |
+| Ctrl+Z | suspend; `fg` brings wick back |
+| Ctrl+C twice, Ctrl+D twice | quit |
+
+A long paste shows as `[Pasted 43 lines]`; the model gets all of it. `cat log | wick -p "explain"` adds the piped text to the prompt.
+
 ## Models
 
 | Where | How |

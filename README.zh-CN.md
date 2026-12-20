@@ -107,6 +107,24 @@ wick --json -p "…"                            # 以 JSON 输出回答、token�
 | `/status` | 模型、模式、token、费用、缓存和 MCP 服务器 |
 | `/remote` | 用 Telegram 操作这个会话 |
 
+## 按键
+
+| 按键 | 作用 |
+|---|---|
+| Enter / Shift+Enter、Alt+Enter、Ctrl+J、`\` Enter | 发送 / 换行 |
+| Esc | 停止当前一轮 |
+| Shift+Tab | ask → auto-edit → plan |
+| `/` 和 `@` | 命令列表和项目文件，边输入边筛选 |
+| `!命令` | 在 shell 中运行；输出会随下一条消息交给模型 |
+| 上 / 下、Ctrl+R | 本项目以前的输入，跨会话保存 |
+| Ctrl+V | 粘贴图片 |
+| Ctrl+G、Ctrl+X Ctrl+E | 在 `$EDITOR` 中编写输入 |
+| Ctrl+A/E/K/U/W/Y、Alt+B/F/D | readline 式编辑 |
+| Ctrl+Z | 挂起；`fg` 恢复 |
+| 按两次 Ctrl+C 或 Ctrl+D | 退出 |
+
+长段粘贴显示为 `[Pasted 43 lines]`，模型会收到完整内容。`cat log | wick -p "解释"` 会把管道里的文本附加到输入中。
+
 ## 模型
 
 | 位置 | 方式 |
@@ -176,6 +194,8 @@ wick 运行 Claude Code 格式的钩子，现有脚本无需修改：`SessionSta
 wick 读取 [Agent Skills](https://agentskills.io/specification)：带 `SKILL.md` 的文件夹，与 Codex、Claude Code 等代理通用。查找顺序：项目里的 `.agents/skills`、`.wick/skills` 和 `.claude/skills`（从当前文件夹一直到仓库根目录），然后是 `~/.config/wick/skills`、`~/.agents/skills` 和 `~/.claude/skills`。同名时项目里的技能优先。
 
 模型只看到名称和描述，需要时用 `skill` 工具加载技能正文，旁边的文件按需读取。`/skills` 列出找到的技能，`/名称 文本` 手动启动一个技能。
+
+自定义斜杠命令就是你自己启动的技能：项目的 `.claude/commands`、`~/.config/wick/commands`、`~/.claude/commands` 和 `~/.codex/prompts` 里的 Markdown 文件。`frontend/test.md` 变成 `/frontend:test`。正文里 `$ARGUMENTS` 是名字后的全部内容，`$1` 到 `$9` 是单个词。头部可选，支持 `description`、`argument-hint` 和 `allowed-tools`；带 `description` 的命令模型也能看到。同名时技能优先。技能生效期间，其 `allowed-tools` 无需确认，但禁止规则和 plan 模式优先。
 
 ## 开发
 
