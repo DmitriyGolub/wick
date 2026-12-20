@@ -1128,6 +1128,7 @@ dependencies = [
 name = "wick-tools"
 version = "0.0.1-a"
 dependencies = [
+ "base64",
  "ignore",
  "regex",
  "serde_json",

@@ -104,6 +104,17 @@ pub fn key_variables(config: &Config) -> Vec<String> {
     names
 }
 
+/// The key for `provider` from its environment variable or `wick login`.
+pub fn key_for(provider: &str, config: &Config) -> Option<String> {
+    let (_, key_env) = provider_settings(provider, config).ok()?;
+    api_key(provider, key_env.as_deref())
+}
+
+/// The environment variable that holds the key for `provider`, for hints.
+pub fn key_variable(provider: &str, config: &Config) -> Option<String> {
+    provider_settings(provider, config).ok()?.1
+}
+
 pub fn is_known(provider: &str, config: &Config) -> bool {
     config.providers.contains_key(provider) || BUILT_IN.iter().any(|(name, _, _)| *name == provider)
 }

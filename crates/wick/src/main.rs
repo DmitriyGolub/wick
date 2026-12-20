@@ -7,6 +7,7 @@ mod cleanup;
 mod cli;
 mod clock;
 mod config;
+mod images;
 mod interactive;
 mod markdown;
 mod mcp;

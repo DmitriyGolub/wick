@@ -154,7 +154,11 @@ fn report(output: &str, ending: &Ending, context: &ToolContext) -> ToolOutput {
         text.push('\n');
     }
     text.push_str(&status);
-    ToolOutput { text, is_error }
+    ToolOutput {
+        text,
+        is_error,
+        images: Vec::new(),
+    }
 }
 
 #[cfg(all(test, unix))]

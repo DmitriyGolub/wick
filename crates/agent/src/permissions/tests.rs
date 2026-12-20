@@ -300,3 +300,28 @@ fn saved_keys_are_never_read_and_commands_on_them_ask() {
         );
     }
 }
+
+#[test]
+fn generating_an_image_is_a_write() {
+    let mut permissions = ask_mode();
+    let image = json!({"prompt": "a fox", "path": "art/fox.png"});
+    assert_eq!(
+        decide(&permissions, "image_generate", &image),
+        Decision::Ask
+    );
+    permissions.mode = Mode::AutoEdit;
+    assert_eq!(
+        decide(&permissions, "image_generate", &image),
+        Decision::Allow
+    );
+    let outside = json!({"prompt": "a fox", "path": "../fox.png"});
+    assert_eq!(
+        decide(&permissions, "image_generate", &outside),
+        Decision::Ask
+    );
+    permissions.mode = Mode::Plan;
+    assert!(matches!(
+        decide(&permissions, "image_generate", &image),
+        Decision::Deny(_)
+    ));
+}

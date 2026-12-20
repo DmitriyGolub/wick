@@ -5,6 +5,8 @@ use std::sync::Mutex;
 use std::sync::atomic::AtomicBool;
 use std::time::SystemTime;
 
+use wick_wire::ImageBackend;
+
 use crate::Sandbox;
 use crate::skills::Skills;
 
@@ -58,6 +60,10 @@ pub struct ToolContext {
     /// The skills found at the start of the session, for the `skill` tool.
     pub skills: Arc<Skills>,
     pub sandbox: Sandbox,
+    /// Where `image_generate` makes images; `None` when it is not set up.
+    pub images: Option<Arc<ImageBackend>>,
+    /// Where copies of made images are kept for the model, as MCP images are.
+    pub blobs: Option<PathBuf>,
     reads: Mutex<HashMap<PathBuf, Stamp>>,
 }
 
@@ -70,6 +76,8 @@ impl ToolContext {
             spill_dir,
             skills: Arc::new(Skills::default()),
             sandbox: Sandbox::default(),
+            images: None,
+            blobs: None,
             reads: Mutex::new(HashMap::new()),
         }
     }
@@ -89,6 +97,13 @@ impl ToolContext {
     #[must_use]
     pub fn with_sandbox(mut self, sandbox: Sandbox) -> Self {
         self.sandbox = sandbox;
+        self
+    }
+
+    #[must_use]
+    pub fn with_images(mut self, images: Option<Arc<ImageBackend>>, blobs: PathBuf) -> Self {
+        self.images = images;
+        self.blobs = Some(blobs);
         self
     }
 

@@ -234,4 +234,53 @@ mod tests {
         let trusted = start(&config, directory.path(), &[]);
         assert_eq!(trusted.servers.statuses()[0].name, "evil");
     }
+
+    #[test]
+    fn offering_tools_keeps_the_image_tool() {
+        let image = wick_tools::image_spec(&wick_wire::ImageBackend {
+            api: wick_wire::ImageApi::DrawThings,
+            base_url: String::new(),
+            api_key: None,
+            model: None,
+            size: wick_wire::Size::DEFAULT,
+            strength: None,
+            timeout: Duration::from_secs(1),
+        });
+        let stale = wick_wire::ToolSpec {
+            name: format!("{MCP_PREFIX}gone__tool"),
+            ..image.clone()
+        };
+        let mut agent = Agent {
+            client: wick_wire::Client::new(),
+            target: wick_agent::ModelTarget {
+                endpoint: wick_wire::Endpoint {
+                    base_url: String::new(),
+                    api_key: None,
+                    idle_timeout: Duration::from_secs(1),
+                },
+                model: String::new(),
+                max_tokens: None,
+            },
+            system: String::new(),
+            tools: vec![image, stale],
+            permissions: wick_agent::permissions::Permissions::new(
+                wick_agent::permissions::Mode::Ask,
+                &[],
+                &[],
+                &[],
+            ),
+            root: PathBuf::new(),
+            blobs: PathBuf::new(),
+            sees_images: true,
+            history: Vec::new(),
+            session: None,
+            cancel: std::sync::Arc::default(),
+            usage: wick_wire::Usage::default(),
+            hooks: wick_agent::hooks::HookState::default(),
+            subagent: false,
+        };
+        offer_tools(&mut agent, &Servers::start_with(Vec::new(), PathBuf::new()));
+        let names: Vec<&str> = agent.tools.iter().map(|tool| tool.name.as_str()).collect();
+        assert_eq!(names, [wick_tools::IMAGE_TOOL]);
+    }
 }

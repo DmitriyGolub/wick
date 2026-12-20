@@ -36,6 +36,7 @@ fn read_many(paths: &[Value], arguments: &Value, context: &ToolContext) -> ToolO
     ToolOutput {
         text,
         is_error: failed == paths.len(),
+        images: Vec::new(),
     }
 }
 

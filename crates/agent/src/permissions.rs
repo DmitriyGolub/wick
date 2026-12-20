@@ -256,7 +256,7 @@ impl Permissions {
             return mcp::by_mode(tool, self.mode, self.read_only.contains(tool));
         }
         let reads = matches!(tool, "read" | "grep" | "glob" | "agent" | "skill");
-        let edits = matches!(tool, "edit" | "write");
+        let edits = matches!(tool, "edit" | "write" | "image_generate");
         match self.mode {
             _ if reads => Decision::Allow,
             Mode::Plan if edits => Decision::Deny("plan mode: no changes".into()),
@@ -339,7 +339,7 @@ fn target(tool: &str, arguments: &Value, root: &Path) -> String {
 }
 
 fn writes_outside(tool: &str, arguments: &Value, root: &Path) -> bool {
-    if !matches!(tool, "write" | "edit") {
+    if !matches!(tool, "write" | "edit" | "image_generate") {
         return false;
     }
     let raw = arguments["path"].as_str().unwrap_or_default();
