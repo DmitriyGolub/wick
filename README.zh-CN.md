@@ -144,7 +144,7 @@ wick --json -p "…"                            # 以 JSON 输出回答、token�
 
 `wick login` 保存的密钥在 `~/.config/wick/auth.json`，只有你能读。模型读不到这个文件，wick 的密钥也不会传给 shell 命令和 MCP 服务器。
 
-服务商返回费用或价格已知时，底栏会显示本次会话的花费；可以在 `[prices."provider/model"]` 里自己设置价格。通过代理或 OpenRouter 使用的 Claude 模型会带上提示缓存标记。
+服务商返回费用或价格已知时，底栏会显示本次会话的花费；可以在 `[prices."provider/model"]` 里自己设置价格。通过代理或 OpenRouter 使用的 Claude 模型会带上提示缓存标记。上下文大小由 wick 向服务器查询；不准确时可设置 `[models."provider/model"] context = 32768`。
 
 ## 规则
 
@@ -202,7 +202,7 @@ wick 运行 Claude Code 格式的钩子，现有脚本无需修改：`SessionSta
 
 ## 权限
 
-任何可能改动项目的操作，wick 都会先询问，并在提问中显示 diff、新文件内容或完整命令。读取文件以及 `ls`、`git status`、`rg` 这类命令不需要确认。命令在操作系统沙箱中运行，只能写项目内的文件且无网络：macOS 用 Seatbelt，Linux 用 bubblewrap，Windows 暂无。模式、规则、沙箱和 `--no-ask` 见 [docs/permissions.md](docs/permissions.md)（英文）。
+任何可能改动项目的操作，wick 都会先询问，并在提问中显示 diff、新文件内容或完整命令。读取文件以及 `ls`、`git status`、`rg` 这类命令不需要确认。命令在操作系统沙箱中运行，只能写项目内的文件和已知的工具缓存，除 localhost 外无网络：macOS 用 Seatbelt，Linux 用 bubblewrap，Windows 暂无。长命令运行时会显示最后几行输出；`run_in_background` 可让开发服务器在后台运行，wick 退出时会停止它。模式、规则、沙箱和 `--no-ask` 见 [docs/permissions.md](docs/permissions.md)（英文）。
 
 ## 技能
 

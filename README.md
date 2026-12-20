@@ -144,7 +144,7 @@ A long paste shows as `[Pasted 43 lines]`; the model gets all of it. `cat log | 
 
 Keys saved by `wick login` live in `~/.config/wick/auth.json`, readable only by you. The model can't read that file, and wick's keys don't reach shell commands or MCP servers.
 
-The footer shows the session cost when the provider reports it or the price is known; set your own in `[prices."provider/model"]`. Claude models behind a proxy or OpenRouter get prompt-cache marks.
+The footer shows the session cost when the provider reports it or the price is known; set your own in `[prices."provider/model"]`. Claude models behind a proxy or OpenRouter get prompt-cache marks. wick asks the server for the context size; when it is wrong, set `[models."provider/model"] context = 32768`.
 
 ## Rules
 
@@ -202,7 +202,7 @@ wick runs hooks in the Claude Code format, so your scripts work unchanged: `Sess
 
 ## Permissions
 
-wick asks before anything that can change your project, and the question shows the diff, the new file or the whole command. Reading files and commands like `ls`, `git status` or `rg` run without asking. Commands run in an OS sandbox that writes only inside the project and has no network: Seatbelt on macOS, bubblewrap on Linux, none yet on Windows. Modes, rules, the sandbox and `--no-ask` are in [docs/permissions.md](docs/permissions.md).
+wick asks before anything that can change your project, and the question shows the diff, the new file or the whole command. Reading files and commands like `ls`, `git status` or `rg` run without asking. Commands run in an OS sandbox that writes only inside the project and to known tool caches, with no network except localhost: Seatbelt on macOS, bubblewrap on Linux, none yet on Windows. Long commands show their last lines as they run; `run_in_background` keeps a dev server going, and wick stops it on exit. Modes, rules, the sandbox and `--no-ask` are in [docs/permissions.md](docs/permissions.md).
 
 ## Skills
 
