@@ -7,6 +7,9 @@ use crate::{ToolContext, ToolOutput};
 
 const LONG_LINE: usize = 2000;
 const MAX_FILES: usize = 20;
+/// One call with many files returns at most this many files' worth of the single-file limit,
+/// so it cannot fill a small model's window at once.
+const TOTAL_FILES_WORTH: usize = 2;
 
 pub fn run(arguments: &Value, context: &ToolContext) -> ToolOutput {
     if let Some(paths) = arguments["paths"].as_array() {
@@ -28,7 +31,16 @@ fn read_many(paths: &[Value], arguments: &Value, context: &ToolContext) -> ToolO
     }
     let mut text = String::new();
     let mut failed = 0;
+    let budget = context.limits.read_bytes * TOTAL_FILES_WORTH;
     for path in &paths {
+        if text.len() >= budget {
+            let _ = writeln!(
+                text,
+                "── {path}\n[not read: this call already returned {} KB; read it in another call]",
+                text.len() / 1024
+            );
+            continue;
+        }
         let output = read_one(path, arguments, context);
         failed += usize::from(output.is_error);
         let _ = write!(text, "── {path}\n{}\n", output.text.trim_end());

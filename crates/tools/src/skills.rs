@@ -13,9 +13,9 @@ use wick_wire::ToolSpec;
 use crate::{ToolContext, ToolOutput};
 
 /// Each description in the prompt is cut to one line of this many characters.
-const DESCRIPTION_CHARS: usize = 250;
+const DESCRIPTION_CHARS: usize = 160;
 /// The whole list in the prompt stays under this size; the tool still knows every name.
-const CATALOG_CHARS: usize = 8 * 1024;
+const CATALOG_CHARS: usize = 4 * 1024;
 const LISTED_FILES: usize = 50;
 const FILE_DEPTH: usize = 3;
 const MAX_NAME_CHARS: usize = 64;

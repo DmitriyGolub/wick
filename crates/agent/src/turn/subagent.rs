@@ -15,6 +15,10 @@ use super::{Agent, Host, ToolReply, TurnEnd};
 use crate::bus::{AgentEvent, Answer};
 use crate::session::SessionLog;
 
+/// Keeps user and assistant turns alternating before the brief: strict chat templates of some
+/// local models refuse two user messages in a row.
+const HANDOVER: &str = "I will hand this part to a subagent.";
+
 pub const NAME: &str = "agent";
 /// The answer handed back is cut to this many characters, start and end kept.
 const ANSWER_CHARS: usize = 8000;
@@ -52,12 +56,7 @@ impl Agent {
         else {
             return refused("the task is empty");
         };
-        let fork = arguments["fork"].as_bool().unwrap_or(true);
-        let history = if fork {
-            self.history[..self.history.len().saturating_sub(1)].to_vec()
-        } else {
-            Vec::new()
-        };
+        let history = self.forked_history(arguments["fork"].as_bool().unwrap_or(true));
         let session = self.subagent_log(task, &history);
         let mut child = Agent {
             client: self.client.clone(),
@@ -105,6 +104,27 @@ impl Agent {
 }
 
 impl Agent {
+    /// The parent's history without its current reply, so the subagent shares its cached
+    /// prompt; an assistant line keeps the turns alternating before the brief.
+    fn forked_history(&self, fork: bool) -> Vec<Message> {
+        if !fork {
+            return Vec::new();
+        }
+        let mut history = self.history[..self.history.len().saturating_sub(1)].to_vec();
+        if history
+            .last()
+            .is_some_and(|message| message.role == Role::User)
+        {
+            history.push(Message {
+                role: Role::Assistant,
+                content: vec![ContentBlock::Text {
+                    text: HANDOVER.into(),
+                }],
+            });
+        }
+        history
+    }
+
     /// The subagent's own session file, in a folder named after the parent's session, so its
     /// steps can be read later but `/resume` does not list it. Forked history goes in first as
     /// one compaction, so message counts match the parent's.

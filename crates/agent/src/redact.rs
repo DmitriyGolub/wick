@@ -6,6 +6,10 @@ const SECRET_PREFIXES: &[(&str, usize)] = &[
     ("xoxb-", 20),
     ("xoxp-", 20),
     ("glpat-", 20),
+    ("AIza", 30),
+    ("gsk_", 30),
+    ("hf_", 30),
+    ("xai-", 30),
 ];
 
 /// Replaces strings that look like API keys before they reach the session file or logs.
