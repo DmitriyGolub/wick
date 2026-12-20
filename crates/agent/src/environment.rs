@@ -34,7 +34,12 @@ fn git_output(root: &Path, arguments: &[&str]) -> Option<String> {
 
 /// Branch, changed files and the last commits, cut so a dirty repository can't flood the prompt.
 fn git_summary(root: &Path) -> String {
-    let Some(status) = git_output(root, &["status", "--short", "--branch"]) else {
+    let (status, log) = std::thread::scope(|scope| {
+        let log = scope.spawn(|| git_output(root, &["log", "--oneline", GIT_COMMITS]));
+        let status = git_output(root, &["status", "--short", "--branch"]);
+        (status, log.join().ok().flatten())
+    });
+    let Some(status) = status else {
         return String::new();
     };
     let lines: Vec<&str> = status.lines().collect();
@@ -51,9 +56,7 @@ fn git_summary(root: &Path) -> String {
             lines.len() - GIT_STATUS_LINES
         );
     }
-    if let Some(log) =
-        git_output(root, &["log", "--oneline", GIT_COMMITS]).filter(|log| !log.is_empty())
-    {
+    if let Some(log) = log.filter(|log| !log.is_empty()) {
         let _ = write!(summary, "\nrecent commits:\n{log}");
     }
     summary
