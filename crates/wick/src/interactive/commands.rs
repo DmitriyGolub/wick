@@ -39,7 +39,7 @@ pub fn run(interface: &mut Interface, line: &str) {
     let argument = words.next();
     let needs_session = [
         "/new", "/clear", "/resume", "/undo", "/compact", "/model", "/plan", "/effort", "/mode",
-        "/init",
+        "/init", "/review", "/diff",
     ];
     if needs_session.contains(&name) && interface.session.is_none() {
         interface.say("wait for the turn to end");
@@ -63,6 +63,8 @@ pub fn run(interface: &mut Interface, line: &str) {
         "/plan" => interface.toggle_plan(),
         "/mode" => interface.mode_command(argument),
         "/init" => super::assist::init(interface),
+        "/review" => super::assist::review(interface, argument),
+        "/diff" => super::diff::show(interface, argument),
         "/skills" => skills::list(interface),
         "/remote" => super::remote::command(interface, argument),
         other => {

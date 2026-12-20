@@ -188,6 +188,21 @@ impl Checkpoints {
         too_big
     }
 
+    /// What changed in the files since the first snapshot of this conversation, as a patch;
+    /// nothing before the first change.
+    pub fn session_diff(&self) -> Option<String> {
+        let tree = self.marks.iter().find_map(|mark| mark.tree.as_ref())?;
+        self.git(&["add", "-A"])?;
+        self.git(&[
+            "diff",
+            "--cached",
+            "--no-renames",
+            "--no-ext-diff",
+            "--no-color",
+            tree,
+        ])
+    }
+
     /// How many files were left out of snapshots for their size.
     pub fn large_files(&self) -> usize {
         self.large.len()
@@ -271,8 +286,11 @@ mod tests {
             checkpoints.before_change();
             std::fs::write(root.join("a.txt"), text).unwrap();
         }
+        let patch = checkpoints.session_diff().unwrap();
+        assert!(patch.contains("-one\n") && patch.contains("+three"));
         let plan = checkpoints.undo(5).unwrap();
         assert_eq!((plan.turns, plan.keep), (2, 0));
+        assert_eq!(checkpoints.session_diff(), None);
         assert_eq!(std::fs::read_to_string(root.join("a.txt")).unwrap(), "one");
         std::fs::remove_dir_all(base).unwrap();
     }

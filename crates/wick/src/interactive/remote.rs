@@ -180,7 +180,7 @@ fn mode(interface: &mut Interface, wanted: &str) {
         return;
     }
     if wanted == "plan" && interface.mode != "plan" {
-        interface.mode.clone_into(&mut interface.mode_before_plan);
+        interface.mode.clone_into(&mut interface.modes.before_plan);
     }
     interface.set_mode(wanted.to_owned());
     let text = format!("mode is now {}", interface.mode);

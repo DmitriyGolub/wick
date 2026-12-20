@@ -15,9 +15,9 @@ impl Interface {
     /// `/plan`: into plan mode, or back to the mode used before it.
     pub(super) fn toggle_plan(&mut self) {
         let next = if self.mode == "plan" {
-            std::mem::take(&mut self.mode_before_plan)
+            std::mem::take(&mut self.modes.before_plan)
         } else {
-            self.mode.clone_into(&mut self.mode_before_plan);
+            self.mode.clone_into(&mut self.modes.before_plan);
             "plan".to_owned()
         };
         self.set_mode(if next.is_empty() { "ask".into() } else { next });
@@ -37,7 +37,7 @@ impl Interface {
             return;
         }
         if wanted == "plan" && self.mode != "plan" {
-            self.mode.clone_into(&mut self.mode_before_plan);
+            self.mode.clone_into(&mut self.modes.before_plan);
         }
         self.set_mode(wanted.to_owned());
     }
@@ -47,7 +47,7 @@ impl Interface {
     pub(super) fn carry_out_plan(&mut self) {
         self.hints.plan_offer = false;
         if self.mode == "plan" {
-            self.mode_before_plan.clear();
+            self.modes.before_plan.clear();
             self.set_mode(CARRY_OUT_MODE.to_owned());
         }
         self.start(CARRY_OUT);
@@ -69,7 +69,7 @@ impl Interface {
         let position = CYCLE.iter().position(|mode| *mode == self.mode);
         let next = position.map_or(CYCLE[0], |index| CYCLE[(index + 1) % CYCLE.len()]);
         if next == "plan" {
-            self.mode.clone_into(&mut self.mode_before_plan);
+            self.mode.clone_into(&mut self.modes.before_plan);
         }
         self.set_mode(next.to_owned());
     }

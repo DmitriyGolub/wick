@@ -41,6 +41,14 @@ pub const COMMANDS: &[(&str, &str)] = &[
         "let the model study the project and write or update AGENTS.md",
     ),
     (
+        "/diff [N]",
+        "the files this conversation changed, or git's changes; N is a page",
+    ),
+    (
+        "/review [BRANCH]",
+        "review uncommitted changes, or the branch against BRANCH, read-only",
+    ),
+    (
         "/effort [LEVEL]",
         "how hard the model thinks: low, medium, high, off or default",
     ),

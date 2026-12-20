@@ -268,6 +268,7 @@ impl Interface {
         }
         session.save_checkpoints();
         self.session = Some(session);
+        self.end_review();
         if self
             .turn_started
             .is_some_and(|started| started.elapsed() >= super::terminal::NOTIFY_AFTER)

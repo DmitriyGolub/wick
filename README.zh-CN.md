@@ -108,6 +108,8 @@ wick --json -p "…"                            # 以 JSON 输出回答、token�
 | `/compact` | 折叠较早的轮次；接近上下文上限时 wick 会自动做 |
 | `/status` | 模型、服务商和主机、已用上下文、费用、缓存、沙箱和 MCP 服务器 |
 | `/init` | 模型研究项目并写出 `AGENTS.md`，已有的则更新它 |
+| `/diff [N]` | 本次对话对文件做的改动，来自 `/undo` 快照；还没有改动时显示 `git diff`。内容长时分页显示 |
+| `/review [BRANCH]` | 模型审查未提交的改动，或当前分支相对 BRANCH 的改动，不做任何修改 |
 | `/remote` | 用 Telegram 操作这个会话 |
 
 ## 按键

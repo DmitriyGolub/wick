@@ -4,6 +4,7 @@ mod assist;
 mod clipboard;
 mod commands;
 mod completion;
+mod diff;
 mod editor;
 mod external;
 mod host;
@@ -59,6 +60,13 @@ enum Block {
     Work,
 }
 
+/// Modes to go back to: the one before `/plan`, and the one before a `/review` turn.
+#[derive(Default)]
+struct Modes {
+    before_plan: String,
+    after_review: Option<wick_agent::permissions::Mode>,
+}
+
 /// The thought the model is having now: when it began and its last words.
 struct Thinking {
     started: Instant,
@@ -76,7 +84,7 @@ struct Interface {
     skills: Arc<Skills>,
     model: String,
     mode: String,
-    mode_before_plan: String,
+    modes: Modes,
     finished: Vec<String>,
     partial: String,
     in_answer: bool,
@@ -242,7 +250,7 @@ impl Interface {
             cancel: Arc::clone(&agent.cancel),
             model: agent.target.model.clone(),
             mode: agent.permissions.mode.name().into(),
-            mode_before_plan: String::new(),
+            modes: Modes::default(),
             session: Some(Session::start(agent, tools, mcp.servers.clone())),
             sender,
             skills,
