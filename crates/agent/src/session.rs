@@ -19,6 +19,8 @@ pub struct Saved {
     pub id: String,
     pub title: String,
     pub messages: usize,
+    /// When the conversation last changed.
+    pub modified: Option<std::time::SystemTime>,
 }
 
 /// Append-only JSONL session: one entry per line, each synced to disk. The file appears with
@@ -220,16 +222,29 @@ fn describe(path: &Path) -> Option<Saved> {
         path: path.to_owned(),
         title: title.chars().take(TITLE_CHARS).collect(),
         messages: messages.len(),
+        modified: std::fs::metadata(path)
+            .and_then(|metadata| metadata.modified())
+            .ok(),
     })
 }
 
-/// A session by its number in the list (1 is the newest) or by the start of its id.
+/// Characters of an id that pick a session; shorter starts match too many.
+pub const ID_PREFIX_MIN: usize = 6;
+
+/// A session by its number in the list (1 is the newest) or by the start of its id, at least
+/// `ID_PREFIX_MIN` characters of it.
 pub fn find(directory: &Path, wanted: &str) -> Option<Saved> {
     let saved = list(directory);
-    if let Ok(number) = wanted.parse::<usize>()
-        && (1..=saved.len().min(LISTED)).contains(&number)
+    if wanted.len() < ID_PREFIX_MIN
+        && let Ok(number) = wanted.parse::<usize>()
     {
-        return saved.into_iter().nth(number - 1);
+        return (1..=saved.len().min(LISTED))
+            .contains(&number)
+            .then(|| saved.into_iter().nth(number - 1))
+            .flatten();
+    }
+    if wanted.chars().count() < ID_PREFIX_MIN {
+        return None;
     }
     saved
         .into_iter()
@@ -271,6 +286,22 @@ mod tests {
         assert_eq!(read_messages(&log.path).unwrap().len(), 2);
         let text = std::fs::read_to_string(&log.path).unwrap();
         assert!(text.lines().nth(2).unwrap().contains("\"parent\":\"e1\""));
+        std::fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn finds_by_number_in_the_list_or_by_a_long_enough_id() {
+        let directory = std::env::temp_dir().join(format!("wick-find-{}", std::process::id()));
+        for id in ["20261220-101010-aa", "20261221-101010-bb"] {
+            let mut log = SessionLog::create(&directory, id, json!({})).unwrap();
+            log.message(&Message::user_text(id), None, None).unwrap();
+        }
+        let id = |wanted: &str| find(&directory, wanted).map(|saved| saved.id);
+        assert_eq!(id("1").as_deref(), Some("20261221-101010-bb"));
+        assert_eq!(id("2").as_deref(), Some("20261220-101010-aa"));
+        assert_eq!(id("3"), None);
+        assert_eq!(id("2026"), None);
+        assert_eq!(id("20261220").as_deref(), Some("20261220-101010-aa"));
         std::fs::remove_dir_all(directory).unwrap();
     }
 

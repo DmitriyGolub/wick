@@ -25,6 +25,21 @@ pub fn session_id() -> String {
     )
 }
 
+/// How long ago `time` was, in the largest whole unit: `just now`, `5 min ago`, `2 h ago`,
+/// `3 days ago`.
+pub fn ago(time: SystemTime) -> String {
+    let seconds = SystemTime::now()
+        .duration_since(time)
+        .map_or(0, |since| since.as_secs());
+    match seconds {
+        0..60 => "just now".to_owned(),
+        60..3600 => format!("{} min ago", seconds / 60),
+        3600..86_400 => format!("{} h ago", seconds / 3600),
+        86_400..172_800 => "yesterday".to_owned(),
+        _ => format!("{} days ago", seconds / 86_400),
+    }
+}
+
 /// Days since 1970-01-01 to a calendar date (Howard Hinnant's algorithm).
 fn civil_date(days: i64) -> (i64, u32, u32) {
     let shifted = days + 719_468;
@@ -47,7 +62,18 @@ fn civil_date(days: i64) -> (i64, u32, u32) {
 
 #[cfg(test)]
 mod tests {
-    use super::civil_date;
+    use std::time::{Duration, SystemTime};
+
+    use super::{ago, civil_date};
+
+    #[test]
+    fn says_how_long_ago_in_one_unit() {
+        let before = |seconds| SystemTime::now() - Duration::from_secs(seconds);
+        assert_eq!(ago(before(5)), "just now");
+        assert_eq!(ago(before(7_300)), "2 h ago");
+        assert_eq!(ago(before(100_000)), "yesterday");
+        assert_eq!(ago(before(3 * 86_400 + 5)), "3 days ago");
+    }
 
     #[test]
     fn converts_known_days() {

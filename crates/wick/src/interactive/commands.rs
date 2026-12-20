@@ -119,8 +119,18 @@ fn resume(interface: &mut Interface, wanted: Option<&str>) {
         list_sessions(interface);
         return;
     };
-    let Some(saved) = sessions::find(&Paths::detect().project_sessions(&root), wanted) else {
-        interface.say(&format!("no conversation {wanted}; /resume lists them"));
+    let folder = Paths::detect().project_sessions(&root);
+    let Some(saved) = sessions::find(&folder, wanted) else {
+        let count = sessions::list(&folder).len().min(LISTED);
+        let text = if wanted.parse::<usize>().is_ok() {
+            format!("no conversation number {wanted}: the list has {count}; /resume lists them")
+        } else {
+            format!(
+                "no conversation {wanted}; give a number from /resume or at least {} characters of an id",
+                sessions::ID_PREFIX_MIN
+            )
+        };
+        interface.say(&text);
         return;
     };
     match sessions::resume(&mut session.agent, &saved) {
@@ -148,10 +158,10 @@ pub fn list_sessions(interface: &mut Interface) {
         return;
     }
     for (index, session) in saved.iter().take(LISTED).enumerate() {
+        let when = session.modified.map_or_else(String::new, crate::clock::ago);
         interface.say(&format!(
-            "{:>2}  {}  {}  · {} messages",
+            "{:>2}  {when:<12}{}  · {} messages",
             index + 1,
-            session.id,
             session.title,
             session.messages
         ));
