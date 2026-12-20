@@ -77,6 +77,9 @@ fn activity_lines(interface: &Interface) -> Vec<String> {
     if let Some(status) = status_line(interface) {
         lines.extend(status.split('\n').map(str::to_owned));
     }
+    if let Some(offer) = interface.plan_offer_line() {
+        lines.push(format!("  {}", painter.paint(Color::Leaf, &offer)));
+    }
     if interface.hints.undone_prompt {
         let hint = "the undone prompt is back in the input · Ctrl+U clears it";
         lines.push(format!("  {}", painter.paint(Color::Dim, hint)));

@@ -35,6 +35,7 @@ impl Interface {
     }
 
     pub(super) fn start(&mut self, prompt: &str) {
+        self.hints.plan_offer = false;
         self.echo_prompt(prompt);
         self.previous = Some(Block::Prompt);
         if prompt.starts_with('/') {

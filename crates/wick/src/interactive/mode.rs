@@ -7,6 +7,9 @@ use wick_wire::{ContentBlock, Message, Role};
 use super::Interface;
 
 const CYCLE: [&str; 3] = ["ask", "auto-edit", "plan"];
+const CARRY_OUT: &str = "Carry out the plan.";
+/// The mode a plan is carried out in when the user did not pick another.
+const CARRY_OUT_MODE: &str = "auto-edit";
 
 impl Interface {
     /// `/plan`: into plan mode, or back to the mode used before it.
@@ -37,6 +40,28 @@ impl Interface {
             self.mode.clone_into(&mut self.mode_before_plan);
         }
         self.set_mode(wanted.to_owned());
+    }
+
+    /// Enter under a plan: leaves plan mode for auto-edit, or the mode picked with Shift+Tab,
+    /// and asks the model to carry the plan out.
+    pub(super) fn carry_out_plan(&mut self) {
+        self.hints.plan_offer = false;
+        if self.mode == "plan" {
+            self.mode_before_plan.clear();
+            self.set_mode(CARRY_OUT_MODE.to_owned());
+        }
+        self.start(CARRY_OUT);
+    }
+
+    /// The line under a plan that says what Enter does.
+    pub(super) fn plan_offer_line(&self) -> Option<String> {
+        if !self.hints.plan_offer || !self.editor.is_empty() || self.turn_started.is_some() {
+            return None;
+        }
+        let mode = carry_out_mode(&self.mode);
+        Some(format!(
+            "Enter: carry out this plan in {mode} · Shift+Tab: other mode · keep typing to refine"
+        ))
     }
 
     /// Shift+Tab: ask → auto-edit → plan → ask.
@@ -75,6 +100,15 @@ impl Interface {
     }
 }
 
+/// The mode a plan made in `current` is carried out in: plan itself never changes files.
+fn carry_out_mode(current: &str) -> &str {
+    if current == "plan" {
+        CARRY_OUT_MODE
+    } else {
+        current
+    }
+}
+
 /// Whether the last mode note in the history turned plan mode on.
 fn plan_told(history: &[Message]) -> bool {
     history
@@ -93,6 +127,12 @@ fn plan_told(history: &[Message]) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_plan_is_carried_out_in_auto_edit_or_the_mode_picked() {
+        assert_eq!(carry_out_mode("plan"), "auto-edit");
+        assert_eq!(carry_out_mode("yolo"), "yolo");
+    }
 
     #[test]
     fn the_last_note_decides_what_the_model_was_told() {

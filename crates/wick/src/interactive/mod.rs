@@ -131,6 +131,8 @@ struct Hints {
     undone_prompt: bool,
     /// An `agent` call runs: its line is shown and the calls it makes go under it.
     subagent: bool,
+    /// The model answered in plan mode: Enter on an empty input carries the plan out.
+    plan_offer: bool,
 }
 
 pub fn run(options: &Options) -> ExitCode {

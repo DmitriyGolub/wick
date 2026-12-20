@@ -117,6 +117,9 @@ fn command(interface: &mut Interface, key: &KeyEvent, pending: Option<Pending>) 
     match key.code {
         KeyCode::Enter if shift || alt => interface.editor.insert("\n"),
         KeyCode::Enter if interface.editor.newline_after_backslash() => {}
+        KeyCode::Enter if interface.hints.plan_offer && interface.editor.is_empty() => {
+            interface.carry_out_plan();
+        }
         KeyCode::Enter => interface.submit(),
         KeyCode::BackTab => interface.cycle_mode(),
         KeyCode::Esc if !idle => interface.interrupt(),

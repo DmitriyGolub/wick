@@ -278,6 +278,7 @@ impl Interface {
         self.approval = None;
         self.hints.subagent = false;
         if matches!(end, TurnEnd::Answered { .. }) {
+            self.hints.plan_offer = self.mode == "plan";
             super::commands::relieve_context(self);
         }
     }
