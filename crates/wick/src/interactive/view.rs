@@ -175,18 +175,11 @@ fn running_tool_lines(interface: &Interface) -> Vec<String> {
 
 fn status_line(interface: &Interface) -> Option<String> {
     let painter = interface.painter;
-    let waiting = |text: &str| {
-        format!(
-            "{} {}",
-            painter.paint(Color::Amber, render::WAITING_MARK),
-            painter.paint(Color::Amber, text)
-        )
-    };
     if interface.confirm.is_some() {
-        return Some(format!(
-            "{}   {}",
-            waiting("undo this?"),
-            painter.paint(Color::Dim, "y yes · any other key no")
+        return Some(render::question_line(
+            painter,
+            "undo this?",
+            "y yes · any other key no",
         ));
     }
     if let Some(approval) = &interface.approval {
@@ -212,26 +205,16 @@ fn approval_lines(interface: &Interface, approval: &super::Approval) -> Vec<Stri
         cut,
         terminal_height(),
     ));
-    let waiting = |text: &str| {
-        format!(
-            "{} {}",
-            painter.paint(Color::Amber, render::WAITING_MARK),
-            painter.paint(Color::Amber, text)
-        )
-    };
     let keys = if approval.preview.unsandboxed {
         "y yes · n no, say why · esc stop"
     } else {
         "y yes · a always · n no, say why · esc stop"
     };
     lines.push(if approval.asking_reason {
-        waiting("why not? Enter sends it to the model · Esc stops the turn")
+        let question = "why not? Enter sends it to the model · Esc stops the turn";
+        render::notice_line(painter, question)
     } else {
-        format!(
-            "{}   {}",
-            waiting(approval.preview.question),
-            painter.paint(Color::Dim, keys)
-        )
+        render::question_line(painter, approval.preview.question, keys)
     });
     lines
 }

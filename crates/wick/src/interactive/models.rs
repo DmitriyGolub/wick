@@ -272,18 +272,13 @@ pub fn detect_window(interface: &mut Interface) {
     let client = session.agent.client.clone();
     let sender = interface.sender.clone();
     interface.meter.price = None;
-    let asker = (
-        client.clone(),
-        sender.clone(),
-        target.clone(),
-        config.clone(),
-    );
+    let (price_client, price_sender) = (client.clone(), sender.clone());
+    let (price_target, price_config) = (target.clone(), config.clone());
     std::thread::spawn(move || {
-        let price = crate::pricing::find_price(&client, &target, &config);
-        let _ = sender.send(host::Message::Price(price));
+        let price = crate::pricing::find_price(&price_client, &price_target, &price_config);
+        let _ = price_sender.send(host::Message::Price(price));
     });
     std::thread::spawn(move || {
-        let (client, sender, target, config) = asker;
         let endpoint = &target.endpoint;
         let mut facts = client.model_facts(
             &endpoint.base_url,

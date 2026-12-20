@@ -10,7 +10,7 @@ use wick_plugins::mcp::Servers;
 use wick_tools::ToolContext;
 use wick_wire::{StreamEvent, Usage};
 
-use crate::render::{self, ANSWER_MARK, WAITING_MARK};
+use crate::render::{self, ANSWER_MARK};
 use crate::style::{Color, Painter};
 
 /// Print mode: the answer streams to stdout, tool activity and questions go to stderr.
@@ -123,14 +123,9 @@ impl Host for PrintHost {
         }
         let summary = render::with_media_note(tool, arguments, summary, &self.tools);
         self.tool_line(tool, &summary);
-        let keys = self
-            .err
-            .paint(Color::Dim, "y yes · a always · n no, say why");
-        eprint!(
-            "{} {}   {keys}  ",
-            self.err.paint(Color::Amber, WAITING_MARK),
-            self.err.paint(Color::Amber, "run this?")
-        );
+        let question =
+            render::question_line(self.err, "run this?", "y yes · a always · n no, say why");
+        eprint!("{question}  ");
         let mut line = String::new();
         let _ = std::io::stdin().lock().read_line(&mut line);
         match line.trim() {

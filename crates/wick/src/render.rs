@@ -58,6 +58,15 @@ pub fn notice_line(painter: Painter, text: &str) -> String {
     )
 }
 
+/// A question in amber with the keys that answer it, dim.
+pub fn question_line(painter: Painter, question: &str, keys: &str) -> String {
+    format!(
+        "{}   {}",
+        notice_line(painter, question),
+        painter.paint(Color::Dim, keys)
+    )
+}
+
 /// The changed lines of an `edit` result, on a red or green background.
 pub fn diff_lines(painter: Painter, output: &str) -> Vec<String> {
     let changed: Vec<&str> = output
