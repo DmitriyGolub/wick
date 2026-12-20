@@ -315,6 +315,25 @@ fn old_tool_outputs_are_cleared_but_the_last_two_turns_stay_whole() {
 }
 
 #[test]
+fn loaded_skills_are_not_cleared() {
+    let mut agent = agent("http://unused".into(), Mode::Ask);
+    let long = "x".repeat(4000);
+    agent.history.push(Message::user_text("first"));
+    let mut skill = call_and_result("s1", "", &long);
+    if let ContentBlock::ToolCall {
+        name, arguments, ..
+    } = &mut skill[0].content[0]
+    {
+        *name = "skill".into();
+        *arguments = json!({"name": "pdf"});
+    }
+    agent.history.extend(skill);
+    agent.history.push(Message::user_text("second"));
+    agent.history.push(Message::user_text("third"));
+    assert_eq!(agent.mask_old_outputs(0, 1), crate::Masked::default());
+}
+
+#[test]
 fn compaction_keeps_the_newest_turns_word_for_word() {
     let (address, server) = fake_model(vec![text_reply("Summary.")]);
     let mut agent = agent(address, Mode::Ask);

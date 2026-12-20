@@ -7,11 +7,13 @@ mod files;
 mod glob;
 mod grep;
 mod read;
+mod skills;
 mod spec;
 mod undo;
 mod write;
 
 pub use context::{Limits, ToolContext};
+pub use skills::{Scope, Skill, Skills};
 pub use spec::specs;
 pub use undo::{Checkpoints, Plan};
 
@@ -45,8 +47,9 @@ pub fn run(name: &str, arguments: &serde_json::Value, context: &ToolContext) -> 
         "bash" => bash::run(arguments, context),
         "grep" => grep::run(arguments, context),
         "glob" => glob::run(arguments, context),
+        "skill" => skills::run(arguments, context),
         other => ToolOutput::error(format!(
-            "unknown tool {other}; available: read, write, edit, bash, grep, glob"
+            "unknown tool {other}; available: read, write, edit, bash, grep, glob, skill"
         )),
     }
 }

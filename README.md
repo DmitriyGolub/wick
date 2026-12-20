@@ -106,6 +106,12 @@ Without `-m`, wick takes `model` from `~/.config/wick/config.toml` or the first 
 
 wick asks before anything that can change your project. Reading files and commands like `ls`, `git status` or `rg` run without asking. Modes, rules and `--no-ask` are in [docs/permissions.md](docs/permissions.md).
 
+## Skills
+
+wick reads [Agent Skills](https://agentskills.io/specification): folders with a `SKILL.md`, the same ones Codex, Claude Code and other agents use. It looks in `.agents/skills`, `.wick/skills` and `.claude/skills` of the project, from the current folder up to the repository root, then in `~/.config/wick/skills`, `~/.agents/skills` and `~/.claude/skills`. A project skill wins over a home skill with the same name.
+
+The model sees only names and descriptions. It loads a skill's text with the `skill` tool and reads the files next to it on demand. `/skills` lists what was found, `/name text` starts a skill yourself.
+
 ## Development
 
 ```sh

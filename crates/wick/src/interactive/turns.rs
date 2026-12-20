@@ -17,7 +17,7 @@ impl Interface {
         if prompt.is_empty() {
             return;
         }
-        if self.session.is_none() && !prompt.starts_with('/') {
+        if self.session.is_none() && !self.is_command(prompt) {
             self.queued.push(prompt.to_owned());
             return;
         }
@@ -39,6 +39,16 @@ impl Interface {
             commands::run(self, prompt);
             return;
         }
+        self.send(prompt, None);
+    }
+
+    /// A `/` line that runs here at once, even during a turn; skills wait like messages.
+    fn is_command(&self, prompt: &str) -> bool {
+        prompt.starts_with('/') && self.skills.user_note(prompt).is_none()
+    }
+
+    /// Starts a turn with `prompt`, after `note` when there is one.
+    pub(super) fn send(&mut self, prompt: &str, note: Option<String>) {
         let Some(mut session) = self.session.take() else {
             return;
         };
@@ -55,6 +65,7 @@ impl Interface {
             .mode_note(&session.agent.history)
             .map(|note| ContentBlock::Text { text: note.into() })
             .into_iter()
+            .chain(note.map(|text| ContentBlock::Text { text }))
             .collect();
         content.push(ContentBlock::Text {
             text: prompt.to_owned(),

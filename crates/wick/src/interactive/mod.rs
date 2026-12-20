@@ -9,6 +9,7 @@ mod keys;
 mod mode;
 mod replay;
 mod screen;
+mod skills;
 mod status;
 mod terminal;
 mod transcript;
@@ -23,7 +24,7 @@ use std::time::{Duration, Instant};
 
 use wick_agent::Agent;
 use wick_agent::bus::Answer;
-use wick_tools::ToolContext;
+use wick_tools::{Skills, ToolContext};
 use wick_wire::Usage;
 
 use crate::cli::Options;
@@ -65,6 +66,7 @@ struct Interface {
     session: Option<Box<Session>>,
     cancel: Arc<AtomicBool>,
     sender: Sender<Message>,
+    skills: Arc<Skills>,
     model: String,
     mode: String,
     mode_before_plan: String,
@@ -100,8 +102,8 @@ struct Interface {
 }
 
 pub fn run(options: &Options) -> ExitCode {
-    let agent = match crate::run::prepare(options) {
-        Ok(agent) => agent,
+    let (agent, skills) = match crate::run::prepare(options) {
+        Ok(prepared) => prepared,
         Err(message) => {
             eprintln!("wick: {message}");
             return ExitCode::from(2);
@@ -109,7 +111,7 @@ pub fn run(options: &Options) -> ExitCode {
     };
     crate::welcome::show(true);
     let (sender, receiver) = channel();
-    let mut interface = Interface::new(agent, options, sender.clone());
+    let mut interface = Interface::new(agent, skills, options, sender.clone());
     if !terminal::enter() {
         eprintln!("wick: this terminal does not support the interface; use wick -p");
         return ExitCode::from(2);
@@ -170,9 +172,10 @@ fn read_keys(sender: Sender<Message>, paused: Arc<AtomicBool>) {
 }
 
 impl Interface {
-    fn new(agent: Agent, options: &Options, sender: Sender<Message>) -> Self {
+    fn new(agent: Agent, skills: Arc<Skills>, options: &Options, sender: Sender<Message>) -> Self {
         let tools = ToolContext::new(agent.root.clone(), crate::paths::Paths::detect().spill())
-            .with_cancel(Arc::clone(&agent.cancel));
+            .with_cancel(Arc::clone(&agent.cancel))
+            .with_skills(Arc::clone(&skills));
         Self {
             screen: Screen::new(),
             painter: Painter::for_stdout(),
@@ -190,6 +193,7 @@ impl Interface {
                 tools,
             })),
             sender,
+            skills,
             finished: Vec::new(),
             partial: String::new(),
             in_answer: false,

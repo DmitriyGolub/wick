@@ -85,7 +85,9 @@ impl Environment {
     }
 }
 
-pub fn system_prompt(environment: &Environment, project_rules: &str) -> String {
+/// The prompt for the whole session. `skills` is the list of skill names and descriptions; it
+/// comes last and is built once, so the start stays the same from turn to turn.
+pub fn system_prompt(environment: &Environment, project_rules: &str, skills: &str) -> String {
     let mut prompt = String::from(BASE_PROMPT);
     let _ = write!(
         prompt,
@@ -103,6 +105,11 @@ pub fn system_prompt(environment: &Environment, project_rules: &str) -> String {
     if !project_rules.is_empty() {
         prompt.push_str("\nProject rules from the user (follow them):\n\n");
         prompt.push_str(project_rules);
+        prompt.push('\n');
+    }
+    if !skills.is_empty() {
+        prompt.push('\n');
+        prompt.push_str(skills);
         prompt.push('\n');
     }
     prompt
@@ -161,8 +168,10 @@ mod tests {
             date: "2026-12-20".into(),
             git: String::new(),
         };
-        let prompt = system_prompt(&environment, "use tabs");
+        let prompt = system_prompt(&environment, "use tabs", "");
         assert!(prompt.contains("- project: /work/app") && prompt.ends_with("use tabs\n"));
+        let with_skills = system_prompt(&environment, "use tabs", "Skills:\n- pdf: PDFs");
+        assert!(with_skills.starts_with(&prompt) && with_skills.ends_with("- pdf: PDFs\n"));
     }
 
     #[test]

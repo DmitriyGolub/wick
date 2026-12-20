@@ -4,12 +4,13 @@ use std::time::{Duration, Instant};
 
 use super::Interface;
 use super::host;
+use super::skills;
 use crate::paths::Paths;
 use crate::render;
 use crate::style::Color;
 use wick_agent::session::{self as sessions, LISTED};
 
-const HELP: [&str; 15] = [
+const HELP: [&str; 17] = [
     "Enter sends · Shift+Enter or Ctrl+J new line · ↑ ↓ history · Ctrl+G opens $EDITOR",
     "Esc stops the turn · Ctrl+C clears the input, then quits · Shift+Tab switches the mode",
     "/new           start a new conversation",
@@ -20,6 +21,8 @@ const HELP: [&str; 15] = [
     "/model [NAME]  list the server's models, or switch to NAME or a number",
     "/plan          plan without changing anything; again to go back",
     "/status        model, mode, tokens and the session file",
+    "/skills        the skills found here and in your home folder",
+    "/NAME [TEXT]   start the skill NAME, with TEXT as its arguments",
     "/help          this list",
     "/quit          leave (Ctrl+D also works)",
     "",
@@ -68,7 +71,12 @@ pub fn run(interface: &mut Interface, line: &str) {
         }
         "/model" => model(interface, argument),
         "/plan" => interface.toggle_plan(),
-        other => interface.say(&format!("unknown command {other}; /help lists them")),
+        "/skills" => skills::list(interface),
+        other => {
+            if !skills::start(interface, line) {
+                interface.say(&format!("unknown command {other}; /help lists them"));
+            }
+        }
     }
 }
 

@@ -115,10 +115,10 @@ impl Agent {
                     continue;
                 };
                 let size: usize = content.iter().map(text_length).sum();
-                if size < MASK_SMALLEST_CHARS || is_masked(content) {
+                let call = calls.get(call_id.as_str()).cloned().unwrap_or_default();
+                if size < MASK_SMALLEST_CHARS || is_masked(content) || is_skill(&call) {
                     continue;
                 }
-                let call = calls.get(call_id.as_str()).cloned().unwrap_or_default();
                 *content = vec![ContentBlock::Text {
                     text: format!("{MASKED_PREFIX} {call}; call the tool again to see it]"),
                 }];
@@ -162,6 +162,11 @@ fn call_summaries(history: &[Message]) -> std::collections::HashMap<&str, String
             _ => None,
         })
         .collect()
+}
+
+/// Loaded skills are lasting instructions, as the Agent Skills guide asks; they are not cleared.
+fn is_skill(call: &str) -> bool {
+    call.starts_with("skill ")
 }
 
 fn text_length(block: &ContentBlock) -> usize {

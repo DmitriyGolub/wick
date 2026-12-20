@@ -213,7 +213,7 @@ impl Permissions {
     }
 
     fn by_mode(&self, tool: &str) -> Decision {
-        let reads = matches!(tool, "read" | "grep" | "glob");
+        let reads = matches!(tool, "read" | "grep" | "glob" | "skill");
         let edits = matches!(tool, "edit" | "write");
         match self.mode {
             _ if reads => Decision::Allow,
