@@ -86,6 +86,7 @@ wick
 ```sh
 wick                                          # 在终端里对话
 wick -c                                       # 继续这个文件夹里的上一次对话
+wick "为什么 api 测试失败？"                    # 以这条提示开始的对话
 wick -p "tests/api 里的测试失败了，找出原因并修复"
 wick -m ollama/qwen3-coder -p "…"
 wick login openrouter                         # 保存密钥；也可以用 OPENROUTER_API_KEY

@@ -183,6 +183,9 @@ pub fn run(options: &Options) -> ExitCode {
     if options.remote {
         remote::start(&mut interface);
     }
+    if let Some(prompt) = &options.opening {
+        interface.start(prompt);
+    }
     interface.redraw();
     interface.event_loop(&receiver);
     remote::close(&mut interface);

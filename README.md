@@ -86,6 +86,7 @@ wick
 ```sh
 wick                                          # a conversation in the terminal
 wick -c                                       # continue the last one in this folder
+wick "why do the api tests fail?"             # a conversation that starts with this prompt
 wick -p "tests in tests/api fail, find out why and fix"
 wick -m ollama/qwen3-coder -p "…"
 wick login openrouter                         # saves the key; OPENROUTER_API_KEY works too

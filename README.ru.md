@@ -86,6 +86,7 @@ wick
 ```sh
 wick                                          # разговор в терминале
 wick -c                                       # продолжить последний в этой папке
+wick "почему падают тесты api?"                # разговор, который начнётся с этого запроса
 wick -p "тесты в tests/api падают, найди причину и почини"
 wick -m ollama/qwen3-coder -p "…"
 wick login openrouter                         # сохранит ключ; OPENROUTER_API_KEY тоже работает

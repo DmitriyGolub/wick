@@ -34,7 +34,13 @@ fn main() -> ExitCode {
     let arguments: Vec<String> = std::env::args().skip(1).collect();
     match cli::parse(&arguments) {
         Ok(Command::Help) => print!("{}", cli::usage()),
-        Ok(Command::Interactive(options)) => {
+        Ok(Command::Interactive(mut options)) => {
+            let has_interface = no_interface().is_none() && std::io::stdin().is_terminal();
+            if options.opening.is_some() && !has_interface {
+                cleanup::in_background();
+                options.prompt = options.opening.take();
+                return run::print_mode(&options);
+            }
             if let Some(problem) = no_interface() {
                 eprintln!("wick: {problem}; use wick -p \"task\", or pipe the task: … | wick -p -");
                 return ExitCode::from(2);
