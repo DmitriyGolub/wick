@@ -5,6 +5,7 @@ use std::sync::Mutex;
 use std::sync::atomic::AtomicBool;
 use std::time::SystemTime;
 
+use crate::Sandbox;
 use crate::skills::Skills;
 
 #[derive(Debug, Clone)]
@@ -53,6 +54,7 @@ pub struct ToolContext {
     pub spill_dir: PathBuf,
     /// The skills found at the start of the session, for the `skill` tool.
     pub skills: Arc<Skills>,
+    pub sandbox: Sandbox,
     reads: Mutex<HashMap<PathBuf, Stamp>>,
 }
 
@@ -64,6 +66,7 @@ impl ToolContext {
             cancel: Arc::new(AtomicBool::new(false)),
             spill_dir,
             skills: Arc::new(Skills::default()),
+            sandbox: Sandbox::default(),
             reads: Mutex::new(HashMap::new()),
         }
     }
@@ -77,6 +80,12 @@ impl ToolContext {
     #[must_use]
     pub fn with_skills(mut self, skills: Arc<Skills>) -> Self {
         self.skills = skills;
+        self
+    }
+
+    #[must_use]
+    pub fn with_sandbox(mut self, sandbox: Sandbox) -> Self {
+        self.sandbox = sandbox;
         self
     }
 

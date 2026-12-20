@@ -1,0 +1,218 @@
+//! Keeps `bash` commands inside the project: Seatbelt on macOS, bubblewrap on Linux, nothing on
+//! other systems yet.
+
+#[cfg(any(target_os = "linux", test))]
+mod bubblewrap;
+#[cfg(any(target_os = "macos", test))]
+mod seatbelt;
+
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use crate::ToolContext;
+
+/// Error text that a blocked write or a cut network leaves in the output.
+const BLOCKED_SIGNS: &[&str] = &[
+    "operation not permitted",
+    "read-only file system",
+    "network is unreachable",
+    "could not resolve host",
+    "temporary failure in name resolution",
+    "nodename nor servname",
+];
+
+/// Folders inside the project that stay closed even when the project is open for writing:
+/// a hook or a config line written here would later run outside the sandbox.
+const PROTECTED: &[&str] = &[".git/hooks", ".git/config"];
+
+static NOTICE_GIVEN: AtomicBool = AtomicBool::new(false);
+
+/// What a sandboxed command may change. Names follow Codex.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum SandboxMode {
+    /// Reads everywhere, writes nowhere.
+    ReadOnly,
+    /// Reads everywhere, writes in the project and the temporary folders.
+    #[default]
+    WorkspaceWrite,
+    /// No sandbox: commands run with the user's full rights.
+    Off,
+}
+
+impl SandboxMode {
+    pub fn parse(text: &str) -> Option<Self> {
+        match text {
+            "read-only" => Some(Self::ReadOnly),
+            "workspace-write" => Some(Self::WorkspaceWrite),
+            "off" | "danger-full-access" => Some(Self::Off),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Sandbox {
+    pub mode: SandboxMode,
+    pub network: bool,
+}
+
+/// Folders a sandboxed command may write to, and paths inside them it may not.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+struct Grants {
+    writable: Vec<PathBuf>,
+    protected: Vec<PathBuf>,
+}
+
+pub(crate) enum Confinement {
+    #[cfg_attr(
+        not(any(target_os = "macos", target_os = "linux")),
+        expect(dead_code, reason = "this system has no sandbox yet")
+    )]
+    Sandboxed,
+    Off,
+    Unavailable(String),
+}
+
+pub(crate) struct Launch {
+    pub command: Command,
+    pub confinement: Confinement,
+}
+
+/// The shell for `script`, inside the sandbox unless it is off or the user approved a run
+/// without it.
+pub(crate) fn launch(script: &str, cwd: &Path, context: &ToolContext, escalated: bool) -> Launch {
+    if escalated || context.sandbox.mode == SandboxMode::Off {
+        return Launch {
+            command: plain(script),
+            confinement: Confinement::Off,
+        };
+    }
+    let grants = grants(context.sandbox.mode, &context.root, &context.spill_dir);
+    confined(script, cwd, &grants, context.sandbox.network)
+}
+
+#[cfg(target_os = "macos")]
+fn confined(script: &str, _cwd: &Path, grants: &Grants, network: bool) -> Launch {
+    if !Path::new(seatbelt::PROGRAM).exists() {
+        return Launch {
+            command: plain(script),
+            confinement: Confinement::Unavailable(format!("{} is missing", seatbelt::PROGRAM)),
+        };
+    }
+    Launch {
+        command: seatbelt::command(script, grants, network),
+        confinement: Confinement::Sandboxed,
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn confined(script: &str, cwd: &Path, grants: &Grants, network: bool) -> Launch {
+    match bubblewrap::available() {
+        Ok(program) => {
+            let mut command = Command::new(program);
+            command.args(bubblewrap::arguments(grants, network, cwd, script));
+            Launch {
+                command,
+                confinement: Confinement::Sandboxed,
+            }
+        }
+        Err(reason) => Launch {
+            command: plain(script),
+            confinement: Confinement::Unavailable(reason),
+        },
+    }
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+fn confined(script: &str, _cwd: &Path, _grants: &Grants, _network: bool) -> Launch {
+    Launch {
+        command: plain(script),
+        confinement: Confinement::Unavailable("there is no sandbox for this system yet".into()),
+    }
+}
+
+pub(crate) fn plain(script: &str) -> Command {
+    if cfg!(windows) {
+        let mut shell = Command::new("powershell");
+        shell.args(["-NoProfile", "-Command", script]);
+        shell
+    } else {
+        let mut shell = Command::new("sh");
+        shell.args(["-c", script]);
+        shell
+    }
+}
+
+/// A line for the first command that ran without the sandbox it should have had.
+pub(crate) fn notice(confinement: &Confinement) -> Option<String> {
+    match confinement {
+        Confinement::Unavailable(reason) if !NOTICE_GIVEN.swap(true, Ordering::Relaxed) => Some(
+            format!("sandbox: off, {reason}; commands run with the user's full rights\n"),
+        ),
+        _ => None,
+    }
+}
+
+/// Advice for the model when a sandboxed command failed the way a sandbox makes it fail.
+pub(crate) fn blocked_hint(output: &str, sandbox: Sandbox) -> Option<String> {
+    let lowered = output.to_lowercase();
+    if !BLOCKED_SIGNS.iter().any(|sign| lowered.contains(sign)) {
+        return None;
+    }
+    let writes = match sandbox.mode {
+        SandboxMode::ReadOnly => "no writes",
+        _ => "writes only in the project and temporary folders",
+    };
+    let network = if sandbox.network { "" } else { ", no network" };
+    Some(format!(
+        "sandbox: this may have been blocked by the sandbox ({writes}{network}). If the command \
+         needs more, call bash again with \"unsandboxed\": true; the user will be asked to approve."
+    ))
+}
+
+fn grants(mode: SandboxMode, root: &Path, spill: &Path) -> Grants {
+    if mode != SandboxMode::WorkspaceWrite {
+        return Grants::default();
+    }
+    let _ = std::fs::create_dir_all(spill);
+    let temporary = std::env::temp_dir();
+    let mut candidates = vec![
+        root.to_path_buf(),
+        spill.to_path_buf(),
+        PathBuf::from("/tmp"),
+    ];
+    candidates.extend(user_cache(&temporary));
+    candidates.push(temporary);
+    Grants {
+        writable: existing(&candidates),
+        protected: existing(
+            &PROTECTED
+                .iter()
+                .map(|name| root.join(name))
+                .collect::<Vec<_>>(),
+        ),
+    }
+}
+
+/// On macOS `TMPDIR` is `/var/folders/…/T`, and compilers keep caches in the `C` next to it.
+fn user_cache(temporary: &Path) -> Option<PathBuf> {
+    let parent = temporary.parent()?;
+    (temporary.file_name()? == "T").then(|| parent.join("C"))
+}
+
+/// The real paths behind `paths`, so `/tmp` becomes `/private/tmp` on macOS; missing ones drop.
+fn existing(paths: &[PathBuf]) -> Vec<PathBuf> {
+    let mut found: Vec<PathBuf> = Vec::new();
+    for path in paths {
+        if let Ok(real) = path.canonicalize()
+            && !found.contains(&real)
+        {
+            found.push(real);
+        }
+    }
+    found
+}
+
+#[cfg(test)]
+mod tests;

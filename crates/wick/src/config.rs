@@ -3,6 +3,7 @@ use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
 use wick_plugins::hooks::settings::HookSettings;
+use wick_tools::{Sandbox, SandboxMode};
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(default)]
@@ -22,6 +23,22 @@ pub struct Config {
     /// `.claude/settings.json` or `.codex/hooks.json`, and a relative path here would trust every
     /// project at once.
     pub hook_files: Vec<String>,
+    pub sandbox: SandboxConfig,
+}
+
+impl Config {
+    pub fn sandbox(&self) -> Result<Sandbox, String> {
+        let mode = SandboxMode::parse(&self.sandbox.mode).ok_or_else(|| {
+            format!(
+                "unknown sandbox mode '{}'; use workspace-write, read-only or off",
+                self.sandbox.mode
+            )
+        })?;
+        Ok(Sandbox {
+            mode,
+            network: self.sandbox.network,
+        })
+    }
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -79,6 +96,23 @@ impl Default for LimitConfig {
     }
 }
 
+/// `mode` takes Codex names: `workspace-write`, `read-only`, and `off` or `danger-full-access`.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(default)]
+pub struct SandboxConfig {
+    pub mode: String,
+    pub network: bool,
+}
+
+impl Default for SandboxConfig {
+    fn default() -> Self {
+        Self {
+            mode: "workspace-write".into(),
+            network: false,
+        }
+    }
+}
+
 /// Reads the user config. A missing file is an empty config; a broken one names the file.
 pub fn load(path: &Path) -> Result<Config, String> {
     match std::fs::read_to_string(path) {
@@ -122,6 +156,22 @@ mod tests {
         assert_eq!(config.model.as_deref(), Some("local/qwen"));
         assert_eq!(config.permissions.mode, "ask");
         assert_eq!(config.limits.stream_idle_secs, 120);
+        assert_eq!(config.sandbox().unwrap(), Sandbox::default());
+    }
+
+    #[test]
+    fn reads_the_sandbox_and_refuses_unknown_modes() {
+        let config: Config =
+            toml::from_str("[sandbox]\nmode = \"danger-full-access\"\nnetwork = true\n").unwrap();
+        assert_eq!(
+            config.sandbox().unwrap(),
+            Sandbox {
+                mode: SandboxMode::Off,
+                network: true
+            }
+        );
+        let broken: Config = toml::from_str("[sandbox]\nmode = \"loose\"\n").unwrap();
+        assert!(broken.sandbox().unwrap_err().contains("loose"));
     }
 
     #[test]

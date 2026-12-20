@@ -1,0 +1,185 @@
+use std::path::PathBuf;
+
+use super::*;
+
+fn sample() -> Grants {
+    Grants {
+        writable: vec![PathBuf::from("/work/app"), PathBuf::from("/private/tmp")],
+        protected: vec![PathBuf::from("/work/app/.git/hooks")],
+    }
+}
+
+#[test]
+fn reads_codex_mode_names() {
+    assert_eq!(
+        SandboxMode::parse("workspace-write"),
+        Some(SandboxMode::WorkspaceWrite)
+    );
+    assert_eq!(SandboxMode::parse("read-only"), Some(SandboxMode::ReadOnly));
+    assert_eq!(
+        SandboxMode::parse("danger-full-access"),
+        Some(SandboxMode::Off)
+    );
+    assert_eq!(SandboxMode::parse("off"), Some(SandboxMode::Off));
+    assert_eq!(SandboxMode::parse("loose"), None);
+}
+
+#[test]
+fn profile_passes_paths_as_parameters_and_closes_protected_ones_last() {
+    let (profile, parameters) = seatbelt::profile(&sample(), false);
+    assert!(profile.starts_with("(version 1)\n(allow default)\n(deny file-write*)\n"));
+    assert!(profile.contains(
+        "(allow file-write* (subpath (param \"WRITABLE_0\")) (subpath (param \"WRITABLE_1\")))"
+    ));
+    let allowed = profile.find("WRITABLE_0").unwrap();
+    let protected = profile
+        .find("(deny file-write* (subpath (param \"PROTECTED_0\")))")
+        .unwrap();
+    assert!(protected > allowed, "{profile}");
+    assert!(profile.ends_with("(deny network*)\n"));
+    assert!(!profile.contains("/work/app"));
+    assert_eq!(
+        parameters,
+        [
+            ("WRITABLE_0".into(), PathBuf::from("/work/app")),
+            ("WRITABLE_1".into(), PathBuf::from("/private/tmp")),
+            ("PROTECTED_0".into(), PathBuf::from("/work/app/.git/hooks")),
+        ]
+    );
+}
+
+#[test]
+fn profile_keeps_the_network_when_allowed_and_writes_nothing_without_grants() {
+    let (profile, parameters) = seatbelt::profile(&Grants::default(), true);
+    assert!(!profile.contains("network"));
+    assert!(!profile.contains("WRITABLE"));
+    assert_eq!(parameters, []);
+}
+
+#[test]
+fn bubblewrap_binds_the_system_read_only_and_the_project_writable() {
+    let arguments: Vec<String> =
+        bubblewrap::arguments(&sample(), false, Path::new("/work/app/src"), "make")
+            .into_iter()
+            .map(|argument| argument.to_string_lossy().into_owned())
+            .collect();
+    let joined = arguments.join(" ");
+    assert!(joined.starts_with("--new-session --die-with-parent --ro-bind / / --dev /dev"));
+    assert!(joined.contains("--unshare-net"));
+    assert!(joined.contains(
+        "--bind /work/app /work/app --bind /private/tmp /private/tmp \
+         --ro-bind /work/app/.git/hooks /work/app/.git/hooks"
+    ));
+    assert!(joined.ends_with("--chdir /work/app/src -- /bin/sh -c make"));
+    let with_network = bubblewrap::arguments(&sample(), true, Path::new("/"), "make");
+    assert!(
+        !with_network
+            .iter()
+            .any(|argument| argument == "--unshare-net")
+    );
+}
+
+#[test]
+fn grants_resolve_links_and_skip_missing_paths() {
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path().join("project");
+    std::fs::create_dir_all(root.join(".git/hooks")).unwrap();
+    let spill = directory.path().join("spill");
+    let open = grants(SandboxMode::WorkspaceWrite, &root, &spill);
+    let real_root = root.canonicalize().unwrap();
+    assert_eq!(open.writable[0], real_root);
+    assert!(spill.is_dir());
+    assert!(open.writable.iter().all(|path| path.is_absolute()));
+    assert_eq!(open.protected, [real_root.join(".git/hooks")]);
+    assert_eq!(
+        grants(SandboxMode::ReadOnly, &root, &spill),
+        Grants::default()
+    );
+}
+
+#[test]
+fn finds_the_macos_cache_next_to_the_temporary_folder() {
+    assert_eq!(
+        user_cache(Path::new("/var/folders/ab/xyz/T")),
+        Some(PathBuf::from("/var/folders/ab/xyz/C"))
+    );
+    assert_eq!(user_cache(Path::new("/tmp")), None);
+}
+
+#[test]
+fn hints_only_at_failures_a_sandbox_causes() {
+    let sandbox = Sandbox::default();
+    let hint = blocked_hint("sh: /etc/x: Operation not permitted", sandbox).unwrap();
+    assert!(hint.contains("\"unsandboxed\": true") && hint.contains("no network"));
+    assert!(blocked_hint("error[E0308]: mismatched types", sandbox).is_none());
+}
+
+#[cfg(target_os = "macos")]
+mod macos {
+    use serde_json::json;
+
+    use crate::{ToolContext, run};
+
+    fn outside() -> tempfile::TempDir {
+        let caches = std::path::Path::new(&std::env::var("HOME").unwrap()).join("Library/Caches");
+        tempfile::tempdir_in(caches).unwrap()
+    }
+
+    fn context(root: &std::path::Path) -> ToolContext {
+        ToolContext::new(root.to_path_buf(), root.join(".spill"))
+    }
+
+    #[test]
+    fn writes_inside_the_project_and_not_outside() {
+        let project = tempfile::tempdir().unwrap();
+        let elsewhere = outside();
+        let context = context(project.path());
+        let inside = run("bash", &json!({"command": "echo hi > a.txt"}), &context);
+        assert!(!inside.is_error, "{}", inside.text);
+        assert!(project.path().join("a.txt").exists());
+        let target = elsewhere.path().join("b.txt");
+        let command = format!("echo hi > '{}'", target.display());
+        let blocked = run("bash", &json!({"command": command}), &context);
+        assert!(blocked.is_error, "{}", blocked.text);
+        assert!(
+            blocked.text.contains("\"unsandboxed\": true"),
+            "{}",
+            blocked.text
+        );
+        assert!(!target.exists());
+        let approved = run(
+            "bash",
+            &json!({"command": command, "unsandboxed": true}),
+            &context,
+        );
+        assert!(!approved.is_error, "{}", approved.text);
+        assert!(target.exists());
+    }
+
+    #[test]
+    fn keeps_git_hooks_closed() {
+        let project = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(project.path().join(".git/hooks")).unwrap();
+        let output = run(
+            "bash",
+            &json!({"command": "echo boom > .git/hooks/pre-commit"}),
+            &context(project.path()),
+        );
+        assert!(output.is_error, "{}", output.text);
+        assert!(!project.path().join(".git/hooks/pre-commit").exists());
+    }
+
+    #[test]
+    fn cuts_the_network_unless_allowed() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let project = tempfile::tempdir().unwrap();
+        let command = format!("/usr/bin/nc -z -w 2 127.0.0.1 {port}");
+        let mut context = context(project.path());
+        let blocked = run("bash", &json!({"command": command}), &context);
+        assert!(blocked.is_error, "{}", blocked.text);
+        context.sandbox.network = true;
+        let allowed = run("bash", &json!({"command": command}), &context);
+        assert!(!allowed.is_error, "{}", allowed.text);
+    }
+}

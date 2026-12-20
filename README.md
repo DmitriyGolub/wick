@@ -104,7 +104,7 @@ Without `-m`, wick takes `model` from `~/.config/wick/config.toml` or the first 
 
 ## Permissions
 
-wick asks before anything that can change your project. Reading files and commands like `ls`, `git status` or `rg` run without asking. Modes, rules and `--no-ask` are in [docs/permissions.md](docs/permissions.md).
+wick asks before anything that can change your project. Reading files and commands like `ls`, `git status` or `rg` run without asking. Commands run in an OS sandbox that writes only inside the project and has no network: Seatbelt on macOS, bubblewrap on Linux, none yet on Windows. Modes, rules, the sandbox and `--no-ask` are in [docs/permissions.md](docs/permissions.md).
 
 ## Skills
 
