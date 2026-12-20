@@ -58,27 +58,7 @@ impl Agent {
         };
         let history = self.forked_history(arguments["fork"].as_bool().unwrap_or(true));
         let session = self.subagent_log(task, &history);
-        let mut child = Agent {
-            client: self.client.clone(),
-            target: self.target.clone(),
-            system: self.system.clone(),
-            tools: self.tools.clone(),
-            permissions: self.permissions.clone(),
-            root: self.root.clone(),
-            blobs: self.blobs.clone(),
-            sees_images: self.sees_images,
-            history,
-            session,
-            cancel: Arc::clone(&self.cancel),
-            usage: wick_wire::Usage::default(),
-            hooks: crate::hooks::HookState {
-                runner: self.hooks.runner.take(),
-                ..crate::hooks::HookState::default()
-            },
-            subagent: true,
-            cache: crate::cache::CacheDoctor::default(),
-            budget: crate::ContextBudget::new(self.budget.window, self.budget.compact_at),
-        };
+        let mut child = self.child(history, session);
         let message = Message {
             role: Role::User,
             content: vec![
@@ -104,9 +84,33 @@ impl Agent {
             ) => refused(&format!("the subagent failed: {message}")),
         }
     }
-}
 
-impl Agent {
+    /// A fresh agent on the same model, tools and permissions; it borrows the hook runner until
+    /// it is done.
+    fn child(&mut self, history: Vec<Message>, session: Option<SessionLog>) -> Agent {
+        Agent {
+            client: self.client.clone(),
+            target: self.target.clone(),
+            system: self.system.clone(),
+            tools: self.tools.clone(),
+            permissions: self.permissions.clone(),
+            root: self.root.clone(),
+            blobs: self.blobs.clone(),
+            sees_images: self.sees_images,
+            history,
+            session,
+            cancel: Arc::clone(&self.cancel),
+            usage: wick_wire::Usage::default(),
+            hooks: crate::hooks::HookState {
+                runner: self.hooks.runner.take(),
+                ..crate::hooks::HookState::default()
+            },
+            subagent: true,
+            cache: crate::cache::CacheDoctor::default(),
+            budget: crate::ContextBudget::new(self.budget.window, self.budget.compact_at),
+        }
+    }
+
     /// The parent's history without its current reply, so the subagent shares its cached
     /// prompt; an assistant line keeps the turns alternating before the brief.
     fn forked_history(&self, fork: bool) -> Vec<Message> {
