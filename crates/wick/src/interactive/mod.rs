@@ -8,6 +8,7 @@ mod external;
 mod host;
 mod keys;
 mod mode;
+mod models;
 mod preview;
 mod remote;
 mod replay;
@@ -143,7 +144,7 @@ pub fn run(options: &Options) -> ExitCode {
             return ExitCode::from(2);
         }
     };
-    crate::welcome::show(true);
+    crate::welcome::show(true, options.model.as_deref());
     let (sender, receiver) = channel();
     let mut interface = Interface::new(agent, skills, mcp, media, sender.clone());
     if !terminal::enter() {
@@ -160,7 +161,7 @@ pub fn run(options: &Options) -> ExitCode {
         let _ = news.send(Message::Update(text));
     });
     read_keys(sender, Arc::clone(&interface.keys_paused));
-    commands::detect_window(&mut interface);
+    models::detect_window(&mut interface);
     if interface
         .session
         .as_ref()
@@ -318,12 +319,7 @@ impl Interface {
                 change,
             } => self.tool_done(summary, &name, &output, is_error, change.as_ref()),
             Message::Update(text) => self.update = Some(text),
-            Message::Models { lines, choices } => {
-                for line in &lines {
-                    self.say(line);
-                }
-                self.model_choices = choices;
-            }
+            Message::Models(found) => models::answered(self, found),
             Message::Signal(signal) => {
                 self.cancel.store(true, Ordering::Relaxed);
                 self.exit_status = u8::try_from(128 + signal).unwrap_or(1);

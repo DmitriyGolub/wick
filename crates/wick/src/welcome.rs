@@ -28,7 +28,7 @@ const HINT_COLUMN: usize = 24;
 
 /// The start screen for `wick` without a prompt: mascot, where it is, which model it would use.
 /// Every line fits the terminal; on a narrow one the mascot goes and the hints break in two.
-pub fn show(interactive: bool) {
+pub fn show(interactive: bool, chosen: Option<&str>) {
     let painter = Painter::for_stdout();
     let width = crossterm::terminal::size().map_or(80, |(columns, _)| usize::from(columns));
     let root = std::env::current_dir().unwrap_or_default();
@@ -50,7 +50,7 @@ pub fn show(interactive: bool) {
         format!(
             "{}  {}",
             painter.paint(Color::Dim, "model  "),
-            cut(&model_line(), room.saturating_sub(9))
+            cut(&model_line(chosen), room.saturating_sub(9))
         ),
     ];
     println!();
@@ -190,12 +190,21 @@ fn git_branch(root: &Path) -> Option<String> {
         .map(str::to_owned)
 }
 
-fn model_line() -> String {
-    let configured = config::load(&Paths::detect().config_file())
+/// The model the session starts with: `-m`, the config, the last `/model` choice or a local
+/// server.
+fn model_line(chosen: Option<&str>) -> String {
+    if let Some(model) = chosen {
+        return format!("{model} · from -m");
+    }
+    let paths = Paths::detect();
+    let configured = config::load(&paths.config_file())
         .ok()
         .and_then(|config| config.model_name().map(str::to_owned));
     if let Some(model) = configured {
         return format!("{model} · from config");
+    }
+    if let Some(model) = crate::providers::remembered(&paths) {
+        return format!("{model} · chosen with /model");
     }
     match Client::new().find_local_server() {
         Some(server) => {

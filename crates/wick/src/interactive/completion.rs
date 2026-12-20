@@ -28,8 +28,8 @@ pub const COMMANDS: &[(&str, &str)] = &[
         "let the model summarize the conversation instead",
     ),
     (
-        "/model [NAME]",
-        "list the server's models, or switch to NAME or a number",
+        "/model [TEXT]",
+        "list the models, or switch to a number, a name or the one TEXT matches",
     ),
     ("/plan", "plan without changing anything; again to go back"),
     (

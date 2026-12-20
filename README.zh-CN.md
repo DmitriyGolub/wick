@@ -93,13 +93,13 @@ wick -m openrouter/qwen/qwen3-coder -p "…"
 wick --json -p "…"                            # 以 JSON 输出回答、token、费用和会话路径
 ```
 
-不加 `-m` 时，wick 使用 `~/.config/wick/config.toml` 里的 `model`，或第一个找到的本地服务。
+不加 `-m` 时，wick 依次使用 `~/.config/wick/config.toml` 里的 `model`、上次用 `/model` 选的模型、第一个找到的本地服务。
 
 在对话中输入 `/` 会弹出命令列表，边输入边筛选，Tab 补全，Enter 执行。常用的几个：
 
 | 命令 | 作用 |
 |---|---|
-| `/model` | 列出所有可用服务的模型；`/model N` 切换 |
+| `/model [TEXT]` | 列出所有可用服务的对话模型及上下文大小；`/model N` 切换，`/model qwen` 只显示名字含 `qwen` 的模型，只有一个时直接切换 |
 | `/effort low\|medium\|high` | 推理模型思考的力度 |
 | `/plan` 或 Shift+Tab | 只做计划、不改文件；计划给出后按 Enter 即在 auto-edit 下执行 |
 | `/mode [ask\|auto-edit\|plan\|yolo]` | 查看或切换模式；Shift+Tab 依次切换 |

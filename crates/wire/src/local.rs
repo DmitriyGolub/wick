@@ -7,6 +7,29 @@ use crate::Client;
 /// Ports of Ollama, LM Studio, Lemonade, llama-server and vLLM, in that order.
 pub const LOCAL_PORTS: &[u16] = &[11434, 1234, 9931, 8080, 8000];
 
+/// Words in the names of models that draw, speak, listen or rank instead of chatting.
+const NOT_CHAT_WORDS: &[&str] = &[
+    "embed",
+    "image",
+    "video",
+    "tts",
+    "whisper",
+    "rerank",
+    "dall-e",
+    "transcribe",
+    "moderation",
+];
+/// Fields of a `/models` entry that hold the context size, as providers name it.
+const WINDOW_FIELDS: &[&str] = &["context_length", "context_window", "max_context_length"];
+
+/// One model from a `/models` list: its id, its context size when listed and whether it chats.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ModelEntry {
+    pub id: String,
+    pub window: Option<u64>,
+    pub chats: bool,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LocalServer {
     pub base_url: String,
@@ -21,9 +44,26 @@ impl Client {
         api_key: Option<&str>,
         timeout: Duration,
     ) -> Option<Vec<String>> {
+        let entries = self.list_model_entries(base_url, api_key, timeout)?;
+        Some(
+            entries
+                .into_iter()
+                .filter(|entry| entry.chats)
+                .map(|entry| entry.id)
+                .collect(),
+        )
+    }
+
+    /// Every model of an OpenAI-compatible `/models` endpoint, with what the list says of it.
+    pub fn list_model_entries(
+        &self,
+        base_url: &str,
+        api_key: Option<&str>,
+        timeout: Duration,
+    ) -> Option<Vec<ModelEntry>> {
         let url = format!("{}/models", base_url.trim_end_matches('/'));
         let body = self.get_json(&url, api_key, timeout)?;
-        Some(model_ids(&body))
+        Some(model_entries(&body))
     }
 
     /// What a local server says about a model: its context size, whether it takes images and
@@ -123,14 +163,38 @@ fn llama_facts(props: &Value) -> ModelFacts {
     }
 }
 
-fn model_ids(body: &Value) -> Vec<String> {
+fn model_entries(body: &Value) -> Vec<ModelEntry> {
     body["data"]
         .as_array()
         .into_iter()
         .flatten()
-        .filter_map(|model| model["id"].as_str().map(str::to_owned))
-        .filter(|id| !id.contains("embed"))
+        .filter_map(|model| {
+            let id = model["id"].as_str()?.to_owned();
+            Some(ModelEntry {
+                window: listed_window(model),
+                chats: chats(&id, &model["architecture"]["output_modalities"]),
+                id,
+            })
+        })
         .collect()
+}
+
+fn listed_window(model: &Value) -> Option<u64> {
+    WINDOW_FIELDS
+        .iter()
+        .find_map(|field| model[field].as_u64())
+        .or_else(|| model["top_provider"]["context_length"].as_u64())
+        .filter(|window| *window > 0)
+}
+
+/// Whether a model answers in text: `OpenRouter` lists its output modalities, other servers
+/// only the name tells.
+fn chats(id: &str, output_modalities: &Value) -> bool {
+    if let Some(modalities) = output_modalities.as_array() {
+        return modalities.iter().any(|modality| modality == "text");
+    }
+    let name = id.to_ascii_lowercase();
+    !NOT_CHAT_WORDS.iter().any(|word| name.contains(word))
 }
 
 #[cfg(test)]
@@ -141,7 +205,37 @@ mod tests {
     #[test]
     fn reads_openai_style_model_list() {
         let body = json!({"object": "list", "data": [{"id": "qwen3-coder"}, {"id": "nomic-embed-text"}, {"id": "gemma"}]});
-        assert_eq!(model_ids(&body), ["qwen3-coder", "gemma"]);
+        let chatting: Vec<String> = model_entries(&body)
+            .into_iter()
+            .filter(|entry| entry.chats)
+            .map(|entry| entry.id)
+            .collect();
+        assert_eq!(chatting, ["qwen3-coder", "gemma"]);
+    }
+
+    #[test]
+    fn keeps_the_window_and_hides_models_that_cannot_chat() {
+        let body = json!({"data": [
+            {"id": "x/coder", "context_length": 262_144, "architecture": {"output_modalities": ["text"]}},
+            {"id": "x/painter", "architecture": {"output_modalities": ["image"]}},
+            {"id": "llama-3.3-70b", "context_window": 131_072},
+            {"id": "gpt-image-1"},
+            {"id": "whisper-large-v3"},
+            {"id": "tts-1-hd"},
+            {"id": "jina-reranker-v2"},
+            {"id": "deep", "top_provider": {"context_length": 64_000}}
+        ]});
+        let entries = model_entries(&body);
+        let chatting: Vec<&str> = entries
+            .iter()
+            .filter(|entry| entry.chats)
+            .map(|entry| entry.id.as_str())
+            .collect();
+        assert_eq!(chatting, ["x/coder", "llama-3.3-70b", "deep"]);
+        assert_eq!(entries[0].window, Some(262_144));
+        assert_eq!(entries[2].window, Some(131_072));
+        assert_eq!(entries[7].window, Some(64_000));
+        assert_eq!(entries[1].window, None);
     }
 
     #[test]

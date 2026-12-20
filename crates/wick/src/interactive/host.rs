@@ -30,10 +30,7 @@ pub enum Message {
     Signal(i32),
     Model(wick_wire::ModelFacts),
     /// The `/model` list, gathered in the background.
-    Models {
-        lines: Vec<String>,
-        choices: Vec<String>,
-    },
+    Models(super::models::Found),
     Price(Option<crate::pricing::Price>),
     Approve {
         tool: String,

@@ -137,7 +137,7 @@ pub fn prepare(
     let paths = Paths::detect();
     let config = config::load(&paths.config_file())?;
     let client = Client::new();
-    let target = providers::resolve(options.model.as_deref(), &config, &client)?;
+    let target = choose_target(options, &config, &client, &paths)?;
     client.gate().set_limit(providers::request_limit(
         config.limits.parallel_requests,
         &target.endpoint.base_url,
@@ -193,6 +193,24 @@ pub fn prepare(
         &crate::providers::key_variables(&config),
     );
     Ok((agent, Arc::new(skills), mcp, media))
+}
+
+/// `-m`, else the configured model, else the one last chosen with `/model` while it still
+/// resolves, else a local server.
+fn choose_target(
+    options: &Options,
+    config: &Config,
+    client: &Client,
+    paths: &Paths,
+) -> Result<wick_agent::ModelTarget, String> {
+    let wanted = options.model.as_deref().or(config.model_name());
+    if wanted.is_none()
+        && let Some(target) = providers::remembered(paths)
+            .and_then(|name| providers::resolve(Some(&name), config, client).ok())
+    {
+        return Ok(target);
+    }
+    providers::resolve(wanted, config, client)
 }
 
 /// Hooks from the config and from the settings files it names.

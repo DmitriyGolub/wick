@@ -93,13 +93,13 @@ wick -m openrouter/qwen/qwen3-coder -p "…"
 wick --json -p "…"                            # answer, tokens, cost and session path as JSON
 ```
 
-Without `-m`, wick takes `model` from `~/.config/wick/config.toml` or the first local server it finds.
+Without `-m`, wick takes `model` from `~/.config/wick/config.toml`, then the model you last picked with `/model`, then the first local server it finds.
 
 In the conversation, type `/` for the list of commands; it narrows as you type, Tab completes, Enter runs. The ones you'll use most:
 
 | Command | What it does |
 |---|---|
-| `/model` | lists the models of every provider you can reach; `/model N` switches |
+| `/model [TEXT]` | lists the chat models of every provider you can reach, with their context size; `/model N` switches, `/model qwen` shows only names with `qwen` and switches at once when one matches |
 | `/effort low\|medium\|high` | how hard a reasoning model thinks |
 | `/plan` or Shift+Tab | plan without changing files; after the plan, Enter carries it out in auto-edit |
 | `/mode [ask\|auto-edit\|plan\|yolo]` | show or set the mode; Shift+Tab cycles them |

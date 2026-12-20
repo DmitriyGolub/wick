@@ -43,7 +43,7 @@ fn main() -> ExitCode {
             if std::io::stdin().is_terminal() {
                 return interactive::run(&options);
             }
-            welcome::show(false);
+            welcome::show(false, None);
         }
         Ok(Command::Version) => println!("wick {}", env!("CARGO_PKG_VERSION")),
         Ok(Command::Update) => return update::install_latest(),

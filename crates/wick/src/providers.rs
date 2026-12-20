@@ -134,6 +134,21 @@ pub fn key_variable(provider: &str, config: &Config) -> Option<String> {
     provider_settings(provider, config).ok()?.1
 }
 
+/// The model last chosen with `/model`, if one was saved.
+pub fn remembered(paths: &crate::paths::Paths) -> Option<String> {
+    let text = std::fs::read_to_string(paths.last_model()).ok()?;
+    Some(text.trim().to_owned()).filter(|name| name.contains('/'))
+}
+
+/// Saves `provider/model` for the next start; a failure only loses the memory.
+pub fn remember(paths: &crate::paths::Paths, name: &str) {
+    let file = paths.last_model();
+    if let Some(folder) = file.parent() {
+        let _ = std::fs::create_dir_all(folder);
+    }
+    let _ = std::fs::write(file, format!("{name}\n"));
+}
+
 pub fn is_known(provider: &str, config: &Config) -> bool {
     config.providers.contains_key(provider) || BUILT_IN.iter().any(|(name, _, _)| *name == provider)
 }
@@ -173,7 +188,13 @@ pub fn reachable(config: &Config) -> Vec<(String, String, Option<String>)> {
 fn local_target(config: &Config, client: &Client) -> Result<ModelTarget, String> {
     let server = client.find_local_server().ok_or_else(no_model_hint)?;
     let model = server.models.first().cloned().unwrap_or_default();
-    Ok(target(server.base_url, None, model, true, config))
+    let provider = BUILT_IN
+        .iter()
+        .find(|(_, base_url, _)| *base_url == server.base_url)
+        .map_or("local", |(name, _, _)| *name);
+    let mut found = target(server.base_url, None, model, true, config);
+    provider.clone_into(&mut found.endpoint.provider);
+    Ok(found)
 }
 
 fn target(
@@ -254,6 +275,21 @@ mod tests {
         assert_eq!(
             request_limit(Some(2), "https://api.example.com/v1", None),
             Some(2)
+        );
+    }
+
+    #[test]
+    fn remembers_the_chosen_model() {
+        let folder = tempfile::tempdir().unwrap();
+        let paths = crate::paths::Paths {
+            config: folder.path().join("config"),
+            state: folder.path().join("state"),
+        };
+        assert_eq!(remembered(&paths), None);
+        remember(&paths, "openrouter/qwen/qwen3-coder");
+        assert_eq!(
+            remembered(&paths).as_deref(),
+            Some("openrouter/qwen/qwen3-coder")
         );
     }
 

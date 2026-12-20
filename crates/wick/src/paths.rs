@@ -69,6 +69,11 @@ impl Paths {
             .join(format!("{}.jsonl", project_key(root)))
     }
 
+    /// The model last chosen with `/model`, for a start without `-m` or a configured model.
+    pub fn last_model(&self) -> PathBuf {
+        self.state.join("last-model")
+    }
+
     /// Pasted images, named by a hash of their bytes.
     pub fn blobs(&self) -> PathBuf {
         self.state.join("blobs")

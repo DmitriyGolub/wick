@@ -1,6 +1,6 @@
 //! The `/` commands.
 
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use super::Interface;
 use super::host;
@@ -27,8 +27,6 @@ const RESERVE_MIN: u64 = 16_000;
 /// Clearing old outputs changes the cached prefix, so it happens only when this much comes
 /// free, as opencode's `PRUNE_MINIMUM`; at most a tenth of a small window.
 const CLEAR_AT_LEAST: u64 = 20_000;
-const MODELS_PER_PROVIDER: usize = 25;
-const MODEL_LIST_TIMEOUT: Duration = Duration::from_secs(3);
 
 /// A question the interface asks before doing something that changes files.
 pub enum Confirm {
@@ -60,7 +58,7 @@ pub fn run(interface: &mut Interface, line: &str) {
                 interface.say("nothing older than the last turns to fold");
             }
         }
-        "/model" => model(interface, argument),
+        "/model" => super::models::command(interface, argument),
         "/plan" => interface.toggle_plan(),
         "/mode" => interface.mode_command(argument),
         "/skills" => skills::list(interface),
@@ -292,153 +290,6 @@ pub fn compact(interface: &mut Interface) {
     interface.turns += 1;
     let keep = keep_tokens(interface);
     host::start_compact(session, keep, interface.sender.clone());
-}
-
-fn model(interface: &mut Interface, wanted: Option<&str>) {
-    let Some(wanted) = wanted else {
-        list_models(interface);
-        return;
-    };
-    let name = wanted
-        .parse::<usize>()
-        .ok()
-        .and_then(|number| interface.model_choices.get(number.wrapping_sub(1)).cloned())
-        .unwrap_or_else(|| wanted.to_owned());
-    let Some(session) = interface.session.as_mut() else {
-        return;
-    };
-    let config = crate::config::load(&Paths::detect().config_file()).unwrap_or_default();
-    let target = if name.contains('/') {
-        crate::providers::resolve(Some(&name), &config, &session.agent.client)
-    } else {
-        Err(String::new())
-    };
-    session.agent.cache.expect("the model was switched");
-    match target {
-        Ok(mut target) => {
-            target.effort = session.agent.target.effort;
-            session.agent.target = target;
-        }
-        Err(error) if !error.is_empty() && !is_model_path(&name, &config) => {
-            interface.say(&error);
-            return;
-        }
-        Err(_) => {
-            let endpoint = &session.agent.target.endpoint;
-            let known = session.agent.client.list_models(
-                &endpoint.base_url,
-                endpoint.api_key.as_deref(),
-                MODEL_LIST_TIMEOUT,
-            );
-            if known.is_some_and(|models| !models.is_empty() && !models.contains(&name)) {
-                interface.say(&format!(
-                    "{name} is not a model of this server; /model lists them"
-                ));
-                return;
-            }
-            session.agent.target.model.clone_from(&name);
-        }
-    }
-    interface.model.clone_from(&session.agent.target.model);
-    interface.say(&format!("model is now {}", interface.model));
-    detect_window(interface);
-}
-
-/// The models of every provider wick can reach, asked in parallel, as `provider/model`.
-/// A name like `qwen/qwen3.5-9b` that is a model of the current server, not `provider/model`.
-fn is_model_path(name: &str, config: &crate::config::Config) -> bool {
-    let provider = name.split('/').next().unwrap_or_default();
-    !crate::providers::is_known(provider, config)
-}
-
-fn list_models(interface: &mut Interface) {
-    let Some(session) = interface.session.as_ref() else {
-        return;
-    };
-    let client = session.agent.client.clone();
-    let current = interface.model.clone();
-    let sender = interface.sender.clone();
-    interface.say("asking the providers for their models…");
-    std::thread::spawn(move || {
-        let (lines, choices) = gather_models(&client, &current);
-        let _ = sender.send(host::Message::Models { lines, choices });
-    });
-}
-
-/// Asks every reachable provider at once and lays out the numbered list.
-fn gather_models(client: &wick_wire::Client, current: &str) -> (Vec<String>, Vec<String>) {
-    let config = crate::config::load(&Paths::detect().config_file()).unwrap_or_default();
-    let askers: Vec<_> = crate::providers::reachable(&config)
-        .into_iter()
-        .map(|(provider, base_url, key)| {
-            let client = client.clone();
-            std::thread::spawn(move || {
-                let models = client
-                    .list_models(&base_url, key.as_deref(), MODEL_LIST_TIMEOUT)
-                    .unwrap_or_default();
-                (provider, models)
-            })
-        })
-        .collect();
-    let mut lines = Vec::new();
-    let mut choices = Vec::new();
-    for (provider, models) in askers.into_iter().filter_map(|asker| asker.join().ok()) {
-        if models.is_empty() {
-            continue;
-        }
-        lines.push(provider.clone());
-        for model in models.iter().take(MODELS_PER_PROVIDER) {
-            choices.push(format!("{provider}/{model}"));
-            let mark = if model == current { "•" } else { " " };
-            lines.push(format!("{mark} {:>3}  {model}", choices.len()));
-        }
-        if models.len() > MODELS_PER_PROVIDER {
-            lines.push(format!(
-                "       … {} more: /model {provider}/NAME",
-                models.len() - MODELS_PER_PROVIDER
-            ));
-        }
-    }
-    if choices.is_empty() {
-        lines.push(
-            "no provider answered; /model provider/name switches anyway, wick login PROVIDER saves a key"
-                .into(),
-        );
-    } else {
-        lines.push("/model N switches · wick login PROVIDER adds a provider's key".into());
-    }
-    (lines, choices)
-}
-
-/// Learns the model's context size, from the config or the local server, and whether it takes
-/// images; the server is asked in the background.
-pub fn detect_window(interface: &mut Interface) {
-    let config = crate::config::load(&Paths::detect().config_file()).unwrap_or_default();
-    interface.compact_at = config.limits.compact_at;
-    interface.window = config.limits.context_window;
-    interface.sees_images = None;
-    let Some(session) = interface.session.as_ref() else {
-        return;
-    };
-    let client = session.agent.client.clone();
-    let base_url = session.agent.target.endpoint.base_url.clone();
-    let model = session.agent.target.model.clone();
-    let sender = interface.sender.clone();
-    interface.price = None;
-    let target = session.agent.target.clone();
-    let pricer = (client.clone(), sender.clone());
-    let cap = config.limits.parallel_requests;
-    std::thread::spawn(move || {
-        let facts = client.model_facts(&base_url, &model);
-        let limit = crate::providers::request_limit(cap, &base_url, facts.slots);
-        client.gate().set_limit(limit);
-        let _ = sender.send(host::Message::Model(facts));
-    });
-    std::thread::spawn(move || {
-        let (client, sender) = pricer;
-        let price = crate::pricing::find_price(&client, &target, &config);
-        let _ = sender.send(host::Message::Price(price));
-    });
 }
 
 /// The context size at which wick frees room: `limits.compact_at` of the window when set,
