@@ -38,7 +38,7 @@ const RETRY_DELAYS: [Duration; 3] = [
 ];
 const LONGEST_RETRY_WAIT: Duration = Duration::from_secs(60);
 
-/// What the agent needs from whoever drives it: the print mode now, the interface later.
+/// What the agent needs from whoever drives it: the print mode or the interactive interface.
 pub trait Host {
     fn event(&mut self, event: AgentEvent);
     fn approve(&mut self, tool: &str, arguments: &Value, summary: &str) -> Answer;
