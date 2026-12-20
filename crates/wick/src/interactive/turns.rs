@@ -139,13 +139,14 @@ impl Interface {
         self.tell_phone(|remote| remote.settle(&answer, button));
         if let Answer::No { reason } = &answer {
             let line = render::tool_line(self.painter, &approval.tool, &approval.summary);
+            let reason = reason.trim();
             let note = if reason.is_empty() {
-                "declined".to_owned()
+                "· declined".to_owned()
             } else {
-                format!("declined: {reason}")
+                format!("· declined: {reason}")
             };
             self.finished
-                .push(format!("{line}  {}", self.painter.paint(Color::Dim, &note)));
+                .push(format!("{line} {}", self.painter.paint(Color::Dim, &note)));
         }
         let _ = approval.reply.send(answer);
     }

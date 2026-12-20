@@ -33,7 +33,7 @@ use cli::Command;
 fn main() -> ExitCode {
     let arguments: Vec<String> = std::env::args().skip(1).collect();
     match cli::parse(&arguments) {
-        Ok(Command::Help) => print!("{}", cli::USAGE),
+        Ok(Command::Help) => print!("{}", cli::usage()),
         Ok(Command::Interactive(options)) => {
             if let Some(problem) = no_interface() {
                 eprintln!("wick: {problem}; use wick -p \"task\", or pipe the task: … | wick -p -");

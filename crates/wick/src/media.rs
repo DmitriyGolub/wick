@@ -78,7 +78,10 @@ pub fn status_lines(media: &OnceLock<Media>) -> Vec<String> {
         Some(media) => media.status_lines(),
     };
     if lines.is_empty() {
-        return vec!["media    none; [media] image and video in the config choose models".into()];
+        return vec![format!(
+            "media    none; [media] image and video in {} choose models",
+            crate::paths::shown_config_file()
+        )];
     }
     lines
         .into_iter()

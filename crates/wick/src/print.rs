@@ -113,7 +113,10 @@ impl Host for PrintHost {
         self.end_answer();
         if !std::io::stdin().is_terminal() {
             return Answer::No {
-                reason: "nobody to approve it in print mode; rerun with --no-ask or allow it in the config".into(),
+                reason: format!(
+                    "nobody to approve it in print mode; rerun with --no-ask or allow it in {}",
+                    crate::paths::shown_config_file()
+                ),
             };
         }
         let summary = render::with_media_note(tool, arguments, summary, &self.tools);

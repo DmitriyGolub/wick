@@ -97,7 +97,7 @@ fn prepare(agent: &mut Agent, host: &mut dyn Host, call: &PendingCall) -> Result
     if let Some(replaced) = gate.input {
         arguments = replaced;
     }
-    let summary = summary(&call.name, &arguments);
+    let summary = summary_in(&call.name, &arguments, &agent.root);
     let allowed = match (
         gate.decision,
         agent
@@ -281,6 +281,22 @@ pub fn summary(tool: &str, arguments: &Value) -> String {
     arguments[key].as_str().unwrap_or_default().to_owned()
 }
 
+/// The summary with paths inside `root` shown from it, as models often pass absolute ones.
+/// A command stays as the model wrote it.
+pub fn summary_in(tool: &str, arguments: &Value, root: &std::path::Path) -> String {
+    let summary = summary(tool, arguments);
+    if tool == "bash" {
+        return summary;
+    }
+    let root = root.display().to_string();
+    let inside = summary.replace(&format!("{root}/"), "");
+    if inside == root {
+        ".".to_owned()
+    } else {
+        inside
+    }
+}
+
 /// The first line of a command, and how many lines it has when there are more.
 fn one_line(command: &str) -> String {
     let command = command.trim();
@@ -320,6 +336,21 @@ mod tests {
             summary("bash", &json!({"command": "cd x\nmake\nmake test\n"})),
             "cd x … (3 lines)"
         );
+    }
+
+    #[test]
+    fn shows_paths_inside_the_project_from_its_root() {
+        let root = std::path::Path::new("/work/app");
+        let read = json!({"path": "/work/app/src/main.rs"});
+        assert_eq!(summary_in("read", &read, root), "src/main.rs");
+        let both = json!({"paths": ["/work/app/a.rs", "/etc/hosts"]});
+        assert_eq!(summary_in("read", &both, root), "a.rs, /etc/hosts");
+        assert_eq!(
+            summary_in("glob", &json!({"pattern": "/work/app"}), root),
+            "."
+        );
+        let command = json!({"command": "cat /work/app/a.rs"});
+        assert_eq!(summary_in("bash", &command, root), "cat /work/app/a.rs");
     }
 
     #[test]

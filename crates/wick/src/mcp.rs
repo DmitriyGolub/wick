@@ -46,7 +46,8 @@ pub fn start(config: &McpConfig, root: &Path, trusted: bool, hidden_environment:
         } else {
             notes.push(format!(
                 "{PROJECT_FILE} skipped: the folder is not trusted; restart wick and answer y, \
-                 or add it to [trust] projects in the user config"
+                 or add it to [trust] projects in {}",
+                crate::paths::shown_config_file()
             ));
         }
     }

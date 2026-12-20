@@ -19,8 +19,13 @@ Options:
   -h, --help             print this help
   -V, --version          print the version
 
-Without -m, wick uses `model` from ~/.config/wick/config.toml, or the first local server it finds.
+Without -m, wick uses `model` from CONFIG_FILE, or the first local server it finds.
 ";
+
+/// The help with the config file where it really is, `WICK_HOME` included.
+pub fn usage() -> String {
+    USAGE.replace("CONFIG_FILE", &crate::paths::shown_config_file())
+}
 
 /// Which saved conversation to pick up.
 #[derive(Debug, Clone, PartialEq, Eq)]

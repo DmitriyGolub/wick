@@ -80,9 +80,10 @@ fn nothing_set_and_nothing_running_offers_nothing() {
     assert!(media.image.is_none() && media.video.is_none());
     assert_eq!(media.notes, Vec::<String>::new());
     let slot = OnceLock::from(media);
-    assert_eq!(
-        status_lines(&slot),
-        ["media    none; [media] image and video in the config choose models"]
+    let lines = status_lines(&slot);
+    assert!(
+        lines.len() == 1 && lines[0].starts_with("media    none; [media] image and video in "),
+        "{lines:?}"
     );
 }
 

@@ -1,6 +1,6 @@
 //! The conversation as it stands, shown again: after `/resume`, `-c` and `-r`.
 
-use wick_agent::summary;
+use wick_agent::summary_in;
 use wick_agent::turn::compact::{CONTINUE, SUMMARY_HEADER};
 use wick_agent::turn::fold::FOLD_HEADER;
 use wick_wire::{ContentBlock, Role, WireError};
@@ -15,10 +15,10 @@ use crate::style::Color;
 impl Interface {
     /// Prompts, answers and the calls between them, without tool output.
     pub(super) fn replay(&mut self) {
-        let Some(history) = self
+        let Some((history, root)) = self
             .session
             .as_ref()
-            .map(|session| session.agent.history.clone())
+            .map(|session| (session.agent.history.clone(), session.agent.root.clone()))
         else {
             return;
         };
@@ -49,7 +49,11 @@ impl Interface {
                     ) => {
                         self.end_answer();
                         self.separate(Block::Work);
-                        let line = render::tool_line(self.painter, name, &summary(name, arguments));
+                        let line = render::tool_line(
+                            self.painter,
+                            name,
+                            &summary_in(name, arguments, &root),
+                        );
                         self.finished.push(line);
                     }
                     _ => {}

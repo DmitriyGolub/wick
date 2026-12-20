@@ -195,7 +195,8 @@ fn propose_undo(interface: &mut Interface, turns: Option<&str>) {
     let large = session_large_files(interface);
     if large > 0 {
         interface.say(&format!(
-            "{large} files over 5 MB are not saved and stay as they are"
+            "{} over 5 MB not saved, left as they are",
+            files(large)
         ));
     }
     for (status, path) in &plan.files {
@@ -240,7 +241,7 @@ pub fn confirm(interface: &mut Interface, accepted: bool) {
         }
         session.save_checkpoints();
     }
-    interface.say(&format!("undone · {} files restored", plan.files.len()));
+    interface.say(&format!("undone · {} restored", files(plan.files.len())));
     interface.finished.push(String::new());
     if let Some(prompt) = prompt {
         interface.editor.clear();
@@ -489,6 +490,14 @@ pub fn relieve_context(interface: &mut Interface) {
             interface.context * 100 / window
         ));
         compact(interface);
+    }
+}
+
+fn files(count: usize) -> String {
+    if count == 1 {
+        "1 file".to_owned()
+    } else {
+        format!("{count} files")
     }
 }
 

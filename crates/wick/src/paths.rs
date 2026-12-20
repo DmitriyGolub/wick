@@ -123,6 +123,15 @@ fn project_folders(root: &Path, home: Option<&Path>, inside: &[&str]) -> Vec<(Pa
 }
 
 /// The user's home folder, for the skill folders other agents share.
+/// The config file as messages name it: under `~` when it is in the home folder.
+pub fn shown_config_file() -> String {
+    let file = Paths::detect().config_file();
+    match home().and_then(|home| file.strip_prefix(home).ok().map(Path::to_path_buf)) {
+        Some(inside) => format!("~/{}", wick_tools::slashed(&inside)),
+        None => wick_tools::slashed(&file),
+    }
+}
+
 pub fn home() -> Option<PathBuf> {
     env_path("HOME").or_else(|| env_path("USERPROFILE"))
 }

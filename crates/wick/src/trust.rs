@@ -84,9 +84,10 @@ pub fn decide(
     if !interactive {
         eprintln!(
             "wick: {} is not trusted, so its own files are skipped ({}); start wick there once \
-             to trust it, or add it to [trust] projects in the user config",
+             to trust it, or add it to [trust] projects in {}",
             project.display(),
-            found.join("; ")
+            found.join("; "),
+            crate::paths::shown_config_file()
         );
         return false;
     }

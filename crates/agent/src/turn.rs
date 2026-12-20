@@ -21,7 +21,7 @@ use crate::hooks::HookState;
 use crate::permissions::Permissions;
 use crate::session::SessionLog;
 
-pub use calls::summary;
+pub use calls::{summary, summary_in};
 use draft::Draft;
 
 const MAX_STEPS: usize = 200;

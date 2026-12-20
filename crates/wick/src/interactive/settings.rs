@@ -67,7 +67,10 @@ fn cost_line(interface: &Interface) -> String {
         return label;
     }
     if interface.spend.unpriced {
-        "unknown: no price for this model; [prices] in the config sets one".into()
+        format!(
+            "unknown: no price for this model; [prices] in {} sets one",
+            crate::paths::shown_config_file()
+        )
     } else {
         "nothing yet".into()
     }

@@ -230,11 +230,15 @@ impl Interface {
             if self.finished.last().is_some_and(String::is_empty) {
                 self.finished.pop();
             }
-            let line = format!(
-                "{} {}",
-                self.painter.paint(Color::Rose, render::FAILED_MARK),
-                self.painter.paint(Color::Rose, &problem)
-            );
+            let line = if matches!(end, TurnEnd::Cancelled) {
+                format!("  {}", self.painter.paint(Color::Amber, &problem))
+            } else {
+                format!(
+                    "{} {}",
+                    self.painter.paint(Color::Rose, render::FAILED_MARK),
+                    self.painter.paint(Color::Rose, &problem)
+                )
+            };
             self.finished.push(line);
             self.finished.push(String::new());
         }
