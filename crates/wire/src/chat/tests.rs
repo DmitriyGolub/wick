@@ -163,3 +163,48 @@ fn a_model_without_images_gets_a_note_in_their_place() {
         "what is this? [an image was here; this model does not take images]"
     );
 }
+
+#[test]
+fn images_from_tool_results_follow_the_tool_messages() {
+    let blobs = std::env::temp_dir().join(format!("wick-tool-blobs-{}", std::process::id()));
+    std::fs::create_dir_all(&blobs).unwrap();
+    std::fs::write(blobs.join("shot"), b"png").unwrap();
+    let message = Message {
+        role: Role::User,
+        content: vec![ContentBlock::ToolResult {
+            call_id: "call_1".into(),
+            content: vec![
+                ContentBlock::Text {
+                    text: "screenshot".into(),
+                },
+                ContentBlock::Image {
+                    media_type: "image/png".into(),
+                    data: BlobRef("shot".into()),
+                },
+            ],
+            is_error: false,
+        }],
+    };
+    let wire = wire_messages(&message, Some(&blobs));
+    assert_eq!(wire[0]["role"], "tool");
+    assert_eq!(
+        wire[0]["content"],
+        "screenshot\n[the image follows in the next message]"
+    );
+    assert_eq!(
+        wire[1]["content"],
+        json!([
+            {"type": "text", "text": "[images the tools returned]"},
+            {"type": "image_url", "image_url": {"url": "data:image/png;base64,cG5n"}}
+        ])
+    );
+    let without = wire_messages(&message, None);
+    assert_eq!(without.len(), 1);
+    assert!(
+        without[0]["content"]
+            .as_str()
+            .unwrap()
+            .ends_with("this model does not take images]")
+    );
+    std::fs::remove_dir_all(blobs).unwrap();
+}

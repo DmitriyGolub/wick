@@ -83,10 +83,7 @@ impl Host for ChannelHost<'_> {
             output: output.text.clone(),
             is_error: output.is_error,
         });
-        ToolReply {
-            text: output.text,
-            is_error: output.is_error,
-        }
+        ToolReply::text(output.text, output.is_error)
     }
 }
 

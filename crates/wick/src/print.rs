@@ -135,9 +135,6 @@ impl Host for PrintHost {
                 eprintln!("{line}");
             }
         }
-        ToolReply {
-            text: output.text,
-            is_error: output.is_error,
-        }
+        ToolReply::text(output.text, output.is_error)
     }
 }

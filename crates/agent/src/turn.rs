@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::Value;
 use wick_wire::chat::{ChatRequest, request_body};
-use wick_wire::{Client, Endpoint, Message, StopReason, ToolSpec, Usage, WireError};
+use wick_wire::{Client, ContentBlock, Endpoint, Message, StopReason, ToolSpec, Usage, WireError};
 
 use crate::bus::{AgentEvent, Answer};
 use crate::permissions::Permissions;
@@ -36,10 +36,22 @@ pub trait Host {
     fn run_tool(&mut self, name: &str, arguments: &Value) -> ToolReply;
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct ToolReply {
     pub text: String,
     pub is_error: bool,
+    /// Images the tool returned; they go to the model after the text.
+    pub images: Vec<ContentBlock>,
+}
+
+impl ToolReply {
+    pub fn text(text: impl Into<String>, is_error: bool) -> Self {
+        Self {
+            text: text.into(),
+            is_error,
+            images: Vec::new(),
+        }
+    }
 }
 
 #[derive(Debug, Clone)]

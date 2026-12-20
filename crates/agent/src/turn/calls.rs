@@ -22,21 +22,17 @@ pub fn run_all(
         .iter()
         .map(|call| {
             let reply = if cut {
-                ToolReply {
-                    text: CUT_BY_LIMIT.into(),
-                    is_error: true,
-                }
+                ToolReply::text(CUT_BY_LIMIT, true)
             } else if agent.cancel.load(Ordering::Relaxed) {
-                ToolReply {
-                    text: "cancelled by the user".into(),
-                    is_error: true,
-                }
+                ToolReply::text("cancelled by the user", true)
             } else {
                 run_one(agent, host, call)
             };
+            let mut content = vec![ContentBlock::Text { text: reply.text }];
+            content.extend(reply.images);
             ContentBlock::ToolResult {
                 call_id: call.id.clone(),
-                content: vec![ContentBlock::Text { text: reply.text }],
+                content,
                 is_error: reply.is_error,
             }
         })
@@ -51,10 +47,7 @@ fn run_one(agent: &mut Agent, host: &mut dyn Host, call: &PendingCall) -> ToolRe
     let arguments = match parse_arguments(&call.arguments) {
         Ok(arguments) => arguments,
         Err(error) => {
-            return ToolReply {
-                text: error,
-                is_error: true,
-            };
+            return ToolReply::text(error, true);
         }
     };
     let summary = summary(&call.name, &arguments);
@@ -67,10 +60,7 @@ fn run_one(agent: &mut Agent, host: &mut dyn Host, call: &PendingCall) -> ToolRe
         Decision::Ask => ask(agent, host, call, &arguments, &summary),
     };
     if let Err(text) = allowed {
-        return ToolReply {
-            text,
-            is_error: true,
-        };
+        return ToolReply::text(text, true);
     }
     host.event(AgentEvent::ToolStart {
         id: call.id.clone(),
