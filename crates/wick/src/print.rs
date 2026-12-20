@@ -159,7 +159,7 @@ impl Host for PrintHost {
         self.end_answer();
         if !std::io::stdin().is_terminal() {
             return Answer::No {
-                reason: "nobody to approve it in print mode; rerun with --dangerously-skip-permissions or allow it in the config".into(),
+                reason: "nobody to approve it in print mode; rerun with --no-ask or allow it in the config".into(),
             };
         }
         self.tool_line(tool, summary);

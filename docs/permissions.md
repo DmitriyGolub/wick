@@ -68,13 +68,13 @@ Order:
 - `a` allows calls with the same first two words for the rest of the session: after `npm run build`, `npm run lint` runs without asking.
 - `n` refuses. Anything you type after `n` goes to the model as the reason, so it can pick another way.
 
-## --dangerously-skip-permissions
+## --no-ask
 
 ```sh
-wick --dangerously-skip-permissions -p "upgrade all dependencies and fix the build"
+wick --no-ask -p "upgrade all dependencies and fix the build"
 ```
 
-The same as `--mode yolo`; `--yolo` is a short form. Every call runs without a question, except writes outside the project and your `deny` rules.
+The same as `--mode yolo`. Every call runs without a question, except writes outside the project and your `deny` rules.
 
 Use it in a container, a throwaway checkout or CI, where a wrong command costs nothing. On your own machine the model can still delete files inside the project or push with your git credentials. Add `deny` rules for what must never happen:
 
@@ -85,4 +85,4 @@ deny = ["bash(git push*)", "bash(rm -rf*)", "bash(curl*)"]
 
 ## Without a terminal
 
-With `wick -p` and no terminal on stdin (CI, scripts, pipes) nobody can answer, so every question becomes a refusal. The model gets the reason and can try another way. Allow what the job needs with `allow` rules, or use `--dangerously-skip-permissions` inside a container.
+With `wick -p` and no terminal on stdin (CI, scripts, pipes) nobody can answer, so every question becomes a refusal. The model gets the reason and can try another way. Allow what the job needs with `allow` rules, or use `--no-ask` inside a container.

@@ -4,37 +4,73 @@
 
 <h1 align="center">wick</h1>
 
-<p align="center">终端里的小型编程智能体。支持任何模型，包括本地模型。</p>
+<p align="center">终端里的轻量编程智能体。一个 2.8 MB 的文件，支持任何模型，包括本地模型。</p>
 
 <p align="center"><a href="README.md">English</a> · <a href="README.ru.md">Русский</a> · <b>简体中文</b></p>
 
-> 版本 0.0.1-a。目前只有 `wick -p` 可用：给出任务，得到结果。交互模式是下一步。
+> 0.0.1-a：目前只有 `wick -p` 可用。
 
 <p align="center">
   <img src="docs/assets/wick-run.svg" width="820" alt="wick -p 使用 LM Studio 中的本地模型：读取 test_calc.py 和 calc.py，第一次运行测试失败，wick 删除第 2 行多余的 + 1，测试通过">
 </p>
 
-## 为什么用 wick
+## 为什么
 
-- **本地模型多轮之后依然快。** wick 在各轮之间不改动提示词的开头，LM Studio、Ollama 和 llama-server 可以复用缓存，而不必每轮重读整段对话。wick 会在默认端口上自动找到这些服务。与其他智能体的对比数据会在实测后补上。
-- **一个 2.8 MB 的文件。** 不需要 Node 或 Python。同一台 Mac 上：Codex 274 MB，opencode 100 MB，Claude Code 322 MB。
-- **谨慎对待你的文件。** 只有模型读过、且之后没人改过的文件才会被修改。匹配到两处的编辑会被拒绝。写入是原子的，保留换行符、BOM、权限和符号链接。`.env` 和密钥默认不可读，像密钥的字符串不会写入会话日志。
+本地模型和智能体共用同一块内存：智能体占用的内存，模型和它的上下文就用不上。智能体发送的每个 token，在云端要花钱，在本地模型上要花预填充时间。
+
+同一任务、同一模型（DeepSeek V4 Flash）、干净配置，各跑 3 次，取中位数：
+
+| | 大小 | 内存峰值 | 输入 token | 时间 |
+|---|---:|---:|---:|---:|
+| **wick** 0.0.1-a | **2.8 MB** | **10 MB** | **6.6k** | **18 s** |
+| Claude Code | 322 MB | 152 MB | 57k | 24 s |
+| Codex CLI | 274 MB | 151 MB | 26k | 39 s |
+| opencode | 100 MB | 867 MB | 104k | 29 s |
+
+四个智能体在所有运行中都修好了测试。任务很小，时间波动较大。测量方法、范围和局限见 [bench/](bench/README.md)。
+
+单个文件，不需要 Node 或 Python，复制即可装到服务器、容器或 CI。
+
+## 如何对待你的文件
+
+- 只有模型读过、且之后没人改过的文件才会被修改。
+- 要替换的文本匹配到两处时，拒绝这次编辑。
+- 原子写入，保留换行符、BOM、权限和符号链接。
+- 不读取 `.env`、`*.pem`、`*.key`。像密钥的字符串不会写入会话日志。
+
+每条规则在 [crates/tools](crates/tools/src) 里都有测试。
+
+## 尚未证明的
+
+主要目标：本地模型在第 20 轮和第 1 轮一样快。为此 wick 在各轮之间不改动提示词的开头，服务端直接用缓存。长会话和缓存命中率还没有与其他智能体比较。
 
 ## 安装
 
+macOS 和 Linux：
+
 ```sh
-# macOS, Linux
 curl -fsSL https://raw.githubusercontent.com/DmitriyGolub/wick/main/install.sh | sh
+```
 
-# Homebrew
+Windows：
+
+```powershell
+powershell -ExecutionPolicy ByPass -c "irm https://raw.githubusercontent.com/DmitriyGolub/wick/main/install.ps1 | iex"
+```
+
+Homebrew：
+
+```sh
 brew install DmitriyGolub/tap/wick
+```
 
-# Windows (PowerShell)
-irm https://raw.githubusercontent.com/DmitriyGolub/wick/main/install.ps1 | iex
+从源码安装，需要 Rust：
 
-# 从源码
+```sh
 cargo install --git https://github.com/DmitriyGolub/wick wick-cli
 ```
+
+macOS、Linux（x86_64、arm64）和 Windows 的压缩包见 [Releases](https://github.com/DmitriyGolub/wick/releases)。
 
 ## 开始
 
@@ -66,7 +102,7 @@ wick --json -p "…"                            # 以 JSON 输出回答、token 
 
 ## 权限
 
-任何可能改动项目的操作，wick 都会先询问。读取文件以及 `ls`、`git status`、`rg` 这类命令不需要确认。模式、规则和 `--dangerously-skip-permissions` 见 [docs/permissions.md](docs/permissions.md)（英文）。
+任何可能改动项目的操作，wick 都会先询问。读取文件以及 `ls`、`git status`、`rg` 这类命令不需要确认。模式、规则和 `--no-ask` 见 [docs/permissions.md](docs/permissions.md)（英文）。
 
 ## 开发
 

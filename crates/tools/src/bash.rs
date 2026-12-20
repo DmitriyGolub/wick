@@ -166,7 +166,7 @@ fn spill(output: &str, context: &ToolContext) -> Option<String> {
     Some(path.display().to_string())
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
     use serde_json::json;
@@ -175,7 +175,6 @@ mod tests {
         ToolContext::new(directory.to_path_buf(), directory.join("spill"))
     }
 
-    #[cfg(unix)]
     #[test]
     fn reports_exit_code_and_output() {
         let directory = tempfile::tempdir().unwrap();
@@ -191,7 +190,6 @@ mod tests {
         );
     }
 
-    #[cfg(unix)]
     #[test]
     fn kills_on_timeout_with_children() {
         let directory = tempfile::tempdir().unwrap();
@@ -204,7 +202,6 @@ mod tests {
         assert!(started.elapsed() < Duration::from_secs(5));
     }
 
-    #[cfg(unix)]
     #[test]
     fn keeps_the_tail_and_spills_the_rest() {
         let directory = tempfile::tempdir().unwrap();

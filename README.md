@@ -4,37 +4,73 @@
 
 <h1 align="center">wick</h1>
 
-<p align="center">A small coding agent for the terminal. Works with any model, local ones included.</p>
+<p align="center">A lightweight coding agent for the terminal. One 2.8 MB file, any model, local ones included.</p>
 
 <p align="center"><b>English</b> · <a href="README.ru.md">Русский</a> · <a href="README.zh-CN.md">简体中文</a></p>
 
-> Version 0.0.1-a. Only `wick -p` works so far: give it a task, get the answer. The interactive mode is next.
+> 0.0.1-a: only `wick -p` works so far.
 
 <p align="center">
   <img src="docs/assets/wick-run.svg" width="820" alt="wick -p with a local model in LM Studio: reads test_calc.py and calc.py, a test run fails, wick removes an extra + 1 on line 2, the test passes">
 </p>
 
-## Why wick
+## Why
 
-- **Local models stay fast.** wick never changes the start of the prompt between turns, so LM Studio, Ollama or llama-server reuse their cache instead of reading the whole conversation again. It finds these servers on their default ports by itself. Numbers against other agents will be here once measured.
-- **One 2.8 MB file.** No Node or Python. For comparison on the same Mac: Codex 274 MB, opencode 100 MB, Claude Code 322 MB.
-- **Careful with your files.** A file changes only after the model has read it and nobody touched it since. An edit that matches two places is refused. Writes are atomic and keep line endings, encoding marks, permissions and symlinks. `.env` and keys are off limits, and key-like strings never reach the session log.
+A local model and the agent share the same memory: whatever the agent takes, the model and its context don't get. Every token the agent sends costs money in the cloud and prefill time on a local model.
+
+Same task, same model (DeepSeek V4 Flash), clean configs, 3 runs each, median:
+
+| | Size | Memory peak | Input tokens | Time |
+|---|---:|---:|---:|---:|
+| **wick** 0.0.1-a | **2.8 MB** | **10 MB** | **6.6k** | **18 s** |
+| Claude Code | 322 MB | 152 MB | 57k | 24 s |
+| Codex CLI | 274 MB | 151 MB | 26k | 39 s |
+| opencode | 100 MB | 867 MB | 104k | 29 s |
+
+All four fixed the test in all runs. The task is small, so treat time as noisy. How it was measured, ranges and limits: [bench/](bench/README.md).
+
+One file with no Node or Python installs by copying: to a server, a container, a CI runner.
+
+## What it does with your files
+
+- Changes a file only after the model has read it and nobody touched it since.
+- Refuses an edit whose text matches in two places.
+- Writes atomically and keeps line endings, BOM, permissions and symlinks.
+- Doesn't read `.env`, `*.pem`, `*.key`. Key-like strings never reach the session log.
+
+Every rule has a test in [crates/tools](crates/tools/src).
+
+## Not proven yet
+
+The main goal: a local model answers as fast on turn 20 as on turn 1. For that, wick never changes the start of the prompt between turns, so the server takes it from cache. Long sessions and cache hits haven't been compared with other agents yet.
 
 ## Install
 
+macOS and Linux:
+
 ```sh
-# macOS, Linux
 curl -fsSL https://raw.githubusercontent.com/DmitriyGolub/wick/main/install.sh | sh
+```
 
-# Homebrew
+Windows:
+
+```powershell
+powershell -ExecutionPolicy ByPass -c "irm https://raw.githubusercontent.com/DmitriyGolub/wick/main/install.ps1 | iex"
+```
+
+Homebrew:
+
+```sh
 brew install DmitriyGolub/tap/wick
+```
 
-# Windows (PowerShell)
-irm https://raw.githubusercontent.com/DmitriyGolub/wick/main/install.ps1 | iex
+From source, needs Rust:
 
-# From source
+```sh
 cargo install --git https://github.com/DmitriyGolub/wick wick-cli
 ```
+
+Archives for macOS, Linux (x86_64, arm64) and Windows are on the [releases page](https://github.com/DmitriyGolub/wick/releases).
 
 ## Start
 
@@ -66,7 +102,7 @@ Without `-m`, wick takes `model` from `~/.config/wick/config.toml` or the first 
 
 ## Permissions
 
-wick asks before anything that can change your project. Reading files and commands like `ls`, `git status` or `rg` run without asking. Modes, rules and `--dangerously-skip-permissions` are described in [docs/permissions.md](docs/permissions.md).
+wick asks before anything that can change your project. Reading files and commands like `ls`, `git status` or `rg` run without asking. Modes, rules and `--no-ask` are in [docs/permissions.md](docs/permissions.md).
 
 ## Development
 

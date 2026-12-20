@@ -6,8 +6,7 @@ Options:
   -p, --print <PROMPT>   run one prompt without the interface and print the answer
   -m, --model <MODEL>    provider/model, for example ollama/qwen3-coder or openrouter/qwen/qwen3-coder
       --mode <MODE>      ask (default), auto-edit, plan or yolo
-      --dangerously-skip-permissions
-                         run every tool call without asking (same as --mode yolo)
+      --no-ask           run every tool call without asking (same as --mode yolo)
       --json             print one JSON object with the answer, usage and session path
   -h, --help             print this help
   -V, --version          print the version
@@ -47,7 +46,7 @@ pub fn parse(arguments: &[String]) -> Result<Command, String> {
             "-p" | "--print" => options.prompt = Some(value(word)?),
             "-m" | "--model" => options.model = Some(value(word)?),
             "--mode" => options.mode = Some(value(word)?),
-            "--dangerously-skip-permissions" | "--yolo" => options.mode = Some("yolo".into()),
+            "--no-ask" => options.mode = Some("yolo".into()),
             "--json" => options.json = true,
             other if other.starts_with('-') => {
                 return Err(format!("unknown option {other}; see wick --help"));
@@ -79,7 +78,7 @@ mod tests {
         assert!(options.json);
         assert!(parse(&words("--nope")).is_err());
         assert_eq!(parse(&[]), Ok(Command::Welcome));
-        let Ok(Command::Run(options)) = parse(&words("--dangerously-skip-permissions -p x")) else {
+        let Ok(Command::Run(options)) = parse(&words("--no-ask -p x")) else {
             panic!()
         };
         assert_eq!(options.mode.as_deref(), Some("yolo"));
