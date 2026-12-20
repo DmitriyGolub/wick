@@ -78,7 +78,7 @@ fn search(interface: &mut Interface, key: &KeyEvent) -> bool {
 }
 
 fn edit(interface: &mut Interface, key: &KeyEvent) {
-    if search(interface, key) {
+    if search(interface, key) || interface.complete(key) {
         return;
     }
     let control = key.modifiers.contains(KeyModifiers::CONTROL);

@@ -27,6 +27,8 @@ pub struct Screen {
     frame: Vec<u8>,
     drawn_widths: Vec<usize>,
     drawn_cursor: (usize, usize),
+    drawn_lines: Vec<String>,
+    drawn_width: usize,
 }
 
 impl Screen {
@@ -36,12 +38,26 @@ impl Screen {
             frame: Vec::new(),
             drawn_widths: Vec::new(),
             drawn_cursor: (0, 0),
+            drawn_lines: Vec::new(),
+            drawn_width: 0,
         }
     }
 
     /// Prints finished lines above the live area, then draws the live area under them.
     pub fn draw(&mut self, finished: &[String], live: &Live) {
         let width = terminal_width();
+        let unchanged = finished.is_empty()
+            && width == self.drawn_width
+            && live.lines == self.drawn_lines
+            && (
+                live.cursor_row,
+                live.cursor_column.min(width.saturating_sub(1)),
+            ) == self.drawn_cursor;
+        if unchanged {
+            return;
+        }
+        live.lines.clone_into(&mut self.drawn_lines);
+        self.drawn_width = width;
         self.frame.extend_from_slice(SYNC_BEGIN);
         self.erase(width);
         for line in finished {
@@ -76,6 +92,7 @@ impl Screen {
         let _ = self.out.flush();
         self.frame.clear();
         self.drawn_widths.clear();
+        self.drawn_lines.clear();
         self.drawn_cursor = (0, 0);
     }
 

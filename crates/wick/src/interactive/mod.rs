@@ -2,6 +2,7 @@
 
 mod clipboard;
 mod commands;
+mod completion;
 mod editor;
 mod external;
 mod host;
@@ -91,6 +92,8 @@ struct Interface {
     model_choices: Vec<String>,
     compacting: bool,
     queued: Vec<String>,
+    completion_index: usize,
+    completion_closed_at: Option<String>,
     images: Vec<wick_wire::BlobRef>,
     history_before_turn: usize,
     last_prompt: String,
@@ -215,6 +218,8 @@ impl Interface {
             model_choices: Vec::new(),
             compacting: false,
             queued: Vec::new(),
+            completion_index: 0,
+            completion_closed_at: None,
             images: Vec::new(),
             history_before_turn: 0,
             last_prompt: String::new(),

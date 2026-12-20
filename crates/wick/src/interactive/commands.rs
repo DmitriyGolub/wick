@@ -10,24 +10,9 @@ use crate::render;
 use crate::style::Color;
 use wick_agent::session::{self as sessions, LISTED};
 
-const HELP: [&str; 17] = [
+const KEYS: [&str; 2] = [
     "Enter sends · Shift+Enter or Ctrl+J new line · ↑ ↓ history · Ctrl+G opens $EDITOR",
     "Esc stops the turn · Ctrl+C clears the input, then quits · Shift+Tab switches the mode",
-    "/new           start a new conversation",
-    "/resume [N]    list earlier conversations here, or continue number N",
-    "/undo [N]      take back the last turn, or N turns: messages and file changes",
-    "/compact       fold older turns: keep the words, drop tool output",
-    "/compact summary  let the model summarize the conversation instead",
-    "/model [NAME]  list the server's models, or switch to NAME or a number",
-    "/plan          plan without changing anything; again to go back",
-    "/status        model, mode, tokens and the session file",
-    "/skills        the skills found here and in your home folder",
-    "/NAME [TEXT]   start the skill NAME, with TEXT as its arguments",
-    "/help          this list",
-    "/quit          leave (Ctrl+D also works)",
-    "",
-    "wick -c continues the last conversation, wick -r ID a chosen one",
-    "",
 ];
 /// Newest turns kept word for word when compacting, as Codex (20 000 tokens of user messages)
 /// and pi (`keepRecentTokens` 20 000) do; at most a quarter of a small window.
@@ -58,7 +43,7 @@ pub fn run(interface: &mut Interface, line: &str) {
     }
     match name {
         "/quit" | "/exit" | "/q" => interface.quit = true,
-        "/help" => HELP.iter().for_each(|line| interface.say(line)),
+        "/help" => help(interface),
         "/new" => new_conversation(interface),
         "/status" => status(interface),
         "/resume" => resume(interface, argument),
@@ -85,6 +70,23 @@ impl Interface {
         let line = format!("  {}", self.painter.paint(Color::Dim, text));
         self.finished.push(line);
     }
+}
+
+fn help(interface: &mut Interface) {
+    for line in KEYS {
+        interface.say(line);
+    }
+    for (usage, hint) in super::completion::COMMANDS {
+        interface.say(&format!("{usage:<17}{hint}"));
+    }
+    interface.say(&format!(
+        "{:<17}start the skill NAME, with TEXT as its arguments",
+        "/NAME [TEXT]"
+    ));
+    interface.say("");
+    interface.say("type / for a list that narrows as you type · Tab completes, Enter runs");
+    interface.say("wick -c continues the last conversation, wick -r ID a chosen one");
+    interface.finished.push(String::new());
 }
 
 fn new_conversation(interface: &mut Interface) {

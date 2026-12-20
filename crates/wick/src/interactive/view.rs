@@ -55,6 +55,7 @@ pub fn live(interface: &Interface) -> Live {
             painter.paint(Color::Amber, news)
         ));
     }
+    lines.extend(choice_lines(interface));
     let rule = painter.paint(Color::Stem, &RULE.repeat(width.saturating_sub(1)));
     lines.push(rule.clone());
     let cursor_row = lines.len();
@@ -67,6 +68,37 @@ pub fn live(interface: &Interface) -> Live {
         cursor_row,
         cursor_column,
     }
+}
+
+/// The `/` list above the input, the picked line marked.
+fn choice_lines(interface: &Interface) -> Vec<String> {
+    let painter = interface.painter;
+    let choices = interface.choices();
+    let selected = interface
+        .completion_index
+        .min(choices.len().saturating_sub(1));
+    let widest = choices
+        .iter()
+        .map(|choice| choice.name.chars().count())
+        .max()
+        .unwrap_or(0);
+    choices
+        .iter()
+        .enumerate()
+        .map(|(index, choice)| {
+            let name = format!("{:<widest$}", choice.name);
+            if index == selected {
+                format!(
+                    "{} {}  {}",
+                    painter.paint(Color::Leaf, "›"),
+                    painter.bold(Some(Color::Leaf), &name),
+                    painter.paint(Color::Dim, &choice.hint)
+                )
+            } else {
+                format!("  {name}  {}", painter.paint(Color::Dim, &choice.hint))
+            }
+        })
+        .collect()
 }
 
 fn status_line(interface: &Interface) -> Option<String> {
