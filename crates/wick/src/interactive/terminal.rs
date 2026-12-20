@@ -20,6 +20,7 @@ static ENHANCED: AtomicBool = AtomicBool::new(false);
 
 /// How long the interface has to wind down after SIGTERM or SIGHUP before the terminal is
 /// restored from the signal thread.
+#[cfg(unix)]
 const SIGNAL_GRACE: Duration = Duration::from_secs(2);
 
 /// A turn at least this long ends with a desktop notification (OSC 9), for a user who looked away.
