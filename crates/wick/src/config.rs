@@ -330,6 +330,11 @@ pub fn load(path: &Path) -> Result<Config, String> {
     }
 }
 
+/// The user config for work that started after `prepare` already refused a broken file.
+pub fn load_or_default() -> Config {
+    load(&crate::paths::Paths::detect().config_file()).unwrap_or_default()
+}
+
 impl Config {
     /// `hook_files` with `~/` expanded; a relative path is an error that names it.
     pub fn hook_paths(&self, home: &Path) -> Result<Vec<PathBuf>, String> {

@@ -44,7 +44,7 @@ pub fn command(interface: &mut Interface, wanted: Option<&str>) {
     let filter = wanted.map(str::to_owned);
     interface.say("asking the providers for their models…");
     std::thread::spawn(move || {
-        let config = crate::config::load(&Paths::detect().config_file()).unwrap_or_default();
+        let config = crate::config::load_or_default();
         let mut reachable = crate::providers::reachable(&config);
         if !reachable
             .iter()
@@ -225,7 +225,7 @@ fn switch(interface: &mut Interface, name: &str) {
         interface.say("wait for the turn to end");
         return;
     };
-    let config = crate::config::load(&Paths::detect().config_file()).unwrap_or_default();
+    let config = crate::config::load_or_default();
     let provider = name.split('/').next().unwrap_or_default();
     session.agent.cache.expect("the model was switched");
     if crate::providers::is_known(provider, &config) {
@@ -261,7 +261,7 @@ fn remember(config: &Config, provider: &str, model: &str) {
 /// Learns the model's context size, from the config, the server or the family, and whether it
 /// takes images; the server is asked in the background.
 pub fn detect_window(interface: &mut Interface) {
-    let config = crate::config::load(&Paths::detect().config_file()).unwrap_or_default();
+    let config = crate::config::load_or_default();
     interface.compact_at = config.limits.compact_at;
     interface.sees_images = None;
     let Some(session) = interface.session.as_ref() else {

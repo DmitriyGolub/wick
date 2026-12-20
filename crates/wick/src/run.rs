@@ -111,7 +111,7 @@ fn price_in_background(agent: &Agent) -> std::thread::JoinHandle<Option<Price>> 
     let client = agent.client.clone();
     let target = agent.target.clone();
     std::thread::spawn(move || {
-        let config = config::load(&Paths::detect().config_file()).unwrap_or_default();
+        let config = crate::config::load_or_default();
         pricing::find_price(&client, &target, &config)
     })
 }

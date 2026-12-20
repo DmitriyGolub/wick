@@ -7,7 +7,6 @@ use wick_agent::bus::Answer;
 use super::Interface;
 use super::host::Message;
 use crate::auth;
-use crate::paths::Paths;
 use crate::remote::{Choice, Incoming, PAIRING_TIME, POLL_SECONDS, Remote, Settings};
 
 const PHONE_MODES: [&str; 3] = ["ask", "auto-edit", "plan"];
@@ -40,7 +39,7 @@ pub fn start(interface: &mut Interface) {
         );
         return;
     };
-    let config = crate::config::load(&Paths::detect().config_file()).unwrap_or_default();
+    let config = crate::config::load_or_default();
     let settings = Settings {
         api: config.remote.api_url,
         token,
