@@ -181,12 +181,6 @@ fn mode(interface: &mut Interface, wanted: &str) {
         interface.reply("wait for the turn to end");
         return;
     }
-    if wanted == "plan" && interface.modes.current != "plan" {
-        interface
-            .modes
-            .current
-            .clone_into(&mut interface.modes.before_plan);
-    }
     interface.set_mode(wanted.to_owned());
     let text = format!("mode is now {}", interface.modes.current);
     interface.reply(&text);

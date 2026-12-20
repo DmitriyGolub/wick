@@ -17,13 +17,12 @@ impl Interface {
         let next = if self.modes.current == "plan" {
             std::mem::take(&mut self.modes.before_plan)
         } else {
-            self.modes.current.clone_into(&mut self.modes.before_plan);
             "plan".to_owned()
         };
         self.set_mode(if next.is_empty() { "ask".into() } else { next });
     }
 
-    /// `/mode` shows the mode, `/mode NAME` switches to it; plan remembers the mode before it.
+    /// `/mode` shows the mode, `/mode NAME` switches to it.
     pub(super) fn mode_command(&mut self, wanted: Option<&str>) {
         let Some(wanted) = wanted else {
             let text = format!(
@@ -38,9 +37,6 @@ impl Interface {
                 "unknown mode {wanted}; use ask, auto-edit, plan or yolo"
             ));
             return;
-        }
-        if wanted == "plan" && self.modes.current != "plan" {
-            self.modes.current.clone_into(&mut self.modes.before_plan);
         }
         self.set_mode(wanted.to_owned());
     }
@@ -71,12 +67,10 @@ impl Interface {
     pub(super) fn cycle_mode(&mut self) {
         let position = CYCLE.iter().position(|mode| *mode == self.modes.current);
         let next = position.map_or(CYCLE[0], |index| CYCLE[(index + 1) % CYCLE.len()]);
-        if next == "plan" {
-            self.modes.current.clone_into(&mut self.modes.before_plan);
-        }
         self.set_mode(next.to_owned());
     }
 
+    /// Switches the agent to `mode`; going into plan remembers the mode to go back to.
     pub(super) fn set_mode(&mut self, mode: String) {
         let Some(session) = self.session.as_mut() else {
             self.say("wait for the turn to end");
@@ -86,7 +80,11 @@ impl Interface {
             return;
         };
         session.agent.permissions.mode = parsed;
-        self.modes.current = mode;
+        if parsed == Mode::Plan && self.modes.current != "plan" {
+            self.modes.before_plan = std::mem::replace(&mut self.modes.current, mode);
+        } else {
+            self.modes.current = mode;
+        }
         if parsed == Mode::Plan {
             self.say(
                 "plan mode: wick reads and plans, changes nothing · /plan or Shift+Tab leaves it",
