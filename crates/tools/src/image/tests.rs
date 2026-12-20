@@ -1,4 +1,3 @@
-use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpListener;
 use std::sync::Arc;
 use std::thread::JoinHandle;
@@ -9,41 +8,17 @@ use serde_json::json;
 use wick_wire::MediaApi;
 
 use super::*;
+use wick_wire::fake_server::{Response, Seen, serve};
 
 const PNG: &[u8] = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0\x04\0\0\0\x03\0rest";
 const JPEG: &[u8] = b"\xff\xd8\xff\xe0jpeg";
 
-/// A Draw Things stand-in that answers one request with `image` and hands back the body.
-fn fake_drawthings(image: &'static [u8]) -> (String, JoinHandle<Value>) {
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let address = format!("http://{}", listener.local_addr().unwrap());
-    let server = std::thread::spawn(move || {
-        let (stream, _) = listener.accept().unwrap();
-        let mut reader = BufReader::new(stream.try_clone().unwrap());
-        let mut length = 0;
-        loop {
-            let mut line = String::new();
-            reader.read_line(&mut line).unwrap();
-            if let Some(value) = line.to_lowercase().strip_prefix("content-length:") {
-                length = value.trim().parse().unwrap();
-            }
-            if line == "\r\n" {
-                break;
-            }
-        }
-        let mut body = vec![0; length];
-        reader.read_exact(&mut body).unwrap();
-        let answer = json!({"images": [STANDARD.encode(image)]}).to_string();
-        let mut stream = stream;
-        write!(
-            stream,
-            "HTTP/1.1 200 OK\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{answer}",
-            answer.len()
-        )
-        .unwrap();
-        serde_json::from_slice(&body).unwrap()
-    });
-    (address, server)
+/// A Draw Things stand-in that answers one request with `image` and hands back the request.
+fn fake_drawthings(image: &'static [u8]) -> (String, JoinHandle<Vec<Seen>>) {
+    serve(vec![Response::json(
+        200,
+        &json!({"images": [STANDARD.encode(image)]}),
+    )])
 }
 
 fn setup(base_url: &str) -> (tempfile::TempDir, ToolContext) {
@@ -87,7 +62,7 @@ fn saves_the_image_in_the_project_and_returns_it() {
     assert_eq!(media_type, "image/png");
     let copy = directory.path().join(".blobs").join(&data.0);
     assert_eq!(std::fs::read(copy).unwrap(), PNG);
-    assert_eq!(server.join().unwrap()["width"], 512);
+    assert_eq!(server.join().unwrap()[0].json()["width"], 512);
 }
 
 #[test]
@@ -99,7 +74,7 @@ fn edits_a_project_image() {
         json!({"prompt": "make it blue", "path": "out.png", "input_images": ["in.png"]});
     let output = run(&arguments, &context);
     assert!(!output.is_error, "{}", output.text);
-    let body = server.join().unwrap();
+    let body = server.join().unwrap()[0].json();
     assert_eq!(body["init_images"][0], STANDARD.encode(PNG));
     assert_eq!(body["strength"], 0.9);
 }

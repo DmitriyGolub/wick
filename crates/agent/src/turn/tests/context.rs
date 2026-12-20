@@ -1,0 +1,149 @@
+use serde_json::json;
+use wick_wire::ContentBlock;
+
+use super::*;
+
+#[test]
+fn compaction_replaces_history_with_the_summary_and_keeps_the_tool_list() {
+    let (address, server) = fake_model(vec![text_reply("Goal: fix calc. Done: removed + 1.")]);
+    let mut agent = agent(address, Mode::Ask);
+    agent.tools = vec![wick_wire::ToolSpec {
+        name: "read".into(),
+        description: "read a file".into(),
+        parameters: json!({"type": "object"}),
+    }];
+    agent.history = vec![
+        Message::user_text("fix calc"),
+        Message::user_text("and test it"),
+    ];
+    let compaction = agent.compact(0).unwrap();
+    assert_eq!(agent.history.len(), 2);
+    assert!(compaction.after > 0);
+    let Some(ContentBlock::Text { text }) = agent.history[0].content.first() else {
+        panic!("no summary")
+    };
+    assert!(text.ends_with("Goal: fix calc. Done: removed + 1."));
+    let requests = server.join().unwrap();
+    assert_eq!(requests[0]["tools"][0]["function"]["name"], "read");
+}
+
+fn call_and_result(id: &str, path: &str, output: &str) -> [Message; 2] {
+    [
+        Message {
+            role: wick_wire::Role::Assistant,
+            content: vec![ContentBlock::ToolCall {
+                id: id.into(),
+                name: "read".into(),
+                arguments: json!({"path": path}),
+            }],
+        },
+        Message {
+            role: wick_wire::Role::User,
+            content: vec![ContentBlock::ToolResult {
+                call_id: id.into(),
+                content: vec![ContentBlock::Text {
+                    text: output.into(),
+                }],
+                is_error: false,
+            }],
+        },
+    ]
+}
+
+#[test]
+fn old_tool_outputs_are_cleared_but_the_last_two_turns_stay_whole() {
+    let mut agent = agent("http://unused".into(), Mode::Ask);
+    let long = "x".repeat(4000);
+    agent.history.push(Message::user_text("first"));
+    agent.history.extend(call_and_result("c1", "a.rs", &long));
+    agent.history.push(Message::user_text("second"));
+    agent.history.extend(call_and_result("c2", "b.rs", &long));
+    agent.history.push(Message::user_text("third"));
+    agent.history.extend(call_and_result("c3", "c.rs", &long));
+    assert_eq!(agent.mask_old_outputs(0, 5000), crate::Masked::default());
+    let masked = agent.mask_old_outputs(0, 500);
+    assert_eq!((masked.outputs, masked.tokens), (1, 1000));
+    let Some(ContentBlock::ToolResult { content, .. }) = agent.history[2].content.first() else {
+        panic!("no result")
+    };
+    assert_eq!(
+        content,
+        &[ContentBlock::Text {
+            text: "[output cleared to save context: read a.rs; call the tool again to see it]"
+                .into()
+        }]
+    );
+    assert_eq!(agent.mask_old_outputs(0, 1), crate::Masked::default());
+}
+
+#[test]
+fn loaded_skills_are_not_cleared() {
+    let mut agent = agent("http://unused".into(), Mode::Ask);
+    let long = "x".repeat(4000);
+    agent.history.push(Message::user_text("first"));
+    let mut skill = call_and_result("s1", "", &long);
+    if let ContentBlock::ToolCall {
+        name, arguments, ..
+    } = &mut skill[0].content[0]
+    {
+        *name = "skill".into();
+        *arguments = json!({"name": "pdf"});
+    }
+    agent.history.extend(skill);
+    agent.history.push(Message::user_text("second"));
+    agent.history.push(Message::user_text("third"));
+    assert_eq!(agent.mask_old_outputs(0, 1), crate::Masked::default());
+}
+
+#[test]
+fn compaction_keeps_the_newest_turns_word_for_word() {
+    let (address, server) = fake_model(vec![text_reply("Summary.")]);
+    let mut agent = agent(address, Mode::Ask);
+    agent.history.push(Message::user_text("old request"));
+    agent
+        .history
+        .extend(call_and_result("c1", "a.rs", &"y".repeat(4000)));
+    agent.history.push(Message::user_text("new request"));
+    agent.compact(100).unwrap();
+    assert_eq!(agent.history.len(), 3);
+    assert_eq!(agent.history[2], Message::user_text("new request"));
+    let requests = server.join().unwrap();
+    let sent = requests[0]["messages"].to_string();
+    assert!(sent.contains(&"y".repeat(4000)) && !sent.contains("new request"));
+}
+
+#[test]
+fn folding_keeps_words_drops_outputs_and_folds_again_without_loss() {
+    let mut agent = agent("http://unused".into(), Mode::Ask);
+    agent
+        .history
+        .push(Message::user_text("use tabs, never spaces"));
+    agent
+        .history
+        .extend(call_and_result("c1", "a.rs", &"z".repeat(4000)));
+    agent.history.push(Message {
+        role: wick_wire::Role::Assistant,
+        content: vec![ContentBlock::Text {
+            text: "a.rs uses spaces.".into(),
+        }],
+    });
+    agent.history.push(Message::user_text("now fix b.rs"));
+    let folded = agent.fold(30).unwrap();
+    assert!(folded.after < folded.before);
+    let ContentBlock::Text { text } = &agent.history[0].content[0] else {
+        panic!("no record")
+    };
+    assert!(text.contains("User: use tabs, never spaces"));
+    assert!(text.contains("[read a.rs]"));
+    assert!(text.contains("You: a.rs uses spaces."));
+    assert!(!text.contains("zzzz"));
+    assert_eq!(agent.history[2], Message::user_text("now fix b.rs"));
+
+    agent.history.push(Message::user_text("and c.rs"));
+    agent.fold(5).unwrap();
+    let ContentBlock::Text { text } = &agent.history[0].content[0] else {
+        panic!("no record")
+    };
+    assert!(text.contains("User: use tabs, never spaces") && text.contains("User: now fix b.rs"));
+    assert_eq!(text.matches(super::fold::FOLD_HEADER).count(), 1);
+}

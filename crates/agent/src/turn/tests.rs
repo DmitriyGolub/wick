@@ -1,12 +1,13 @@
 use std::fmt::Write as _;
-use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpListener;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
+use std::thread::JoinHandle;
 use std::time::Duration;
 
 use serde_json::{Value, json};
+use wick_wire::fake_server::{Response, Seen, serve};
 use wick_wire::{Client, ContentBlock, Endpoint, Usage};
 
 use super::*;
@@ -14,44 +15,22 @@ use crate::hooks::HookState;
 use crate::permissions::{Mode, Permissions};
 
 /// A model server that answers each request with the next canned SSE body.
-pub(super) fn fake_model(replies: Vec<String>) -> (String, std::thread::JoinHandle<Vec<Value>>) {
-    fake_http(
-        replies
-            .into_iter()
-            .map(|reply| format!("HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\nconnection: close\r\n\r\n{reply}"))
-            .collect(),
-    )
+pub(super) fn fake_model(replies: Vec<String>) -> (String, JoinHandle<Vec<Value>>) {
+    fake_http(replies.into_iter().map(Response::events).collect())
 }
 
-/// A server that answers each request with the next whole HTTP response.
-fn fake_http(responses: Vec<String>) -> (String, std::thread::JoinHandle<Vec<Value>>) {
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let address = format!("http://{}", listener.local_addr().unwrap());
-    let server = std::thread::spawn(move || {
-        let mut requests = Vec::new();
-        for response in responses {
-            let (stream, _) = listener.accept().unwrap();
-            let mut reader = BufReader::new(stream.try_clone().unwrap());
-            let mut length = 0;
-            loop {
-                let mut line = String::new();
-                reader.read_line(&mut line).unwrap();
-                if let Some(value) = line.to_lowercase().strip_prefix("content-length:") {
-                    length = value.trim().parse().unwrap();
-                }
-                if line == "\r\n" {
-                    break;
-                }
-            }
-            let mut body = vec![0; length];
-            reader.read_exact(&mut body).unwrap();
-            requests.push(serde_json::from_slice(&body).unwrap());
-            let mut stream = stream;
-            stream.write_all(response.as_bytes()).unwrap();
-        }
-        requests
+/// A server that answers each request with the next answer and hands back the request bodies.
+pub(super) fn fake_http(answers: Vec<Response>) -> (String, JoinHandle<Vec<Value>>) {
+    let (address, server) = serve(answers);
+    let bodies = std::thread::spawn(move || {
+        server
+            .join()
+            .unwrap_or_default()
+            .iter()
+            .map(Seen::json)
+            .collect()
     });
-    (address, server)
+    (address, bodies)
 }
 
 pub(super) fn sse(chunks: &[Value]) -> String {
@@ -230,37 +209,13 @@ fn a_reply_with_only_thinking_gets_a_nudge_instead_of_ending_the_turn() {
 }
 
 #[test]
-fn compaction_replaces_history_with_the_summary_and_keeps_the_tool_list() {
-    let (address, server) = fake_model(vec![text_reply("Goal: fix calc. Done: removed + 1.")]);
-    let mut agent = agent(address, Mode::Ask);
-    agent.tools = vec![wick_wire::ToolSpec {
-        name: "read".into(),
-        description: "read a file".into(),
-        parameters: json!({"type": "object"}),
-    }];
-    agent.history = vec![
-        Message::user_text("fix calc"),
-        Message::user_text("and test it"),
-    ];
-    let compaction = agent.compact(0).unwrap();
-    assert_eq!(agent.history.len(), 2);
-    assert!(compaction.after > 0);
-    let Some(ContentBlock::Text { text }) = agent.history[0].content.first() else {
-        panic!("no summary")
-    };
-    assert!(text.ends_with("Goal: fix calc. Done: removed + 1."));
-    let requests = server.join().unwrap();
-    assert_eq!(requests[0]["tools"][0]["function"]["name"], "read");
-}
-
-#[test]
 fn a_rate_limit_is_retried_after_the_wait_the_server_asks_for() {
     let answer =
         sse(&[json!({"choices": [{"delta": {"content": "done"}, "finish_reason": "stop"}]})]);
     let (address, server) = fake_http(vec![
-        "HTTP/1.1 429 Too Many Requests\r\nretry-after: 0\r\ncontent-length: 4\r\nconnection: close\r\n\r\nbusy".into(),
-        "HTTP/1.1 503 Service Unavailable\r\nretry-after-ms: 10\r\ncontent-length: 0\r\nconnection: close\r\n\r\n".into(),
-        format!("HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\nconnection: close\r\n\r\n{answer}"),
+        Response::new(429, "text/plain", "busy").with_header("retry-after", "0"),
+        Response::new(503, "text/plain", "").with_header("retry-after-ms", "10"),
+        Response::events(answer),
     ]);
     let mut agent = agent(address, Mode::Ask);
     let mut host = RecordingHost {
@@ -300,127 +255,6 @@ fn stopping_does_not_wait_for_a_silent_server() {
     assert_eq!(agent.run_turn("hi", &mut host), TurnEnd::Cancelled);
     assert!(started.elapsed() < Duration::from_secs(1));
     assert_eq!(agent.history, Vec::<Message>::new());
-}
-
-fn call_and_result(id: &str, path: &str, output: &str) -> [Message; 2] {
-    [
-        Message {
-            role: wick_wire::Role::Assistant,
-            content: vec![ContentBlock::ToolCall {
-                id: id.into(),
-                name: "read".into(),
-                arguments: json!({"path": path}),
-            }],
-        },
-        Message {
-            role: wick_wire::Role::User,
-            content: vec![ContentBlock::ToolResult {
-                call_id: id.into(),
-                content: vec![ContentBlock::Text {
-                    text: output.into(),
-                }],
-                is_error: false,
-            }],
-        },
-    ]
-}
-
-#[test]
-fn old_tool_outputs_are_cleared_but_the_last_two_turns_stay_whole() {
-    let mut agent = agent("http://unused".into(), Mode::Ask);
-    let long = "x".repeat(4000);
-    agent.history.push(Message::user_text("first"));
-    agent.history.extend(call_and_result("c1", "a.rs", &long));
-    agent.history.push(Message::user_text("second"));
-    agent.history.extend(call_and_result("c2", "b.rs", &long));
-    agent.history.push(Message::user_text("third"));
-    agent.history.extend(call_and_result("c3", "c.rs", &long));
-    assert_eq!(agent.mask_old_outputs(0, 5000), crate::Masked::default());
-    let masked = agent.mask_old_outputs(0, 500);
-    assert_eq!((masked.outputs, masked.tokens), (1, 1000));
-    let Some(ContentBlock::ToolResult { content, .. }) = agent.history[2].content.first() else {
-        panic!("no result")
-    };
-    assert_eq!(
-        content,
-        &[ContentBlock::Text {
-            text: "[output cleared to save context: read a.rs; call the tool again to see it]"
-                .into()
-        }]
-    );
-    assert_eq!(agent.mask_old_outputs(0, 1), crate::Masked::default());
-}
-
-#[test]
-fn loaded_skills_are_not_cleared() {
-    let mut agent = agent("http://unused".into(), Mode::Ask);
-    let long = "x".repeat(4000);
-    agent.history.push(Message::user_text("first"));
-    let mut skill = call_and_result("s1", "", &long);
-    if let ContentBlock::ToolCall {
-        name, arguments, ..
-    } = &mut skill[0].content[0]
-    {
-        *name = "skill".into();
-        *arguments = json!({"name": "pdf"});
-    }
-    agent.history.extend(skill);
-    agent.history.push(Message::user_text("second"));
-    agent.history.push(Message::user_text("third"));
-    assert_eq!(agent.mask_old_outputs(0, 1), crate::Masked::default());
-}
-
-#[test]
-fn compaction_keeps_the_newest_turns_word_for_word() {
-    let (address, server) = fake_model(vec![text_reply("Summary.")]);
-    let mut agent = agent(address, Mode::Ask);
-    agent.history.push(Message::user_text("old request"));
-    agent
-        .history
-        .extend(call_and_result("c1", "a.rs", &"y".repeat(4000)));
-    agent.history.push(Message::user_text("new request"));
-    agent.compact(100).unwrap();
-    assert_eq!(agent.history.len(), 3);
-    assert_eq!(agent.history[2], Message::user_text("new request"));
-    let requests = server.join().unwrap();
-    let sent = requests[0]["messages"].to_string();
-    assert!(sent.contains(&"y".repeat(4000)) && !sent.contains("new request"));
-}
-
-#[test]
-fn folding_keeps_words_drops_outputs_and_folds_again_without_loss() {
-    let mut agent = agent("http://unused".into(), Mode::Ask);
-    agent
-        .history
-        .push(Message::user_text("use tabs, never spaces"));
-    agent
-        .history
-        .extend(call_and_result("c1", "a.rs", &"z".repeat(4000)));
-    agent.history.push(Message {
-        role: wick_wire::Role::Assistant,
-        content: vec![ContentBlock::Text {
-            text: "a.rs uses spaces.".into(),
-        }],
-    });
-    agent.history.push(Message::user_text("now fix b.rs"));
-    let folded = agent.fold(30).unwrap();
-    assert!(folded.after < folded.before);
-    let ContentBlock::Text { text } = &agent.history[0].content[0] else {
-        panic!("no record")
-    };
-    assert!(text.contains("User: use tabs, never spaces"));
-    assert!(text.contains("[read a.rs]"));
-    assert!(text.contains("You: a.rs uses spaces."));
-    assert!(!text.contains("zzzz"));
-    assert_eq!(agent.history[2], Message::user_text("now fix b.rs"));
-
-    agent.history.push(Message::user_text("and c.rs"));
-    agent.fold(5).unwrap();
-    let ContentBlock::Text { text } = &agent.history[0].content[0] else {
-        panic!("no record")
-    };
-    assert!(text.contains("User: use tabs, never spaces") && text.contains("User: now fix b.rs"));
-    assert_eq!(text.matches(super::fold::FOLD_HEADER).count(), 1);
 }
 
 #[test]
@@ -544,4 +378,5 @@ fn a_loaded_skill_allows_its_tools_for_the_rest_of_the_turn() {
     server.join().unwrap();
 }
 
+mod context;
 mod recovery;

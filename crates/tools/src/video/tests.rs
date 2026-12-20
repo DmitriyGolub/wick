@@ -1,4 +1,3 @@
-use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpListener;
 use std::sync::OnceLock;
 use std::sync::atomic::Ordering;
@@ -9,6 +8,7 @@ use wick_wire::MediaApi;
 
 use super::*;
 use crate::{Media, approval_note};
+use wick_wire::fake_server::{Response, Seen, serve};
 
 /// The start of an MP4: `ftyp`, then `mvhd` with 4000 ticks at 1000 a second.
 fn mp4() -> Vec<u8> {
@@ -25,43 +25,13 @@ fn mp4() -> Vec<u8> {
 }
 
 /// An `OpenRouter` stand-in: answers each request in turn and hands back the request lines.
-fn fake_openrouter(answers: Vec<Vec<u8>>) -> (String, JoinHandle<Vec<String>>) {
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let address = format!("http://{}", listener.local_addr().unwrap());
-    let server = std::thread::spawn(move || {
+fn fake_openrouter(answers: Vec<Vec<u8>>) -> (String, JoinHandle<Vec<Seen>>) {
+    serve(
         answers
             .into_iter()
-            .map(|answer| {
-                let (stream, _) = listener.accept().unwrap();
-                let mut reader = BufReader::new(stream.try_clone().unwrap());
-                let mut request_line = String::new();
-                reader.read_line(&mut request_line).unwrap();
-                let mut length = 0;
-                loop {
-                    let mut line = String::new();
-                    reader.read_line(&mut line).unwrap();
-                    if let Some(value) = line.to_lowercase().strip_prefix("content-length:") {
-                        length = value.trim().parse().unwrap();
-                    }
-                    if line == "\r\n" {
-                        break;
-                    }
-                }
-                let mut body = vec![0; length];
-                reader.read_exact(&mut body).unwrap();
-                let mut stream = stream;
-                write!(
-                    stream,
-                    "HTTP/1.1 200 OK\r\ncontent-length: {}\r\nconnection: close\r\n\r\n",
-                    answer.len()
-                )
-                .unwrap();
-                stream.write_all(&answer).unwrap();
-                request_line.trim().to_owned()
-            })
-            .collect()
-    });
-    (address, server)
+            .map(|answer| Response::new(200, "application/octet-stream", answer))
+            .collect(),
+    )
 }
 
 fn job_answers(video: Vec<u8>) -> Vec<Vec<u8>> {
@@ -122,7 +92,10 @@ fn saves_the_video_as_mp4_in_the_project() {
         std::fs::read(context.root.join("clips/fox.mp4")).unwrap(),
         mp4()
     );
-    assert_eq!(requests[2], "GET /videos/job1/content?index=0 HTTP/1.1");
+    assert_eq!(
+        requests[2].request_line,
+        "GET /videos/job1/content?index=0 HTTP/1.1"
+    );
     assert_eq!(*context.progress.lock().unwrap(), "");
     assert_eq!(output.images, []);
 }

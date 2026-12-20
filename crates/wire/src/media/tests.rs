@@ -1,7 +1,7 @@
 use serde_json::json;
 
 use super::*;
-use crate::fake_server::{json as answer, serve};
+use crate::fake_server::{Response, serve};
 
 #[test]
 fn families_decide_without_a_list() {
@@ -35,11 +35,11 @@ fn families_decide_without_a_list() {
 #[test]
 fn openrouter_lists_image_and_video_models_with_prices() {
     let (address, server) = serve(vec![
-        answer(
+        Response::json(
             200,
             &json!({"data": [{"id": "google/gemini-3.1-flash-image"}, {"id": "openai/gpt-image-2"}]}),
         ),
-        answer(
+        Response::json(
             200,
             &json!({"data": [
                 {"id": "google/veo-3.1", "pricing_skus": {"duration_seconds_with_audio": "0.40"}},
@@ -88,11 +88,11 @@ fn openrouter_lists_image_and_video_models_with_prices() {
 #[test]
 fn gemini_follows_pages_and_sorts_by_family() {
     let (address, server) = serve(vec![
-        answer(
+        Response::json(
             200,
             &json!({"models": [{"name": "models/gemini-3-pro"}, {"name": "models/gemini-3.1-flash-image"}], "nextPageToken": "two"}),
         ),
-        answer(
+        Response::json(
             200,
             &json!({"models": [{"name": "models/gemini-omni-1.2-flash"}]}),
         ),
@@ -118,7 +118,7 @@ fn gemini_follows_pages_and_sorts_by_family() {
 
 #[test]
 fn openai_picks_the_newest_image_model_when_the_default_is_missing() {
-    let (address, server) = serve(vec![answer(
+    let (address, server) = serve(vec![Response::json(
         200,
         &json!({"data": [{"id": "gpt-5.5"}, {"id": "gpt-image-1"}, {"id": "gpt-image-2"}, {"id": "sora-2"}]}),
     )]);
@@ -135,7 +135,10 @@ fn openai_picks_the_newest_image_model_when_the_default_is_missing() {
 
 #[test]
 fn a_refused_list_names_the_provider_and_its_words() {
-    let (address, server) = serve(vec![answer(401, &json!({"error": {"message": "bad key"}}))]);
+    let (address, server) = serve(vec![Response::json(
+        401,
+        &json!({"error": {"message": "bad key"}}),
+    )]);
     let error = Client::new()
         .list_media_models(MediaApi::OpenAi, &address, Some("wrong"))
         .unwrap_err();

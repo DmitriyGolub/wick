@@ -1,62 +1,32 @@
 use std::fmt::Write as _;
-use std::io::{BufRead, BufReader, Write};
-use std::net::TcpListener;
+use std::io::Write;
 use std::sync::{Arc, Mutex};
 
 use serde_json::json;
 
 use super::*;
 use crate::{ToolContext, run};
+use wick_wire::fake_server::{Response, Seen, routes};
 
 struct Server {
     url: String,
-    requests: Arc<Mutex<Vec<String>>>,
+    requests: Arc<Mutex<Vec<Seen>>>,
 }
 
-fn reply(status: &str, headers: &[(&str, &str)], body: &[u8]) -> Vec<u8> {
-    let mut head = format!(
-        "HTTP/1.1 {status}\r\ncontent-length: {}\r\nconnection: close\r\n",
-        body.len()
-    );
-    for (name, value) in headers {
-        let _ = write!(head, "{name}: {value}\r\n");
-    }
-    head.push_str("\r\n");
-    let mut bytes = head.into_bytes();
-    bytes.extend_from_slice(body);
-    bytes
-}
-
-fn html(body: &str) -> Vec<u8> {
-    reply(
-        "200 OK",
-        &[("content-type", "text/html; charset=utf-8")],
-        body.as_bytes(),
+fn reply(status: u16, headers: &[(&str, &str)], body: &[u8]) -> Response {
+    headers.iter().fold(
+        Response::new(status, "text/plain", body.to_vec()),
+        |answer, (name, value)| answer.with_header(name, value),
     )
 }
 
+fn html(body: &str) -> Response {
+    Response::new(200, "text/html; charset=utf-8", body)
+}
+
 /// A local HTTP server that answers each path with a fixed response and logs every request.
-fn serve(routes: Vec<(&'static str, Vec<u8>)>) -> Server {
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let url = format!("http://127.0.0.1:{}", listener.local_addr().unwrap().port());
-    let requests = Arc::new(Mutex::new(Vec::new()));
-    let log = Arc::clone(&requests);
-    std::thread::spawn(move || {
-        for stream in listener.incoming() {
-            let Ok(mut stream) = stream else { continue };
-            let mut reader = BufReader::new(stream.try_clone().unwrap());
-            let mut request = String::new();
-            while reader.read_line(&mut request).is_ok_and(|read| read > 2) {}
-            let path = request.split_whitespace().nth(1).unwrap_or("/").to_owned();
-            let path = path.split('?').next().unwrap_or("/").to_owned();
-            log.lock().unwrap().push(request.clone());
-            let response = routes.iter().find(|(route, _)| *route == path).map_or_else(
-                || reply("404 Not Found", &[], b"missing"),
-                |(_, response)| response.clone(),
-            );
-            let _ = stream.write_all(&response);
-        }
-    });
+fn serve(paths: Vec<(&'static str, Response)>) -> Server {
+    let (url, requests) = routes(paths);
     Server { url, requests }
 }
 
@@ -102,8 +72,9 @@ fn fetches_html_as_markdown_once_per_session() {
     assert_eq!(server.requests.lock().unwrap().len(), 1);
     assert!(
         server.requests.lock().unwrap()[0]
-            .to_lowercase()
-            .contains("accept-encoding: gzip")
+            .headers
+            .iter()
+            .any(|header| header.starts_with("accept-encoding:") && header.contains("gzip"))
     );
 }
 
@@ -147,8 +118,8 @@ fn follows_redirects_on_the_same_site_only() {
     let port_free = serve(vec![]);
     let away = format!("{}/x", port_free.url.replace("127.0.0.1", "localhost"));
     let server = serve(vec![
-        ("/old", reply("301 Moved", &[("location", "/guide")], b"")),
-        ("/away", reply("302 Found", &[("location", &away)], b"")),
+        ("/old", reply(301, &[("location", "/guide")], b"")),
+        ("/away", reply(302, &[("location", &away)], b"")),
         ("/guide", html(ARTICLE)),
     ]);
     let (_directory, context) = context(local());
@@ -175,30 +146,22 @@ fn reads_gzip_text_json_and_refuses_pdf() {
         (
             "/gzip",
             reply(
-                "200 OK",
+                200,
                 &[("content-type", "text/plain"), ("content-encoding", "gzip")],
                 &gzip,
             ),
         ),
         (
             "/json",
-            reply(
-                "200 OK",
-                &[("content-type", "application/json")],
-                b"{\"a\":1}",
-            ),
+            reply(200, &[("content-type", "application/json")], b"{\"a\":1}"),
         ),
         (
             "/pdf",
-            reply(
-                "200 OK",
-                &[("content-type", "application/pdf")],
-                b"%PDF-1.7",
-            ),
+            reply(200, &[("content-type", "application/pdf")], b"%PDF-1.7"),
         ),
         (
             "/png",
-            reply("200 OK", &[("content-type", "image/png")], b"\x89PNG\0"),
+            reply(200, &[("content-type", "image/png")], b"\x89PNG\0"),
         ),
     ]);
     let (_directory, context) = context(local());
@@ -252,7 +215,7 @@ fn caps_downloads_at_five_megabytes() {
     let big = vec![b'a'; 6 * 1024 * 1024];
     let server = serve(vec![(
         "/big",
-        reply("200 OK", &[("content-type", "text/plain")], &big),
+        reply(200, &[("content-type", "text/plain")], &big),
     )]);
     let (_directory, context) = context(local());
     let output = run(
@@ -286,7 +249,7 @@ fn searches_and_reads_the_top_results_in_one_call() {
     let api = serve(vec![(
         "/search",
         reply(
-            "200 OK",
+            200,
             &[("content-type", "application/json")],
             results.to_string().as_bytes(),
         ),
@@ -316,7 +279,11 @@ fn searches_and_reads_the_top_results_in_one_call() {
         output.text
     );
     assert!(output.text.contains("could not read") && output.text.contains("/gone"));
-    assert!(api.requests.lock().unwrap()[0].contains("format=json"));
+    assert!(
+        api.requests.lock().unwrap()[0]
+            .request_line
+            .contains("format=json")
+    );
 }
 
 #[test]

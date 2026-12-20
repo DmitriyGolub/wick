@@ -3,7 +3,7 @@ use std::sync::atomic::AtomicBool;
 use serde_json::json;
 
 use super::*;
-use crate::fake_server::{Answer, json as answer, serve};
+use crate::fake_server::{Response, serve};
 
 /// A tiny MP4: `ftyp`, then `mvhd` with 8000 ticks at 1000 a second and a 1280x720 `tkhd`.
 fn mp4() -> Vec<u8> {
@@ -65,20 +65,16 @@ fn run(backend: &VideoBackend, cancel_when_running: bool) -> (Result<Video, Stri
 #[test]
 fn openrouter_job_is_polled_then_downloaded() {
     let (address, server) = serve(vec![
-        answer(202, &json!({"id": "job1", "status": "pending"})),
-        answer(
+        Response::json(202, &json!({"id": "job1", "status": "pending"})),
+        Response::json(
             200,
             &json!({"id": "job1", "status": "in_progress", "status_detail": "generating", "progress": 40}),
         ),
-        answer(
+        Response::json(
             200,
             &json!({"id": "job1", "status": "completed", "usage": {"cost": 0.25}}),
         ),
-        Answer {
-            status: 200,
-            content_type: "video/mp4",
-            body: mp4(),
-        },
+        Response::new(200, "video/mp4", mp4()),
     ]);
     let image = InputImage {
         media_type: "image/png",
@@ -130,8 +126,8 @@ fn openrouter_job_is_polled_then_downloaded() {
 fn gemini_runs_a_background_interaction() {
     let video = STANDARD.encode(mp4());
     let (address, server) = serve(vec![
-        answer(200, &json!({"id": "turn1", "status": "in_progress"})),
-        answer(
+        Response::json(200, &json!({"id": "turn1", "status": "in_progress"})),
+        Response::json(
             200,
             &json!({"id": "turn1", "status": "completed", "steps": [
                 {"type": "model_output", "content": [{"type": "video", "mime_type": "video/mp4", "data": video}]}
@@ -159,8 +155,8 @@ fn gemini_runs_a_background_interaction() {
 #[test]
 fn escape_cancels_the_gemini_job() {
     let (address, server) = serve(vec![
-        answer(200, &json!({"id": "turn1", "status": "in_progress"})),
-        answer(200, &json!({"id": "turn1", "status": "cancelled"})),
+        Response::json(200, &json!({"id": "turn1", "status": "in_progress"})),
+        Response::json(200, &json!({"id": "turn1", "status": "cancelled"})),
     ]);
     let (result, _) = run(&backend(MediaApi::Gemini, &address), true);
     let seen = server.join().unwrap();
@@ -173,7 +169,7 @@ fn escape_cancels_the_gemini_job() {
 
 #[test]
 fn waiting_stops_at_max_wait() {
-    let (address, server) = serve(vec![answer(
+    let (address, server) = serve(vec![Response::json(
         202,
         &json!({"id": "job1", "status": "pending"}),
     )]);
@@ -190,8 +186,8 @@ fn waiting_stops_at_max_wait() {
 #[test]
 fn a_failed_job_says_why() {
     let (address, server) = serve(vec![
-        answer(202, &json!({"id": "job1", "status": "pending"})),
-        answer(
+        Response::json(202, &json!({"id": "job1", "status": "pending"})),
+        Response::json(
             200,
             &json!({"id": "job1", "status": "failed", "error": "content policy"}),
         ),
@@ -206,7 +202,7 @@ fn a_failed_job_says_why() {
 
 #[test]
 fn a_refused_start_names_the_provider() {
-    let (address, server) = serve(vec![answer(
+    let (address, server) = serve(vec![Response::json(
         400,
         &json!({"error": {"message": "duration 9 not supported"}}),
     )]);

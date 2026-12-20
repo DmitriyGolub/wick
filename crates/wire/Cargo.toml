@@ -11,5 +11,9 @@ serde.workspace = true
 serde_json.workspace = true
 ureq = { version = "3.6.0", default-features = false, features = ["rustls", "platform-verifier"] }
 
+[features]
+# A local HTTP server for the tests of other crates.
+fake-server = []
+
 [lints]
 workspace = true

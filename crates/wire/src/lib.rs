@@ -4,8 +4,8 @@ pub mod chat;
 pub mod client;
 mod errors;
 pub mod event;
-#[cfg(test)]
-mod fake_server;
+#[cfg(any(test, feature = "fake-server"))]
+pub mod fake_server;
 pub mod gate;
 pub mod images;
 pub mod local;

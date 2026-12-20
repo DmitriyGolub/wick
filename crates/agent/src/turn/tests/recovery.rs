@@ -103,13 +103,8 @@ fn a_context_overflow_folds_older_turns_and_sends_again() {
     let refusal = r#"{"error":{"message":"This model's maximum context length is 8192 tokens","code":"context_length_exceeded"}}"#;
     let answer = text_reply("Done.");
     let (address, server) = fake_http(vec![
-        format!(
-            "HTTP/1.1 400 Bad Request\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{refusal}",
-            refusal.len()
-        ),
-        format!(
-            "HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\nconnection: close\r\n\r\n{answer}"
-        ),
+        Response::new(400, "application/json", refusal),
+        Response::events(answer),
     ]);
     let mut agent = agent(address, Mode::Ask);
     agent.history = vec![

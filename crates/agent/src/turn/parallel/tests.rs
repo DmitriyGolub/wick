@@ -1,11 +1,10 @@
-use std::io::{BufRead, BufReader, Read, Write};
-use std::net::TcpListener;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use serde_json::json;
+use wick_wire::fake_server::Response;
 
-use super::super::tests::{agent, text_reply};
+use super::super::tests::{agent, fake_http, text_reply};
 use super::*;
 use crate::bus::{AgentEvent, Answer};
 use crate::permissions::Mode;
@@ -16,43 +15,12 @@ const STREAM_PAUSE: Duration = Duration::from_millis(400);
 /// A model server whose replies come in parts with a pause between them, as a slow model
 /// streams; the requests it got come back at the end.
 fn paced_model(replies: Vec<Vec<String>>) -> (String, std::thread::JoinHandle<Vec<Value>>) {
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let address = format!("http://{}", listener.local_addr().unwrap());
-    let server = std::thread::spawn(move || {
-        let mut requests = Vec::new();
-        for parts in replies {
-            let (mut stream, _) = listener.accept().unwrap();
-            let mut reader = BufReader::new(stream.try_clone().unwrap());
-            let mut length = 0;
-            loop {
-                let mut line = String::new();
-                reader.read_line(&mut line).unwrap();
-                if let Some(value) = line.to_lowercase().strip_prefix("content-length:") {
-                    length = value.trim().parse().unwrap();
-                }
-                if line == "\r\n" {
-                    break;
-                }
-            }
-            let mut body = vec![0; length];
-            reader.read_exact(&mut body).unwrap();
-            requests.push(serde_json::from_slice(&body).unwrap());
-            write!(
-                stream,
-                "HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\nconnection: close\r\n\r\n"
-            )
-            .unwrap();
-            for (index, part) in parts.iter().enumerate() {
-                if index > 0 {
-                    std::thread::sleep(STREAM_PAUSE);
-                }
-                stream.write_all(part.as_bytes()).unwrap();
-                stream.flush().unwrap();
-            }
-        }
-        requests
-    });
-    (address, server)
+    fake_http(
+        replies
+            .into_iter()
+            .map(|parts| Response::paced(parts, STREAM_PAUSE))
+            .collect(),
+    )
 }
 
 fn chunk(value: &Value) -> String {

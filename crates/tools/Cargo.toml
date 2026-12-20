@@ -16,6 +16,7 @@ ureq = { version = "3.6.0", default-features = false, features = ["rustls", "pla
 workspace = true
 
 [dev-dependencies]
+wick-wire = { workspace = true, features = ["fake-server"] }
 base64 = "0.23.1"
 flate2 = "1.1.11"
 tempfile = "3.27.0"

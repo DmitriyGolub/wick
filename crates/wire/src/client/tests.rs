@@ -1,43 +1,14 @@
-use std::io::{BufRead, BufReader, Read, Write};
-use std::net::TcpListener;
+use std::io::Write;
 
 use serde_json::json;
 
 use std::sync::atomic::AtomicUsize;
 
 use super::*;
+use crate::fake_server::{Response, read_request, serve};
 
-/// A server that answers one request with `response`, a whole HTTP response.
-fn fake_server(response: String) -> String {
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let address = format!("http://{}", listener.local_addr().unwrap());
-    std::thread::spawn(move || {
-        let (stream, _) = listener.accept().unwrap();
-        let mut reader = BufReader::new(stream.try_clone().unwrap());
-        let mut length = 0;
-        loop {
-            let mut line = String::new();
-            reader.read_line(&mut line).unwrap();
-            if let Some(value) = line.to_lowercase().strip_prefix("content-length:") {
-                length = value.trim().parse().unwrap();
-            }
-            if line == "\r\n" {
-                break;
-            }
-        }
-        let mut body = vec![0; length];
-        reader.read_exact(&mut body).unwrap();
-        let mut stream = stream;
-        stream.write_all(response.as_bytes()).unwrap();
-    });
-    address
-}
-
-fn failure(status: &str, headers: &str, body: &str) -> WireError {
-    let address = fake_server(format!(
-        "HTTP/1.1 {status}\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n{headers}\r\n{body}",
-        body.len()
-    ));
+fn failure(response: Response) -> WireError {
+    let (address, _server) = serve(vec![response]);
     let endpoint = Endpoint {
         provider: "hub".into(),
         base_url: address,
@@ -57,11 +28,11 @@ fn failure(status: &str, headers: &str, body: &str) -> WireError {
 
 #[test]
 fn a_missing_credit_names_the_provider_and_the_next_step() {
-    let error = failure(
-        "402 Payment Required",
-        "",
+    let error = failure(Response::new(
+        402,
+        "application/json",
         r#"{"error":{"message":"Insufficient credits","code":402}}"#,
-    );
+    ));
     assert_eq!(
         error,
         WireError::Permanent {
@@ -73,7 +44,9 @@ fn a_missing_credit_names_the_provider_and_the_next_step() {
 
 #[test]
 fn a_rate_limit_carries_the_wait_the_server_asks_for() {
-    let error = failure("429 Too Many Requests", "retry-after: 7\r\n", "slow down");
+    let error = failure(
+        Response::new(429, "application/json", "slow down").with_header("retry-after", "7"),
+    );
     assert_eq!(
         error,
         WireError::Transient {
@@ -85,11 +58,11 @@ fn a_rate_limit_carries_the_wait_the_server_asks_for() {
 
 #[test]
 fn an_unknown_model_points_to_the_model_list() {
-    let error = failure(
-        "404 Not Found",
-        "",
+    let error = failure(Response::new(
+        404,
+        "application/json",
         r#"{"error":{"message":"model: opus","type":"not_found_error"}}"#,
-    );
+    ));
     let WireError::Permanent { message, hint } = error else {
         panic!("a missing model is not worth a retry");
     };
@@ -110,19 +83,7 @@ fn slow_server(requests: usize) -> (String, Arc<AtomicUsize>) {
                 let mut stream = stream.unwrap();
                 let now = running.fetch_add(1, Ordering::SeqCst) + 1;
                 most.fetch_max(now, Ordering::SeqCst);
-                let mut reader = BufReader::new(stream.try_clone().unwrap());
-                let mut length = 0;
-                loop {
-                    let mut line = String::new();
-                    reader.read_line(&mut line).unwrap();
-                    if let Some(value) = line.to_lowercase().strip_prefix("content-length:") {
-                        length = value.trim().parse().unwrap();
-                    }
-                    if line == "\r\n" {
-                        break;
-                    }
-                }
-                reader.read_exact(&mut vec![0; length]).unwrap();
+                read_request(&stream).unwrap();
                 std::thread::sleep(Duration::from_millis(80));
                 running.fetch_sub(1, Ordering::SeqCst);
                 write!(stream, "HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\nconnection: close\r\n\r\ndata: [DONE]\n\n").unwrap();
@@ -161,9 +122,7 @@ fn a_local_server_with_one_slot_gets_one_request_at_a_time() {
 }
 
 fn streamed(body: &str) -> Vec<StreamEvent> {
-    let address = fake_server(format!(
-        "HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\nconnection: close\r\n\r\n{body}"
-    ));
+    let (address, _server) = serve(vec![Response::events(body)]);
     let endpoint = Endpoint {
         provider: "lmstudio".into(),
         base_url: address,

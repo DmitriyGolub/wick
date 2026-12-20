@@ -43,6 +43,15 @@ pub struct LocalServer {
     pub models: Vec<String>,
 }
 
+/// Facts about a model; `None` where the server does not say.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct ModelFacts {
+    pub window: Option<u64>,
+    pub sees_images: Option<bool>,
+    /// Requests the server runs at once; llama-server says, LM Studio and Ollama do not.
+    pub slots: Option<usize>,
+}
+
 impl Client {
     /// Model ids from an OpenAI-compatible `/models` endpoint.
     pub fn list_models(
@@ -219,6 +228,7 @@ fn chats(id: &str, output_modalities: &Value) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::fake_server::{Response, routes};
     use serde_json::json;
 
     #[test]
@@ -257,39 +267,14 @@ mod tests {
         assert_eq!(entries[1].window, None);
     }
 
-    /// Answers GET requests by path, 404 for paths it does not know.
-    fn fake_server(pages: Vec<(&'static str, String)>) -> String {
-        use std::io::{BufRead, BufReader, Write};
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let address = format!("http://{}", listener.local_addr().unwrap());
-        std::thread::spawn(move || {
-            for stream in listener.incoming() {
-                let mut stream = stream.unwrap();
-                let mut request = String::new();
-                BufReader::new(&stream).read_line(&mut request).unwrap();
-                let path = request.split_whitespace().nth(1).unwrap_or_default();
-                let (status, body) = pages
-                    .iter()
-                    .find(|(page, _)| *page == path)
-                    .map_or(("404 Not Found", String::new()), |(_, body)| {
-                        ("200 OK", body.clone())
-                    });
-                write!(
-                    stream,
-                    "HTTP/1.1 {status}\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
-                    body.len()
-                )
-                .unwrap();
-            }
-        });
-        address
-    }
-
     #[test]
     fn a_vllm_server_gives_its_window_in_the_model_list() {
-        let address = fake_server(vec![(
+        let (address, _requests) = routes(vec![(
             "/v1/models",
-            json!({"data": [{"id": "qwen", "max_model_len": 32_768}]}).to_string(),
+            Response::json(
+                200,
+                &json!({"data": [{"id": "qwen", "max_model_len": 32_768}]}),
+            ),
         )]);
         let facts = Client::new().model_facts(&format!("{address}/v1"), None, "qwen");
         assert_eq!(facts.window, Some(32_768));
@@ -307,13 +292,4 @@ mod tests {
             }
         );
     }
-}
-
-/// Facts about a model; `None` where the server does not say.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub struct ModelFacts {
-    pub window: Option<u64>,
-    pub sees_images: Option<bool>,
-    /// Requests the server runs at once; llama-server says, LM Studio and Ollama do not.
-    pub slots: Option<usize>,
 }
