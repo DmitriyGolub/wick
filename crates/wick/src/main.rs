@@ -8,6 +8,7 @@ mod clock;
 mod config;
 mod interactive;
 mod markdown;
+mod mcp;
 mod paths;
 mod print;
 mod providers;

@@ -1091,9 +1091,11 @@ dependencies = [
  "ctrlc",
  "serde",
  "serde_json",
+ "tempfile",
  "toml",
  "unicode-width",
  "wick-agent",
+ "wick-plugins",
  "wick-tools",
  "wick-wire",
 ]

@@ -5,6 +5,7 @@ use std::sync::mpsc::{Sender, channel};
 use serde_json::Value;
 use wick_agent::bus::{AgentEvent, Answer};
 use wick_agent::{Agent, Compaction, Host, ToolReply, TurnEnd};
+use wick_plugins::mcp::{PREFIX, Servers};
 use wick_tools::ToolContext;
 use wick_wire::WireError;
 
@@ -41,12 +42,14 @@ pub struct Session {
     pub agent: Agent,
     pub tools: ToolContext,
     pub checkpoints: Checkpoints,
+    pub servers: Servers,
 }
 
 struct ChannelHost<'session> {
     sender: Sender<Message>,
     tools: &'session ToolContext,
     checkpoints: &'session mut Checkpoints,
+    servers: &'session Servers,
 }
 
 const CHANGING_TOOLS: [&str; 3] = ["edit", "write", "bash"];
@@ -74,16 +77,22 @@ impl Host for ChannelHost<'_> {
     }
 
     fn run_tool(&mut self, name: &str, arguments: &Value) -> ToolReply {
-        if CHANGING_TOOLS.contains(&name) {
+        let is_mcp = name.starts_with(PREFIX);
+        if CHANGING_TOOLS.contains(&name) || is_mcp {
             self.checkpoints.before_change();
         }
-        let output = wick_tools::run(name, arguments, self.tools);
+        let reply = if is_mcp {
+            self.servers.call(name, arguments, self.tools)
+        } else {
+            let output = wick_tools::run(name, arguments, self.tools);
+            ToolReply::text(output.text, output.is_error)
+        };
         let _ = self.sender.send(Message::ToolDone {
             name: name.to_owned(),
-            output: output.text.clone(),
-            is_error: output.is_error,
+            output: reply.text.clone(),
+            is_error: reply.is_error,
         });
-        ToolReply::text(output.text, output.is_error)
+        reply
     }
 }
 
@@ -91,6 +100,7 @@ impl Host for ChannelHost<'_> {
 pub fn start_turn(mut session: Box<Session>, prompt: wick_wire::Message, sender: Sender<Message>) {
     std::thread::spawn(move || {
         let session_ref = &mut *session;
+        crate::mcp::offer_tools(&mut session_ref.agent, &session_ref.servers);
         session_ref
             .checkpoints
             .begin_turn(session_ref.agent.history.len());
@@ -99,6 +109,7 @@ pub fn start_turn(mut session: Box<Session>, prompt: wick_wire::Message, sender:
                 sender: sender.clone(),
                 tools: &session_ref.tools,
                 checkpoints: &mut session_ref.checkpoints,
+                servers: &session_ref.servers,
             };
             session_ref.agent.run_turn_with(prompt, &mut host)
         };

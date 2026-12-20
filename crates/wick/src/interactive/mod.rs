@@ -96,12 +96,13 @@ struct Interface {
     sees_images: Option<bool>,
     compact_at: Option<f64>,
     keys_paused: Arc<AtomicBool>,
+    mcp: crate::mcp::Mcp,
     quit: bool,
 }
 
 pub fn run(options: &Options) -> ExitCode {
-    let agent = match crate::run::prepare(options) {
-        Ok(agent) => agent,
+    let (agent, mcp) = match crate::run::prepare(options) {
+        Ok(prepared) => prepared,
         Err(message) => {
             eprintln!("wick: {message}");
             return ExitCode::from(2);
@@ -109,7 +110,7 @@ pub fn run(options: &Options) -> ExitCode {
     };
     crate::welcome::show(true);
     let (sender, receiver) = channel();
-    let mut interface = Interface::new(agent, options, sender.clone());
+    let mut interface = Interface::new(agent, mcp, options, sender.clone());
     if !terminal::enter() {
         eprintln!("wick: this terminal does not support the interface; use wick -p");
         return ExitCode::from(2);
@@ -134,6 +135,7 @@ pub fn run(options: &Options) -> ExitCode {
     interface.event_loop(&receiver);
     interface.screen.close();
     terminal::leave();
+    interface.mcp.servers.shutdown();
     interface.goodbye();
     ExitCode::SUCCESS
 }
@@ -170,7 +172,7 @@ fn read_keys(sender: Sender<Message>, paused: Arc<AtomicBool>) {
 }
 
 impl Interface {
-    fn new(agent: Agent, options: &Options, sender: Sender<Message>) -> Self {
+    fn new(agent: Agent, mcp: crate::mcp::Mcp, options: &Options, sender: Sender<Message>) -> Self {
         let tools = ToolContext::new(agent.root.clone(), crate::paths::Paths::detect().spill())
             .with_cancel(Arc::clone(&agent.cancel));
         Self {
@@ -188,6 +190,7 @@ impl Interface {
                 ),
                 agent,
                 tools,
+                servers: mcp.servers.clone(),
             })),
             sender,
             finished: Vec::new(),
@@ -218,6 +221,7 @@ impl Interface {
             sees_images: None,
             compact_at: None,
             keys_paused: Arc::new(AtomicBool::new(false)),
+            mcp,
             quit: false,
         }
     }

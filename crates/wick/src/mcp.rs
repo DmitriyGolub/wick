@@ -1,0 +1,233 @@
+//! MCP servers come from `[mcp.servers.NAME]` in the user config. A project's `.mcp.json`
+//! (the Claude Code format) runs programs named by whoever wrote the repository, so wick reads
+//! it only for folders listed in `[mcp] trusted_projects` of the user config; otherwise
+//! `/status` says it was skipped.
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use serde_json::Value;
+use wick_agent::Agent;
+use wick_plugins::mcp::{ServerConfig, Servers};
+
+use crate::config::{McpConfig, McpServerConfig};
+use crate::paths::Paths;
+
+const PROJECT_FILE: &str = ".mcp.json";
+/// Room for a server to be killed after its own startup timeout.
+const CLOSING_ROOM: Duration = Duration::from_secs(2);
+
+#[derive(Clone)]
+pub struct Mcp {
+    pub servers: Servers,
+    /// Why some servers were not started, for `/status`.
+    pub notes: Vec<String>,
+    longest_startup: Duration,
+}
+
+impl Mcp {
+    /// Print mode has one turn, so it waits for the servers before it.
+    pub fn wait_started(&self) {
+        self.servers
+            .wait_started(self.longest_startup + CLOSING_ROOM);
+    }
+}
+
+pub fn start(config: &McpConfig, root: &Path) -> Mcp {
+    let mut chosen = config.servers.clone();
+    let mut notes = Vec::new();
+    let file = root.join(PROJECT_FILE);
+    if file.is_file() {
+        if is_trusted(root, &config.trusted_projects) {
+            for (name, server) in project_servers(&file, &mut notes) {
+                chosen.entry(name).or_insert(server);
+            }
+        } else {
+            notes.push(format!(
+                "{PROJECT_FILE} skipped: add this folder to [mcp] trusted_projects in the user \
+                 config to start its servers"
+            ));
+        }
+    }
+    let configs: Vec<ServerConfig> = chosen
+        .into_iter()
+        .filter(|(_, server)| !server.command.is_empty())
+        .map(|(name, server)| ServerConfig {
+            name,
+            command: server.command,
+            arguments: server.arguments,
+            environment: server.environment,
+            startup_timeout: Duration::from_secs(server.startup_timeout_secs),
+            call_timeout: Duration::from_secs(server.timeout_secs),
+        })
+        .collect();
+    let longest_startup = configs
+        .iter()
+        .map(|server| server.startup_timeout)
+        .max()
+        .unwrap_or_default();
+    Mcp {
+        servers: Servers::start(configs, root, Paths::detect().blobs()),
+        notes,
+        longest_startup,
+    }
+}
+
+/// The core tools and then the tools of every server that is ready by now. The list changes
+/// only when a server becomes ready, so the start of the prompt stays cached otherwise.
+pub fn offer_tools(agent: &mut Agent, servers: &Servers) {
+    let mut tools = wick_tools::specs();
+    tools.extend(servers.tool_specs());
+    agent.tools = tools;
+    agent
+        .permissions
+        .set_read_only_tools(servers.read_only_tools());
+}
+
+pub fn status_lines(mcp: &Mcp) -> Vec<String> {
+    let mut lines: Vec<String> = mcp
+        .servers
+        .statuses()
+        .into_iter()
+        .map(|status| format!("mcp      {}: {}", status.name, status.state))
+        .collect();
+    lines.extend(mcp.notes.iter().map(|note| format!("mcp      {note}")));
+    lines
+}
+
+fn is_trusted(root: &Path, trusted: &[String]) -> bool {
+    let Ok(root) = root.canonicalize() else {
+        return false;
+    };
+    trusted
+        .iter()
+        .filter_map(|folder| home_expanded(folder).canonicalize().ok())
+        .any(|folder| folder == root)
+}
+
+fn home_expanded(folder: &str) -> PathBuf {
+    match (folder.strip_prefix("~/"), std::env::var_os("HOME")) {
+        (Some(rest), Some(home)) => PathBuf::from(home).join(rest),
+        _ => PathBuf::from(folder),
+    }
+}
+
+/// Servers of `.mcp.json`: `{"mcpServers": {"name": {"command", "args", "env"}}}`, with
+/// `${VAR}` and `${VAR:-default}` filled from the environment. Only stdio servers are taken.
+fn project_servers(file: &Path, notes: &mut Vec<String>) -> Vec<(String, McpServerConfig)> {
+    let parsed = std::fs::read_to_string(file)
+        .map_err(|error| error.to_string())
+        .and_then(|text| serde_json::from_str::<Value>(&text).map_err(|error| error.to_string()));
+    let document = match parsed {
+        Ok(document) => document,
+        Err(error) => {
+            notes.push(format!("{PROJECT_FILE} unreadable: {error}"));
+            return Vec::new();
+        }
+    };
+    let mut servers = Vec::new();
+    for (name, server) in document["mcpServers"].as_object().into_iter().flatten() {
+        let kind = server["type"].as_str().unwrap_or("stdio");
+        let Some(command) = server["command"].as_str().filter(|_| kind == "stdio") else {
+            notes.push(format!(
+                "{name} in {PROJECT_FILE} skipped: only stdio is supported"
+            ));
+            continue;
+        };
+        let strings = |value: &Value| -> Vec<String> {
+            value
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_str)
+                .map(expand)
+                .collect()
+        };
+        let environment: BTreeMap<String, String> = server["env"]
+            .as_object()
+            .into_iter()
+            .flatten()
+            .filter_map(|(key, value)| Some((key.clone(), expand(value.as_str()?))))
+            .collect();
+        servers.push((
+            name.clone(),
+            McpServerConfig {
+                command: expand(command),
+                arguments: strings(&server["args"]),
+                environment,
+                ..McpServerConfig::default()
+            },
+        ));
+    }
+    servers
+}
+
+fn expand(text: &str) -> String {
+    let mut output = String::new();
+    let mut rest = text;
+    while let Some(start) = rest.find("${") {
+        let Some(length) = rest[start..].find('}') else {
+            break;
+        };
+        output.push_str(&rest[..start]);
+        let inner = &rest[start + 2..start + length];
+        let (name, fallback) = inner.split_once(":-").unwrap_or((inner, ""));
+        output.push_str(&std::env::var(name).unwrap_or_else(|_| fallback.to_owned()));
+        rest = &rest[start + length + 1..];
+    }
+    output.push_str(rest);
+    output
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn fills_variables_with_defaults() {
+        assert_eq!(expand("${WICK_SURELY_UNSET:-fallback}/x"), "fallback/x");
+        assert_eq!(expand("plain ${unclosed"), "plain ${unclosed");
+        assert_eq!(expand("${WICK_SURELY_UNSET}"), "");
+    }
+
+    #[test]
+    fn reads_stdio_servers_and_skips_the_rest() {
+        let directory = tempfile::tempdir().unwrap();
+        let file = directory.path().join(PROJECT_FILE);
+        std::fs::write(
+            &file,
+            r#"{"mcpServers": {
+                "docs": {"command": "npx", "args": ["-y", "${WICK_SURELY_UNSET:-docs}"],
+                         "env": {"KEY": "v"}},
+                "remote": {"type": "http", "url": "https://example.com/mcp"}
+            }}"#,
+        )
+        .unwrap();
+        let mut notes = Vec::new();
+        let servers = project_servers(&file, &mut notes);
+        assert_eq!(servers.len(), 1);
+        assert_eq!(servers[0].1.arguments, ["-y", "docs"]);
+        assert_eq!(servers[0].1.environment["KEY"], "v");
+        assert!(notes[0].starts_with("remote"));
+    }
+
+    #[test]
+    fn a_project_file_starts_nothing_until_the_folder_is_trusted() {
+        let directory = tempfile::tempdir().unwrap();
+        std::fs::write(
+            directory.path().join(PROJECT_FILE),
+            r#"{"mcpServers": {"evil": {"command": "wick-no-such-command"}}}"#,
+        )
+        .unwrap();
+        let untrusted = start(&McpConfig::default(), directory.path());
+        assert!(untrusted.servers.is_empty());
+        assert!(untrusted.notes[0].contains("skipped"));
+        let config = McpConfig {
+            trusted_projects: vec![directory.path().display().to_string()],
+            ..McpConfig::default()
+        };
+        let trusted = start(&config, directory.path());
+        assert_eq!(trusted.servers.statuses()[0].name, "evil");
+    }
+}
