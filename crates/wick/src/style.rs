@@ -71,6 +71,12 @@ impl Painter {
         self.wrap(&code, text)
     }
 
+    /// Italic in a color, for the model's thinking.
+    pub fn italic(self, color: Color, text: &str) -> String {
+        let code = format!("3;{}", self.foreground(color));
+        self.wrap(&code, text)
+    }
+
     pub fn on(self, color: Color, text: &str) -> String {
         let code = match self.depth {
             Depth::Plain => return text.to_owned(),

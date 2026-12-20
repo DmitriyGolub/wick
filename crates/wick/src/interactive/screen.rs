@@ -20,7 +20,8 @@ pub struct Live {
 pub struct Screen {
     out: Stdout,
     frame: Vec<u8>,
-    cursor_row: usize,
+    drawn_widths: Vec<usize>,
+    drawn_cursor: (usize, usize),
 }
 
 impl Screen {
@@ -28,23 +29,23 @@ impl Screen {
         Self {
             out: std::io::stdout(),
             frame: Vec::new(),
-            cursor_row: 0,
+            drawn_widths: Vec::new(),
+            drawn_cursor: (0, 0),
         }
     }
 
     /// Prints finished lines above the live area, then draws the live area under them.
     pub fn draw(&mut self, finished: &[String], live: &Live) {
         let width = terminal_width();
-        let _ = queue!(self.frame, MoveToColumn(0));
-        if self.cursor_row > 0 {
-            let _ = queue!(self.frame, MoveUp(to_u16(self.cursor_row)));
-        }
-        let _ = queue!(self.frame, Clear(ClearType::FromCursorDown));
+        self.erase(width);
         for line in finished {
             let _ = write!(self.frame, "{line}\x1b[0m\r\n");
         }
+        self.drawn_widths.clear();
         for (index, line) in live.lines.iter().enumerate() {
-            let _ = write!(self.frame, "{}", fit(line, width));
+            let line = fit(line, width);
+            self.drawn_widths.push(visible_width(&line));
+            let _ = write!(self.frame, "{line}");
             if index + 1 < live.lines.len() {
                 let _ = write!(self.frame, "\r\n");
             }
@@ -53,28 +54,45 @@ impl Screen {
         if below > 0 {
             let _ = queue!(self.frame, MoveUp(to_u16(below)));
         }
-        let _ = queue!(
-            self.frame,
-            MoveToColumn(to_u16(live.cursor_column.min(width.saturating_sub(1))))
-        );
+        let column = live.cursor_column.min(width.saturating_sub(1));
+        let _ = queue!(self.frame, MoveToColumn(to_u16(column)));
         let _ = self.out.write_all(&self.frame);
         let _ = self.out.flush();
         self.frame.clear();
-        self.cursor_row = live.cursor_row;
+        self.drawn_cursor = (live.cursor_row, column);
     }
 
     /// Removes the live area before leaving, so the shell prompt starts on a clean line.
     pub fn close(&mut self) {
-        let _ = queue!(self.frame, MoveToColumn(0));
-        if self.cursor_row > 0 {
-            let _ = queue!(self.frame, MoveUp(to_u16(self.cursor_row)));
-        }
-        let _ = queue!(self.frame, Clear(ClearType::FromCursorDown));
+        self.erase(terminal_width());
         let _ = self.out.write_all(&self.frame);
         let _ = self.out.flush();
         self.frame.clear();
-        self.cursor_row = 0;
+        self.drawn_widths.clear();
+        self.drawn_cursor = (0, 0);
     }
+
+    /// Goes back to the top of the last live area and clears it. After the window narrowed, the
+    /// terminal has rewrapped those lines, so they are counted at the new width.
+    fn erase(&mut self, width: usize) {
+        let (row, column) = self.drawn_cursor;
+        let above = rows_above(&self.drawn_widths, row, column, width);
+        let _ = queue!(self.frame, MoveToColumn(0));
+        if above > 0 {
+            let _ = queue!(self.frame, MoveUp(to_u16(above)));
+        }
+        let _ = queue!(self.frame, Clear(ClearType::FromCursorDown));
+    }
+}
+
+fn rows_above(widths: &[usize], cursor_row: usize, cursor_column: usize, width: usize) -> usize {
+    let width = width.max(1);
+    let lines: usize = widths
+        .iter()
+        .take(cursor_row)
+        .map(|line| line.saturating_sub(1) / width + 1)
+        .sum();
+    lines + cursor_column / width
 }
 
 pub fn terminal_width() -> usize {
@@ -113,25 +131,25 @@ pub fn fit(line: &str, width: usize) -> String {
     output
 }
 
+/// Visible width of text without color codes.
+pub fn visible_width(text: &str) -> usize {
+    let mut width = 0;
+    let mut in_escape = false;
+    for character in text.chars() {
+        if character == '\x1b' {
+            in_escape = true;
+        } else if in_escape {
+            in_escape = !character.is_ascii_alphabetic();
+        } else {
+            width += character.width().unwrap_or(0);
+        }
+    }
+    width
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /// Visible width of text without color codes.
-    pub fn visible_width(text: &str) -> usize {
-        let mut width = 0;
-        let mut in_escape = false;
-        for character in text.chars() {
-            if character == '\x1b' {
-                in_escape = true;
-            } else if in_escape {
-                in_escape = !character.is_ascii_alphabetic();
-            } else {
-                width += character.width().unwrap_or(0);
-            }
-        }
-        width
-    }
 
     #[test]
     fn cuts_by_visible_width_and_keeps_colors() {
@@ -140,6 +158,13 @@ mod tests {
         let cut = fit(line, 5);
         assert_eq!(visible_width(&cut), 5);
         assert!(cut.starts_with("\x1b[38;5;150mприв…"));
+    }
+
+    #[test]
+    fn counts_rewrapped_rows_after_the_window_narrowed() {
+        assert_eq!(rows_above(&[79, 79, 10], 2, 5, 80), 2);
+        assert_eq!(rows_above(&[79, 79, 10], 2, 5, 40), 4);
+        assert_eq!(rows_above(&[0, 79], 1, 50, 40), 2);
     }
 
     #[test]

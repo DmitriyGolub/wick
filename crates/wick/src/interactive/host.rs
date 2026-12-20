@@ -12,6 +12,7 @@ pub enum Message {
     Input(crossterm::event::Event),
     Agent(AgentEvent),
     Edited(String),
+    Update(String),
     Approve {
         tool: String,
         summary: String,

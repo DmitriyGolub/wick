@@ -22,9 +22,15 @@ impl Client {
         timeout: Duration,
     ) -> Option<Vec<String>> {
         let url = format!("{}/models", base_url.trim_end_matches('/'));
+        let body = self.get_json(&url, api_key, timeout)?;
+        Some(model_ids(&body))
+    }
+
+    /// A JSON document from a plain GET, or nothing on any error or a status other than 200.
+    pub fn get_json(&self, url: &str, api_key: Option<&str>, timeout: Duration) -> Option<Value> {
         let mut request = self
             .agent()
-            .get(&url)
+            .get(url)
             .config()
             .timeout_global(Some(timeout))
             .build();
@@ -36,8 +42,7 @@ impl Client {
             return None;
         }
         let text = response.body_mut().read_to_string().ok()?;
-        let body: Value = serde_json::from_str(&text).ok()?;
-        Some(model_ids(&body))
+        serde_json::from_str(&text).ok()
     }
 
     /// The first local server that answers, checked port by port.

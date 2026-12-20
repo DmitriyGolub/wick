@@ -1,0 +1,153 @@
+//! What the agent says, turned into lines for the scrollback.
+
+use std::time::Instant;
+
+use wick_agent::TurnEnd;
+use wick_agent::bus::AgentEvent;
+use wick_wire::{StreamEvent, WireError};
+
+use super::host::Session;
+use super::screen::terminal_width;
+use super::{Interface, Thinking};
+use crate::render;
+use crate::style::Color;
+
+const THOUGHT_TAIL_CHARS: usize = 400;
+const ANSWER_INDENT: usize = 2;
+
+impl Interface {
+    pub(super) fn agent_event(&mut self, event: AgentEvent) {
+        match event {
+            AgentEvent::Stream(StreamEvent::TextDelta(text)) => self.answer_text(&text),
+            AgentEvent::Stream(StreamEvent::ThinkingDelta(text)) => self.think(&text),
+            AgentEvent::Stream(StreamEvent::Usage(usage)) => {
+                self.usage.add(usage);
+                self.context = usage.input + usage.cache_read + usage.output;
+            }
+            AgentEvent::ToolStart { name, summary, .. } => {
+                self.end_answer();
+                self.finished
+                    .push(render::tool_line(self.painter, &name, &summary));
+            }
+            AgentEvent::ToolEnd { is_error: true, .. } => {
+                self.finished.push(render::failed_line(self.painter));
+            }
+            AgentEvent::Notice(text) => {
+                self.end_answer();
+                self.finished.push(render::notice_line(self.painter, &text));
+            }
+            AgentEvent::TurnEnd { usage, elapsed_ms } => {
+                self.end_answer();
+                self.finished
+                    .push(render::finish_line(self.painter, usage, elapsed_ms));
+                self.finished.push(String::new());
+            }
+            _ => {}
+        }
+    }
+
+    fn think(&mut self, text: &str) {
+        let thinking = self.thinking.get_or_insert_with(|| Thinking {
+            started: Instant::now(),
+            tail: String::new(),
+        });
+        thinking.tail.push_str(text);
+        let extra = thinking
+            .tail
+            .chars()
+            .count()
+            .saturating_sub(THOUGHT_TAIL_CHARS);
+        if extra > 0 {
+            thinking.tail = thinking.tail.chars().skip(extra).collect();
+        }
+    }
+
+    /// Leaves one quiet line in the scrollback where the model thought.
+    pub(super) fn end_thinking(&mut self) {
+        if let Some(thinking) = self.thinking.take() {
+            let seconds = thinking.started.elapsed().as_secs();
+            self.finished
+                .push(render::thought_line(self.painter, seconds));
+        }
+    }
+
+    pub(super) fn answer_text(&mut self, text: &str) {
+        if text.trim().is_empty() && self.partial.is_empty() && !self.in_answer {
+            return;
+        }
+        self.end_thinking();
+        let text = if self.in_answer || !self.partial.is_empty() {
+            text
+        } else {
+            text.trim_start_matches('\n')
+        };
+        self.partial.push_str(text);
+        while let Some(end) = self.partial.find('\n') {
+            let line: String = self.partial.drain(..=end).collect();
+            self.answer_line(line.trim_end_matches('\n'));
+        }
+    }
+
+    /// Wraps a line under its mark; blank lines wait until more text shows they are inside.
+    fn answer_line(&mut self, line: &str) {
+        if line.trim().is_empty() {
+            self.held_blanks += usize::from(self.in_answer);
+            return;
+        }
+        for _ in 0..std::mem::take(&mut self.held_blanks) {
+            self.finished.push(String::new());
+        }
+        let width = terminal_width().saturating_sub(ANSWER_INDENT);
+        for piece in render::wrap(line, width) {
+            let piece = self.answer_prefix() + &piece;
+            self.finished.push(piece);
+        }
+    }
+
+    pub(super) fn answer_prefix(&mut self) -> String {
+        if self.in_answer {
+            "  ".into()
+        } else {
+            self.in_answer = true;
+            format!("{} ", self.painter.paint(Color::Leaf, render::ANSWER_MARK))
+        }
+    }
+
+    pub(super) fn end_answer(&mut self) {
+        self.end_thinking();
+        let rest = std::mem::take(&mut self.partial);
+        self.answer_line(rest.trim_end());
+        self.held_blanks = 0;
+        self.in_answer = false;
+    }
+
+    pub(super) fn turn_done(&mut self, session: Box<Session>, end: &TurnEnd) {
+        self.end_answer();
+        let problem = match end {
+            TurnEnd::Answered { .. } => None,
+            TurnEnd::Cancelled => Some("stopped".to_owned()),
+            TurnEnd::StepLimit => Some("stopped after too many steps".to_owned()),
+            TurnEnd::Failed(WireError::Permanent { message, hint }) => {
+                Some(format!("{message} · {hint}"))
+            }
+            TurnEnd::Failed(WireError::Transient { message, .. }) => {
+                Some(format!("{message} · gave up after retries"))
+            }
+        };
+        if let Some(problem) = problem {
+            if self.finished.last().is_some_and(String::is_empty) {
+                self.finished.pop();
+            }
+            let line = format!(
+                "{} {}",
+                self.painter.paint(Color::Rose, render::FAILED_MARK),
+                self.painter.paint(Color::Rose, &problem)
+            );
+            self.finished.push(line);
+            self.finished.push(String::new());
+        }
+        self.session = Some(session);
+        self.turn_started = None;
+        self.approval = None;
+    }
+}

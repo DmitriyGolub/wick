@@ -25,6 +25,21 @@ const HELP: [&str; 7] = [
 pub fn live(interface: &Interface) -> Live {
     let painter = interface.painter;
     let mut lines = Vec::new();
+    if let Some(thinking) = &interface.thinking {
+        let last = thinking
+            .tail
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ");
+        let room = terminal_width().saturating_sub(4);
+        let start = last.chars().count().saturating_sub(room);
+        let shown: String = last.chars().skip(start).collect();
+        lines.push(format!(
+            "{} {}",
+            painter.paint(Color::Dim, render::THOUGHT_MARK),
+            painter.italic(Color::Dim, &shown)
+        ));
+    }
     if !interface.partial.is_empty() {
         let prefix = if interface.in_answer {
             "  ".to_owned()
@@ -40,6 +55,9 @@ pub fn live(interface: &Interface) -> Live {
     let (input, cursor_column) = input_line(interface);
     lines.push(format!("{}{input}", painter.paint(Color::Moss, PROMPT)));
     lines.push(footer(interface));
+    if let Some(news) = &interface.update {
+        lines.push(format!("  {}", painter.paint(Color::Amber, news)));
+    }
     Live {
         lines,
         cursor_row,
@@ -78,7 +96,15 @@ fn status_line(interface: &Interface) -> Option<String> {
         painter.paint(Color::Leaf, sprout),
         painter.paint(
             Color::Dim,
-            &format!("working {}s · esc to stop", elapsed.as_secs())
+            &format!(
+                "{} {}s · esc to stop",
+                if interface.thinking.is_some() {
+                    "thinking"
+                } else {
+                    "working"
+                },
+                elapsed.as_secs()
+            )
         )
     ))
 }
@@ -113,8 +139,9 @@ fn footer(interface: &Interface) -> String {
     let tokens = interface.usage.input + interface.usage.cache_read + interface.usage.output;
     let minutes = interface.opened.elapsed().as_secs() / 60;
     let text = format!(
-        "  {} · {} tok · {minutes}m · {}",
+        "  {} · ctx {} · {} tok · {minutes}m · {}",
         interface.model,
+        render::thousands(interface.context),
         render::thousands(tokens),
         interface.mode
     );
@@ -132,6 +159,7 @@ pub fn command(interface: &mut Interface, line: &str) {
             Some(session) => {
                 crate::run::restart(&mut session.agent);
                 interface.usage = wick_wire::Usage::default();
+                interface.context = 0;
                 interface
                     .finished
                     .extend([say("new conversation"), String::new()]);

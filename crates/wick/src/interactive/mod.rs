@@ -4,6 +4,7 @@ mod editor;
 mod host;
 mod keys;
 mod screen;
+mod transcript;
 mod view;
 
 use std::process::ExitCode;
@@ -15,10 +16,10 @@ use std::time::{Duration, Instant};
 use crossterm::event::{DisableBracketedPaste, EnableBracketedPaste};
 use crossterm::execute;
 use crossterm::terminal::{disable_raw_mode, enable_raw_mode};
-use wick_agent::bus::{AgentEvent, Answer};
-use wick_agent::{Agent, TurnEnd};
+use wick_agent::Agent;
+use wick_agent::bus::Answer;
 use wick_tools::ToolContext;
-use wick_wire::{StreamEvent, Usage, WireError};
+use wick_wire::Usage;
 
 use crate::cli::Options;
 use crate::render;
@@ -37,6 +38,12 @@ struct Approval {
     asking_reason: bool,
 }
 
+/// The thought the model is having now: when it began and its last words.
+struct Thinking {
+    started: Instant,
+    tail: String,
+}
+
 /// What is on screen and what the user is doing right now.
 struct Interface {
     screen: Screen,
@@ -50,9 +57,13 @@ struct Interface {
     finished: Vec<String>,
     partial: String,
     in_answer: bool,
+    held_blanks: usize,
+    thinking: Option<Thinking>,
     turn_started: Option<Instant>,
     approval: Option<Approval>,
     usage: Usage,
+    context: u64,
+    update: Option<String>,
     opened: Instant,
     quit: bool,
 }
@@ -74,6 +85,10 @@ pub fn run(options: &Options) -> ExitCode {
     }
     let _ = execute!(std::io::stdout(), EnableBracketedPaste);
     restore_terminal_on_panic();
+    let news = sender.clone();
+    crate::update::check_in_background(move |text| {
+        let _ = news.send(Message::Update(text));
+    });
     read_keys(sender);
     interface.redraw();
     interface.event_loop(&receiver);
@@ -118,9 +133,13 @@ impl Interface {
             finished: Vec::new(),
             partial: String::new(),
             in_answer: false,
+            held_blanks: 0,
+            thinking: None,
             turn_started: None,
             approval: None,
             usage: Usage::default(),
+            context: 0,
+            update: None,
             opened: Instant::now(),
             quit: false,
         }
@@ -148,6 +167,7 @@ impl Interface {
                 let lines = render::diff_lines(self.painter, &output);
                 self.finished.extend(lines);
             }
+            Message::Update(text) => self.update = Some(text),
             Message::Approve {
                 tool,
                 summary,
@@ -163,94 +183,6 @@ impl Interface {
             }
             Message::TurnDone { session, end } => self.turn_done(session, &end),
         }
-    }
-
-    fn agent_event(&mut self, event: AgentEvent) {
-        match event {
-            AgentEvent::Stream(StreamEvent::TextDelta(text)) => self.answer_text(&text),
-            AgentEvent::ToolStart { name, summary, .. } => {
-                self.end_answer();
-                self.finished
-                    .push(render::tool_line(self.painter, &name, &summary));
-            }
-            AgentEvent::ToolEnd { is_error: true, .. } => {
-                self.finished.push(render::failed_line(self.painter));
-            }
-            AgentEvent::Notice(text) => {
-                self.end_answer();
-                self.finished.push(render::notice_line(self.painter, &text));
-            }
-            AgentEvent::TurnEnd { usage, elapsed_ms } => {
-                self.end_answer();
-                self.usage.add(usage);
-                self.finished
-                    .push(render::finish_line(self.painter, usage, elapsed_ms));
-                self.finished.push(String::new());
-            }
-            _ => {}
-        }
-    }
-
-    fn answer_text(&mut self, text: &str) {
-        let text = if self.in_answer || !self.partial.is_empty() {
-            text
-        } else {
-            text.trim_start_matches('\n')
-        };
-        self.partial.push_str(text);
-        while let Some(end) = self.partial.find('\n') {
-            let line: String = self.partial.drain(..=end).collect();
-            let line = self.answer_prefix() + line.trim_end_matches('\n');
-            self.finished.push(line);
-        }
-    }
-
-    fn answer_prefix(&mut self) -> String {
-        if self.in_answer {
-            "  ".into()
-        } else {
-            self.in_answer = true;
-            format!("{} ", self.painter.paint(Color::Leaf, render::ANSWER_MARK))
-        }
-    }
-
-    fn end_answer(&mut self) {
-        let rest = std::mem::take(&mut self.partial);
-        if !rest.trim().is_empty() {
-            let line = self.answer_prefix() + rest.trim_end();
-            self.finished.push(line);
-        }
-        self.in_answer = false;
-    }
-
-    fn turn_done(&mut self, session: Box<Session>, end: &TurnEnd) {
-        self.end_answer();
-        let problem = match end {
-            TurnEnd::Answered { .. } => None,
-            TurnEnd::Cancelled => Some("stopped".to_owned()),
-            TurnEnd::StepLimit => Some("stopped after too many steps".to_owned()),
-            TurnEnd::Failed(WireError::Permanent { message, hint }) => {
-                Some(format!("{message} · {hint}"))
-            }
-            TurnEnd::Failed(WireError::Transient { message, .. }) => {
-                Some(format!("{message} · gave up after retries"))
-            }
-        };
-        if let Some(problem) = problem {
-            if self.finished.last().is_some_and(String::is_empty) {
-                self.finished.pop();
-            }
-            let line = format!(
-                "{} {}",
-                self.painter.paint(Color::Rose, render::FAILED_MARK),
-                self.painter.paint(Color::Rose, &problem)
-            );
-            self.finished.push(line);
-            self.finished.push(String::new());
-        }
-        self.session = Some(session);
-        self.turn_started = None;
-        self.approval = None;
     }
 
     fn submit(&mut self) {

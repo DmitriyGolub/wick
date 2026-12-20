@@ -12,6 +12,7 @@ mod providers;
 mod render;
 mod run;
 mod style;
+mod update;
 mod welcome;
 
 use std::io::IsTerminal;

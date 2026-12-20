@@ -45,6 +45,10 @@ pub fn show(interactive: bool) {
         println!("  {art}   {fact}");
     }
     println!();
+    if let Some(news) = crate::update::cached_notice() {
+        println!("  {}", painter.paint(Color::Amber, &news));
+        println!();
+    }
     let hint = |command: &str, what: &str| {
         println!(
             "  {}  {}",
