@@ -251,6 +251,9 @@ impl Default for LimitConfig {
 #[serde(default)]
 pub struct SandboxConfig {
     pub mode: String,
+    /// Off by default. Loopback stays open either way, so a dev server can listen and tests
+    /// can reach it; on macOS that includes servers already running on this machine, on Linux
+    /// only those the same command started. `true` opens the whole network.
     pub network: bool,
 }
 

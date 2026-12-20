@@ -73,7 +73,11 @@ Order:
 
 ## Sandbox
 
-Every `bash` command runs in an OS sandbox. It reads everything, but writes only in the project, the temp folders (`/tmp`, `$TMPDIR` and the compiler cache next to it on macOS) and wick's folder for long outputs. The network is off. `.git/hooks` and `.git/config` stay read-only even inside the project: a hook written there would later run outside the sandbox.
+Every `bash` command runs in an OS sandbox. It reads everything, but writes only in the project, the temp folders (`/tmp`, `$TMPDIR` and the compiler cache next to it on macOS), wick's folder for long outputs and the caches build tools write to even when nothing new is installed. `.git/hooks` and `.git/config` stay read-only even inside the project: a hook written there would later run outside the sandbox.
+
+The caches are named one by one, and only those that already exist open: `~/Library/Caches/com.apple.python`, and `pip`, `pypoetry`, `Yarn`, `pnpm`, `go-build`, `deno` and `node-gyp` under `~/Library/Caches` and `~/.cache`; `~/.cache/uv` and `~/.cache/pre-commit`; `~/.npm`, `~/.bun/install/cache`, `~/.cargo/registry`, `~/.cargo/git`, `~/.cargo/.package-cache`, `~/.gradle/caches` and `~/.m2/repository`. The rest of `~/.cache` and `~/Library`, `~/.cargo` itself (its config and credentials), `~/.ssh`, `~/.aws` and `~/.config` stay closed.
+
+The network is off, but loopback stays open: a command can start a dev server on `127.0.0.1` or `::1` and the tests can reach it. That is the one opening, chosen so `npm run dev`, `cargo test` with a local server and similar work without leaving the sandbox. On macOS the Seatbelt profile allows binding any port and connections from and to this machine, as Codex does, so a command can also reach servers that already run here: a local model server, a database, and a local proxy, if you run one, which can lead further out. On Linux `--unshare-net` gives each command its own loopback: servers the same command starts answer, the machine's own don't, and a server started with `run_in_background` can't be reached from a later command. `network = true` opens everything.
 
 ```toml
 [sandbox]
@@ -89,7 +93,7 @@ network = false
 
 How it works on each system:
 
-- **macOS**: `/usr/bin/sandbox-exec` with a generated Seatbelt profile. Unlike Codex, the profile starts from "allow" and closes writes, the network, the terminal (`/dev/tty`) and Launch Services, so `open` and `osascript` can't start apps outside the sandbox. Other system services stay reachable.
+- **macOS**: `/usr/bin/sandbox-exec` with a generated Seatbelt profile. Unlike Codex, the profile starts from "allow" and closes writes, the network beyond loopback, the terminal (`/dev/tty`) and Launch Services, so `open` and `osascript` can't start apps outside the sandbox. Other system services stay reachable.
 - **Linux**: `bwrap` (bubblewrap) with `/` mounted read-only, the project and temp folders writable, a fresh `/dev` and `/proc`, and `--unshare-net` when the network is off. Without `bwrap`, or when the kernel forbids user namespaces, commands run without a sandbox and the first command's output says so. Landlock would need `unsafe` code between `fork` and `exec` or a helper process, so it waits.
 - **Windows**: no sandbox yet. Commands run with your rights, only the permission questions protect you.
 

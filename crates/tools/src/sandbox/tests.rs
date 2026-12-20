@@ -36,7 +36,8 @@ fn profile_passes_paths_as_parameters_and_closes_protected_ones_last() {
         .find("(deny file-write* (subpath (param \"PROTECTED_0\")))")
         .unwrap();
     assert!(protected > allowed, "{profile}");
-    assert!(profile.ends_with("(deny network*)\n"));
+    assert!(profile.contains("(deny network*)\n"));
+    assert!(profile.ends_with("(allow network-outbound (remote ip \"localhost:*\"))\n"));
     assert!(!profile.contains("/work/app"));
     assert_eq!(
         parameters,
@@ -103,6 +104,19 @@ fn grants_resolve_links_and_skip_missing_paths() {
 }
 
 #[test]
+fn opens_tool_caches_but_not_the_folders_that_hold_keys() {
+    let caches = tool_caches(Path::new("/home/me"));
+    assert!(caches.contains(&PathBuf::from("/home/me/Library/Caches/com.apple.python")));
+    assert!(caches.contains(&PathBuf::from("/home/me/.cache/pip")));
+    for closed in [".cache", ".cargo", ".ssh", ".aws", "Library", ".config"] {
+        assert!(
+            !caches.contains(&PathBuf::from("/home/me").join(closed)),
+            "{closed}"
+        );
+    }
+}
+
+#[test]
 fn finds_the_macos_cache_next_to_the_temporary_folder() {
     assert_eq!(
         user_cache(Path::new("/var/folders/ab/xyz/T")),
@@ -121,7 +135,7 @@ fn hints_only_at_failures_a_sandbox_causes() {
     assert_eq!(
         blocked_reason(&output).unwrap(),
         "sh: /etc/x: Operation not permitted · the sandbox allows writes only in the project \
-         and temporary folders, no network"
+         and temporary folders, no network beyond this machine"
     );
     assert_eq!(blocked_reason("exit 1"), None);
 }
@@ -189,17 +203,47 @@ mod macos {
     }
 
     #[test]
-    fn cuts_the_network_unless_allowed() {
+    fn cuts_the_network_but_keeps_loopback() {
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
         let project = tempfile::tempdir().unwrap();
-        let command = format!("/usr/bin/nc -z -w 2 127.0.0.1 {port}");
-        let mut context = context(project.path());
-        let blocked = run("bash", &json!({"command": command}), &context);
-        assert!(blocked.is_error, "{}", blocked.text);
-        context.sandbox.network = true;
-        let allowed = run("bash", &json!({"command": command}), &context);
+        let context = context(project.path());
+        let local = format!("/usr/bin/nc -z -w 2 127.0.0.1 {port}");
+        let allowed = run("bash", &json!({"command": local}), &context);
         assert!(!allowed.is_error, "{}", allowed.text);
+        let outside = "/usr/bin/nc -z -w 2 1.1.1.1 443";
+        let blocked = run("bash", &json!({"command": outside}), &context);
+        assert!(blocked.is_error, "{}", blocked.text);
+    }
+
+    #[test]
+    fn a_server_started_in_the_sandbox_answers_inside_it() {
+        let project = tempfile::tempdir().unwrap();
+        let command = "/usr/bin/nc -l 127.0.0.1 47891 >/dev/null & sleep 0.3; /usr/bin/nc -z -w 2 127.0.0.1 47891";
+        let output = run(
+            "bash",
+            &json!({"command": command}),
+            &context(project.path()),
+        );
+        assert!(output.text.contains("exit 0"), "{}", output.text);
+    }
+
+    #[test]
+    fn writes_to_the_python_bytecode_cache() {
+        let home = std::path::PathBuf::from(std::env::var("HOME").unwrap());
+        let cache = home.join("Library/Caches/com.apple.python");
+        if !cache.is_dir() {
+            return;
+        }
+        let project = tempfile::tempdir().unwrap();
+        let probe = cache.join(format!("wick-probe-{}", std::process::id()));
+        let command = format!("touch '{}' && rm '{}'", probe.display(), probe.display());
+        let output = run(
+            "bash",
+            &json!({"command": command}),
+            &context(project.path()),
+        );
+        assert!(!output.is_error, "{}", output.text);
     }
 }
 

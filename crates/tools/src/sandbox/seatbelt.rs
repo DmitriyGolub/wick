@@ -1,5 +1,6 @@
 //! A Seatbelt profile for `sandbox-exec`: everything is allowed except writes outside the
-//! granted folders, the terminal, launching apps and, unless allowed, the network.
+//! granted folders, the terminal, launching apps and, unless allowed, the network beyond
+//! loopback.
 
 use std::fmt::Write;
 use std::path::PathBuf;
@@ -21,7 +22,13 @@ const TERMINAL: &str = "(deny file-read* file-write* file-ioctl (literal \"/dev/
 const LAUNCHING: &str = "(deny mach-lookup (global-name-prefix \"com.apple.coreservices.\") \
 (global-name-prefix \"com.apple.lsd\"))\n";
 
-const NO_NETWORK: &str = "(deny network*)\n";
+/// With the network off, loopback stays open, as in Codex: a dev server can listen and tests
+/// can reach it. Binding any address is allowed, but only connections from and to this
+/// machine get through.
+const NO_NETWORK: &str = "(deny network*)\n\
+(allow network-bind (local ip \"*:*\"))\n\
+(allow network-inbound (local ip \"localhost:*\"))\n\
+(allow network-outbound (remote ip \"localhost:*\"))\n";
 
 /// The profile text and the `-D` parameters its paths are passed in, so no path is ever
 /// quoted into the profile.

@@ -35,6 +35,38 @@ const PROTECTED: &[&str] = &[
     ".codex",
 ];
 
+/// Per-user caches that build tools and package managers write to even when they only read
+/// what is installed, under the home folder: Python's bytecode cache on macOS, pip, uv,
+/// Poetry, npm, Yarn, pnpm, Bun, Deno, Go, Cargo, Gradle and Maven. Only these are opened;
+/// the rest of `~/.cache`, `~/Library` and the dot folders that hold keys stay closed, and
+/// `~/.cargo` itself stays closed because its config and credentials live there.
+const TOOL_CACHES: &[&str] = &[
+    "Library/Caches/com.apple.python",
+    "Library/Caches/pip",
+    "Library/Caches/pypoetry",
+    "Library/Caches/Yarn",
+    "Library/Caches/pnpm",
+    "Library/Caches/go-build",
+    "Library/Caches/deno",
+    "Library/Caches/node-gyp",
+    ".cache/pip",
+    ".cache/uv",
+    ".cache/pypoetry",
+    ".cache/pre-commit",
+    ".cache/yarn",
+    ".cache/pnpm",
+    ".cache/go-build",
+    ".cache/deno",
+    ".cache/node-gyp",
+    ".npm",
+    ".bun/install/cache",
+    ".cargo/registry",
+    ".cargo/git",
+    ".cargo/.package-cache",
+    ".gradle/caches",
+    ".m2/repository",
+];
+
 static NOTICE_GIVEN: AtomicBool = AtomicBool::new(false);
 
 /// What a sandboxed command may change. Names follow Codex.
@@ -193,7 +225,11 @@ pub(crate) fn blocked_hint(output: &str, sandbox: Sandbox) -> Option<String> {
         SandboxMode::ReadOnly => "no writes",
         _ => "writes only in the project and temporary folders",
     };
-    let network = if sandbox.network { "" } else { ", no network" };
+    let network = if sandbox.network {
+        ""
+    } else {
+        ", no network beyond this machine"
+    };
     Some(format!(
         "sandbox: this may have been blocked by the sandbox ({writes}{network}). If the command \
          needs more, call bash again with \"unsandboxed\": true; the user will be asked to approve."
@@ -213,6 +249,9 @@ fn grants(mode: SandboxMode, root: &Path, spill: &Path) -> Grants {
     ];
     candidates.extend(user_cache(&temporary));
     candidates.push(temporary);
+    if let Some(home) = std::env::var_os("HOME") {
+        candidates.extend(tool_caches(Path::new(&home)));
+    }
     Grants {
         writable: existing(&candidates),
         protected: protected(root),
@@ -238,6 +277,10 @@ fn protected(root: &Path) -> Vec<PathBuf> {
                 .unwrap_or_else(|_| real_root.join(name))
         })
         .collect()
+}
+
+fn tool_caches(home: &Path) -> Vec<PathBuf> {
+    TOOL_CACHES.iter().map(|cache| home.join(cache)).collect()
 }
 
 /// On macOS `TMPDIR` is `/var/folders/…/T`, and compilers keep caches in the `C` next to it.
