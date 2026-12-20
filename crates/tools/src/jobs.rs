@@ -1,0 +1,274 @@
+//! Commands started with `run_in_background`: they run on while the conversation goes on, their
+//! output goes to a file, and `bash_output` and `bash_kill` reach them by id. wick stops every
+//! one of them when it exits, so a dev server started this way is never left behind.
+
+use std::fmt::Write as _;
+use std::fs::File;
+use std::io::{Read, Seek, SeekFrom};
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::Instant;
+
+use serde_json::Value;
+
+use crate::{ToolContext, ToolOutput};
+
+/// The most output one `bash_output` call returns; older new output is cut from the front.
+const READ_LIMIT: usize = 12_000;
+
+#[derive(Default)]
+pub struct Jobs {
+    jobs: Mutex<Vec<Job>>,
+    started: AtomicUsize,
+}
+
+struct Job {
+    id: String,
+    command: String,
+    child: Child,
+    log: PathBuf,
+    read: u64,
+    started: Instant,
+    ending: Option<String>,
+}
+
+impl Job {
+    /// `running`, or how it ended.
+    fn state(&mut self) -> String {
+        if self.ending.is_none()
+            && let Ok(Some(status)) = self.child.try_wait()
+        {
+            self.ending = Some(status.code().map_or_else(
+                || "ended by a signal".to_owned(),
+                |code| format!("exited with {code}"),
+            ));
+        }
+        self.ending.clone().unwrap_or_else(|| "running".to_owned())
+    }
+
+    fn stop(&mut self) {
+        if self.state() == "running" {
+            crate::bash::kill_group(&mut self.child);
+            self.ending = Some("stopped".to_owned());
+        }
+    }
+}
+
+impl Jobs {
+    /// Starts `shell` with its output going to a file in `log_directory`; returns the job's id.
+    pub(crate) fn start(
+        &self,
+        command: &str,
+        mut shell: Command,
+        log_directory: &Path,
+    ) -> Result<String, String> {
+        let number = self.started.fetch_add(1, Ordering::Relaxed) + 1;
+        let id = format!("job{number}");
+        std::fs::create_dir_all(log_directory)
+            .map_err(|error| format!("cannot create {}: {error}", log_directory.display()))?;
+        let log = log_directory.join(format!("{id}-{}.log", std::process::id()));
+        let file = File::create(&log)
+            .map_err(|error| format!("cannot create {}: {error}", log.display()))?;
+        let errors = file.try_clone().map_err(|error| error.to_string())?;
+        crate::remove_secrets(&mut shell);
+        shell
+            .stdin(Stdio::null())
+            .stdout(Stdio::from(file))
+            .stderr(Stdio::from(errors));
+        #[cfg(unix)]
+        std::os::unix::process::CommandExt::process_group(&mut shell, 0);
+        let child = shell
+            .spawn()
+            .map_err(|error| format!("cannot start shell: {error}"))?;
+        if let Ok(mut jobs) = self.jobs.lock() {
+            jobs.push(Job {
+                id: id.clone(),
+                command: command.to_owned(),
+                child,
+                log,
+                read: 0,
+                started: Instant::now(),
+                ending: None,
+            });
+        }
+        Ok(id)
+    }
+
+    /// The output since the last call and the job's state.
+    pub fn output(&self, id: &str) -> Result<String, String> {
+        self.with_job(id, |job| {
+            let state = job.state();
+            let mut text = read_from(&job.log, &mut job.read);
+            if text.chars().count() > READ_LIMIT {
+                let skip = text.chars().count() - READ_LIMIT;
+                text = format!(
+                    "[… {skip} older characters cut …]\n{}",
+                    text.chars().skip(skip).collect::<String>()
+                );
+            }
+            if !text.is_empty() && !text.ends_with('\n') {
+                text.push('\n');
+            }
+            let _ = write!(
+                text,
+                "[{id} {state} · full output in {}]",
+                job.log.display()
+            );
+            text
+        })
+    }
+
+    pub fn kill(&self, id: &str) -> Result<String, String> {
+        self.with_job(id, |job| {
+            job.stop();
+            format!("{id} {}", job.state())
+        })
+    }
+
+    /// Stops every job still running; wick calls it on the way out.
+    pub fn kill_all(&self) {
+        if let Ok(mut jobs) = self.jobs.lock() {
+            jobs.iter_mut().for_each(Job::stop);
+        }
+    }
+
+    /// One line per job for `/status`.
+    pub fn status_lines(&self) -> Vec<String> {
+        let Ok(mut jobs) = self.jobs.lock() else {
+            return Vec::new();
+        };
+        jobs.iter_mut()
+            .map(|job| {
+                let minutes = job.started.elapsed().as_secs() / 60;
+                let state = job.state();
+                format!("{} {state} · {minutes} min · {}", job.id, job.command)
+            })
+            .collect()
+    }
+
+    fn with_job(
+        &self,
+        id: &str,
+        action: impl FnOnce(&mut Job) -> String,
+    ) -> Result<String, String> {
+        let mut jobs = self
+            .jobs
+            .lock()
+            .map_err(|_| "the job list is broken".to_owned())?;
+        let known: Vec<String> = jobs.iter().map(|job| job.id.clone()).collect();
+        let job = jobs.iter_mut().find(|job| job.id == id).ok_or_else(|| {
+            if known.is_empty() {
+                format!("no job {id}; none was started with run_in_background")
+            } else {
+                format!("no job {id}; jobs: {}", known.join(", "))
+            }
+        })?;
+        Ok(action(job))
+    }
+}
+
+impl Drop for Jobs {
+    fn drop(&mut self) {
+        self.kill_all();
+    }
+}
+
+fn read_from(log: &Path, offset: &mut u64) -> String {
+    let Ok(mut file) = File::open(log) else {
+        return String::new();
+    };
+    let mut bytes = Vec::new();
+    if file.seek(SeekFrom::Start(*offset)).is_err() || file.read_to_end(&mut bytes).is_err() {
+        return String::new();
+    }
+    *offset += bytes.len() as u64;
+    String::from_utf8_lossy(&bytes).into_owned()
+}
+
+/// `bash` with `run_in_background`: answers at once with the job's id.
+pub(crate) fn start(command: &str, shell: Command, context: &ToolContext) -> ToolOutput {
+    match context
+        .jobs
+        .start(command, shell, &context.spill_dir.join("jobs"))
+    {
+        Ok(id) => ToolOutput::ok(format!(
+            "started {id} in the background; bash_output {{\"id\": \"{id}\"}} shows new output, bash_kill stops it"
+        )),
+        Err(error) => ToolOutput::error(error),
+    }
+}
+
+pub fn run_output(arguments: &Value, context: &ToolContext) -> ToolOutput {
+    let id = arguments["id"].as_str().unwrap_or_default();
+    context
+        .jobs
+        .output(id)
+        .map_or_else(ToolOutput::error, ToolOutput::ok)
+}
+
+pub fn run_kill(arguments: &Value, context: &ToolContext) -> ToolOutput {
+    let id = arguments["id"].as_str().unwrap_or_default();
+    context
+        .jobs
+        .kill(id)
+        .map_or_else(ToolOutput::error, ToolOutput::ok)
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+    use serde_json::json;
+    use std::time::Duration;
+
+    fn wait_for(jobs: &Jobs, id: &str, text: &str) -> String {
+        let mut seen = String::new();
+        for _ in 0..100 {
+            seen.push_str(&jobs.output(id).unwrap_or_default());
+            if seen.contains(text) {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        seen
+    }
+
+    #[test]
+    fn a_background_job_answers_at_once_and_its_output_is_read_in_parts() {
+        let directory = tempfile::tempdir().unwrap();
+        let context = ToolContext::new(
+            directory.path().to_path_buf(),
+            directory.path().join("spill"),
+        );
+        let started = Instant::now();
+        let reply = crate::run(
+            "bash",
+            &json!({"command": "echo first; sleep 0.3; echo second; sleep 30", "run_in_background": true}),
+            &context,
+        );
+        assert!(started.elapsed() < Duration::from_secs(2));
+        assert!(reply.text.contains("started job1"), "{}", reply.text);
+        let first = wait_for(&context.jobs, "job1", "first");
+        let second = wait_for(&context.jobs, "job1", "second");
+        assert!(first.contains("first") && second.contains("second"));
+        assert!(!second.contains("first"), "{first} then {second}");
+        assert!(second.contains("job1 running"));
+        assert_eq!(context.jobs.status_lines().len(), 1);
+        let killed = crate::run("bash_kill", &json!({"id": "job1"}), &context);
+        assert_eq!(killed.text, "job1 stopped");
+        let unknown = crate::run("bash_output", &json!({"id": "job9"}), &context);
+        assert!(unknown.is_error && unknown.text.contains("jobs: job1"));
+    }
+
+    #[test]
+    fn jobs_stop_when_wick_leaves() {
+        let directory = tempfile::tempdir().unwrap();
+        let jobs = Jobs::default();
+        let mut shell = Command::new("sh");
+        shell.args(["-c", "sleep 30"]);
+        let id = jobs.start("sleep 30", shell, directory.path()).unwrap();
+        jobs.kill_all();
+        assert!(jobs.output(&id).unwrap().contains(&format!("{id} stopped")));
+    }
+}

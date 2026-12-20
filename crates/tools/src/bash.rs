@@ -10,6 +10,13 @@ use crate::sandbox::{self, Confinement};
 use crate::{ToolContext, ToolOutput};
 
 const POLL: Duration = Duration::from_millis(25);
+/// How often the running tool line shows the newest output.
+const LIVE_EVERY: Duration = Duration::from_millis(250);
+/// Lines of the newest output it shows, each cut to `LIVE_CHARACTERS`.
+const LIVE_LINES: usize = 4;
+const LIVE_CHARACTERS: usize = 160;
+const LEFT_RUNNING: &str = "programs the command left running in the background were stopped; \
+start servers and watchers with \"run_in_background\": true";
 
 pub fn run(arguments: &Value, context: &ToolContext) -> ToolOutput {
     let Some(command) = arguments["command"].as_str() else {
@@ -27,7 +34,14 @@ pub fn run(arguments: &Value, context: &ToolContext) -> ToolOutput {
             .min(limit),
     );
     let escalated = arguments["unsandboxed"].as_bool() == Some(true);
-    let launch = sandbox::launch(command, &cwd, context, escalated);
+    let mut launch = sandbox::launch(command, &cwd, context, escalated);
+    if arguments["run_in_background"].as_bool() == Some(true) {
+        launch.command.current_dir(&cwd);
+        let notice = sandbox::notice(&launch.confinement).unwrap_or_default();
+        let mut output = crate::jobs::start(command, launch.command, context);
+        output.text.insert_str(0, &notice);
+        return output;
+    }
     let mut child = match shell(launch.command).current_dir(&cwd).spawn() {
         Ok(child) => child,
         Err(error) => return ToolOutput::error(format!("cannot start shell: {error}")),
@@ -43,14 +57,20 @@ pub fn run(arguments: &Value, context: &ToolContext) -> ToolOutput {
             .take()
             .map(|pipe| collect(pipe, Arc::clone(&output))),
     ];
-    let ending = wait(&mut child, timeout, context);
+    let ending = wait(&mut child, timeout, context, &output);
+    let left_running = matches!(ending, Ending::Exited(_)) && stop_leftovers(&child);
     for reader in readers.into_iter().flatten() {
         let _ = reader.join();
     }
+    context.report_progress("");
     let bytes = output
         .lock()
         .map_or_else(|_| Vec::new(), |bytes| bytes.clone());
     let mut output = report(&String::from_utf8_lossy(&bytes), &ending, context);
+    if left_running {
+        output.text.push('\n');
+        output.text.push_str(LEFT_RUNNING);
+    }
     explain(&mut output, &launch.confinement, &bytes, context);
     output
 }
@@ -108,11 +128,23 @@ fn collect(
     })
 }
 
-fn wait(child: &mut Child, timeout: Duration, context: &ToolContext) -> Ending {
+fn wait(
+    child: &mut Child,
+    timeout: Duration,
+    context: &ToolContext,
+    output: &Mutex<Vec<u8>>,
+) -> Ending {
     let started = Instant::now();
+    let mut shown = Instant::now();
     loop {
         if let Ok(Some(status)) = child.try_wait() {
             return Ending::Exited(status.code());
+        }
+        if shown.elapsed() >= LIVE_EVERY {
+            shown = Instant::now();
+            if let Ok(bytes) = output.lock() {
+                context.report_progress(&live_tail(&bytes));
+            }
         }
         let ending = if context.cancel.load(Ordering::Relaxed) {
             Ending::Cancelled
@@ -127,7 +159,66 @@ fn wait(child: &mut Child, timeout: Duration, context: &ToolContext) -> Ending {
     }
 }
 
-fn kill_group(child: &mut Child) {
+/// The newest lines of the output for the running tool line, after a line break so they show
+/// under it; a line redrawn with `\r`, as a progress bar is, shows as it looks now.
+fn live_tail(bytes: &[u8]) -> String {
+    let start = bytes.len().saturating_sub(LIVE_LINES * LIVE_CHARACTERS * 4);
+    let text = String::from_utf8_lossy(&bytes[start..]);
+    let lines: Vec<String> = text
+        .lines()
+        .map(|line| line.rsplit('\r').next().unwrap_or(line))
+        .map(plain)
+        .filter(|line| !line.trim().is_empty())
+        .collect();
+    let newest = &lines[lines.len().saturating_sub(LIVE_LINES)..];
+    if newest.is_empty() {
+        return String::new();
+    }
+    format!("\n{}", newest.join("\n"))
+}
+
+/// A line without terminal escape sequences and control characters, cut to `LIVE_CHARACTERS`.
+fn plain(line: &str) -> String {
+    let mut text = String::new();
+    let mut characters = line.chars();
+    while let Some(character) = characters.next() {
+        if character == '\u{1b}' {
+            if characters.next() == Some('[') {
+                characters
+                    .by_ref()
+                    .find(|ending| ('@'..='~').contains(ending));
+            }
+        } else if !character.is_control() || character == '\t' {
+            text.push(character);
+        }
+    }
+    text.chars().take(LIVE_CHARACTERS).collect()
+}
+
+/// A shell that exits while programs it started with `&` still run would leave them holding
+/// the output open and running after the call; they are stopped. True when there were any.
+fn stop_leftovers(child: &Child) -> bool {
+    #[cfg(unix)]
+    {
+        let group = format!("-{}", child.id());
+        let alive = Command::new("kill")
+            .args(["-0", "--", &group])
+            .stderr(Stdio::null())
+            .status()
+            .is_ok_and(|status| status.success());
+        if alive {
+            let _ = Command::new("kill").args(["-KILL", "--", &group]).status();
+        }
+        alive
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = child;
+        false
+    }
+}
+
+pub(crate) fn kill_group(child: &mut Child) {
     #[cfg(unix)]
     {
         let group = format!("-{}", child.id());
@@ -183,6 +274,27 @@ mod tests {
                 && output.text.contains("oops")
                 && output.text.ends_with("exit 3")
         );
+    }
+
+    #[test]
+    fn shows_the_newest_lines_while_it_runs() {
+        assert_eq!(
+            live_tail(b"one\ntwo\r\x1b[2Kthree\n\nfour\nfive\nsix\n"),
+            "\nthree\nfour\nfive\nsix"
+        );
+        assert_eq!(live_tail(b""), "");
+    }
+
+    #[test]
+    fn a_program_left_running_with_an_ampersand_is_stopped() {
+        let directory = tempfile::tempdir().unwrap();
+        let started = Instant::now();
+        let output = run(
+            &json!({"command": "sleep 30 & echo started"}),
+            &test_context(directory.path()),
+        );
+        assert!(started.elapsed() < Duration::from_secs(5));
+        assert!(output.text.contains("run_in_background"), "{}", output.text);
     }
 
     #[test]

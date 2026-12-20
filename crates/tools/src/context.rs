@@ -70,6 +70,8 @@ pub struct ToolContext {
     pub blobs: Option<PathBuf>,
     /// Web settings, the HTTP agents and the page cache, shared with subagents.
     pub web: Arc<Web>,
+    /// Commands started with `run_in_background`.
+    pub jobs: Arc<crate::jobs::Jobs>,
     reads: Mutex<HashMap<PathBuf, Stamp>>,
 }
 
@@ -86,6 +88,7 @@ impl ToolContext {
             progress: Arc::default(),
             blobs: None,
             web: Arc::new(Web::default()),
+            jobs: Arc::default(),
             reads: Mutex::new(HashMap::new()),
         }
     }

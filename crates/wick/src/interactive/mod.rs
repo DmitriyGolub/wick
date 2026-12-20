@@ -123,6 +123,8 @@ struct Interface {
     /// The media backends and what a running generation is doing, shared with the turn thread.
     media: crate::run::MediaSlot,
     progress: Arc<std::sync::Mutex<String>>,
+    /// Commands the model started in the background; they stop when wick leaves.
+    jobs: Arc<wick_tools::Jobs>,
     remote: Option<crate::remote::Remote>,
     quit: bool,
     pending: Option<keys::Pending>,
@@ -193,6 +195,7 @@ pub fn run(options: &Options) -> ExitCode {
     interface.screen.close();
     terminal::leave();
     interface.mcp.servers.shutdown();
+    interface.jobs.kill_all();
     interface.goodbye();
     ExitCode::from(interface.exit_status)
 }
@@ -246,7 +249,6 @@ impl Interface {
     ) -> Self {
         let tools = tool_context(&agent, &media, &skills);
         let requests = agent.client.gate().clone();
-        let progress = Arc::clone(&tools.progress);
         Self {
             screen: Screen::new(),
             painter: Painter::for_stdout(),
@@ -255,6 +257,8 @@ impl Interface {
             model: agent.target.model.clone(),
             mode: agent.permissions.mode.name().into(),
             modes: Modes::default(),
+            progress: Arc::clone(&tools.progress),
+            jobs: Arc::clone(&tools.jobs),
             session: Some(Session::start(agent, tools, mcp.servers.clone())),
             sender,
             skills,
@@ -293,7 +297,6 @@ impl Interface {
             requests,
             mcp,
             media,
-            progress,
             remote: None,
             quit: false,
             pending: None,

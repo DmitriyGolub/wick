@@ -201,9 +201,10 @@ impl Permissions {
     /// A call that only reads: it may run next to others and before the reply ends.
     pub fn reads_only(&self, tool: &str, arguments: &Value) -> bool {
         match tool {
-            "read" | "grep" | "glob" => true,
+            "read" | "grep" | "glob" | "bash_output" => true,
             "bash" => {
                 arguments["unsandboxed"].as_bool() != Some(true)
+                    && arguments["run_in_background"].as_bool() != Some(true)
                     && arguments["command"]
                         .as_str()
                         .and_then(split_command)
@@ -309,7 +310,10 @@ impl Permissions {
         if mcp::is_mcp(tool) {
             return mcp::by_mode(tool, self.mode, self.read_only.contains(tool));
         }
-        let reads = matches!(tool, "read" | "grep" | "glob" | "agent" | "skill");
+        let reads = matches!(
+            tool,
+            "read" | "grep" | "glob" | "agent" | "skill" | "bash_output" | "bash_kill"
+        );
         let network = matches!(tool, "web_fetch" | "web_search");
         let edits = matches!(tool, "edit" | "write" | "image_generate" | "video_generate");
         match self.mode {

@@ -248,7 +248,9 @@ pub fn summary(tool: &str, arguments: &Value) -> String {
     }
     if tool == "bash" {
         let command = one_line(arguments["command"].as_str().unwrap_or_default());
-        return if arguments["unsandboxed"].as_bool() == Some(true) {
+        return if arguments["run_in_background"].as_bool() == Some(true) {
+            format!("{command}  (in the background)")
+        } else if arguments["unsandboxed"].as_bool() == Some(true) {
             format!("{command}  (without sandbox)")
         } else {
             command
@@ -276,6 +278,7 @@ pub fn summary(tool: &str, arguments: &Value) -> String {
         "grep" | "glob" => "pattern",
         "agent" => "task",
         "skill" => "name",
+        "bash_output" | "bash_kill" => "id",
         _ => "path",
     };
     arguments[key].as_str().unwrap_or_default().to_owned()

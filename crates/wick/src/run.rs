@@ -70,6 +70,7 @@ pub fn print_mode(options: &Options) -> ExitCode {
             };
             let end = agent.run_turn_with(message, &mut host);
             mcp.servers.shutdown();
+            host.tools.jobs.kill_all();
             let mut spend = Spend::default();
             spend.add(&agent.usage, price.join().ok().flatten());
             report(&end, &agent, options.json, spend)

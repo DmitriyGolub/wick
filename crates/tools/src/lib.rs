@@ -7,6 +7,7 @@ mod files;
 mod glob;
 mod grep;
 mod image;
+mod jobs;
 mod media;
 mod output;
 mod read;
@@ -21,6 +22,7 @@ mod write;
 pub use context::{Limits, ToolContext};
 pub use glob::project_files;
 pub use image::{NAME as IMAGE_TOOL, spec as image_spec};
+pub use jobs::Jobs;
 pub use media::{Media, approval_note, is_media_tool};
 pub use output::shorten;
 pub use sandbox::{Sandbox, SandboxMode, blocked_reason};
@@ -93,6 +95,8 @@ pub fn run(name: &str, arguments: &serde_json::Value, context: &ToolContext) -> 
         "write" => write::run(arguments, context),
         "edit" => edit::run(arguments, context),
         "bash" => bash::run(arguments, context),
+        "bash_output" => jobs::run_output(arguments, context),
+        "bash_kill" => jobs::run_kill(arguments, context),
         "grep" => grep::run(arguments, context),
         "glob" => glob::run(arguments, context),
         "skill" => skills::run(arguments, context),

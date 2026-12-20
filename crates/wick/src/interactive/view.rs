@@ -69,7 +69,7 @@ fn activity_lines(interface: &Interface) -> Vec<String> {
         };
         lines.push(prefix + &interface.partial);
     }
-    lines.extend(running_tool_line(interface));
+    lines.extend(running_tool_lines(interface));
     for queued in &interface.queued {
         let text = format!("queued: {}", queued.replace('\n', " ↵ "));
         lines.push(format!("  {}", painter.paint(Color::Dim, &text)));
@@ -139,9 +139,11 @@ fn choice_lines(interface: &Interface) -> Vec<String> {
         .collect()
 }
 
-/// The running tool, with what a long one is doing now.
-fn running_tool_line(interface: &Interface) -> Option<String> {
-    let (name, summary) = interface.running_tool.as_ref()?;
+/// The running tool, with what a long one is doing now and the newest lines of its output.
+fn running_tool_lines(interface: &Interface) -> Vec<String> {
+    let Some((name, summary)) = interface.running_tool.as_ref() else {
+        return Vec::new();
+    };
     let painter = interface.painter;
     let mut line = render::tool_line(painter, name, summary);
     if interface.hints.subagent {
@@ -151,13 +153,21 @@ fn running_tool_line(interface: &Interface) -> Option<String> {
         .progress
         .lock()
         .map_or_else(|_| String::new(), |progress| progress.clone());
-    if progress.is_empty() {
-        return Some(line);
+    let (now, tail) = progress.split_once('\n').unwrap_or((&progress, ""));
+    let mut lines = vec![if now.is_empty() {
+        line
+    } else {
+        format!("{line} {}", painter.paint(Color::Dim, &format!("· {now}")))
+    }];
+    let room = terminal_width().saturating_sub(4);
+    for output in tail.lines() {
+        let cut: String = output.chars().take(room).collect();
+        lines.push(format!(
+            "  {}",
+            painter.paint(Color::Dim, &format!("│ {cut}"))
+        ));
     }
-    Some(format!(
-        "{line} {}",
-        painter.paint(Color::Dim, &format!("· {progress}"))
-    ))
+    lines
 }
 
 fn status_line(interface: &Interface) -> Option<String> {

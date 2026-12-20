@@ -54,6 +54,13 @@ pub fn status(interface: &mut Interface) {
         .chain(cache)
         .chain(crate::mcp::status_lines(&interface.mcp))
         .chain(crate::media::status_lines(&interface.media))
+        .chain(
+            interface
+                .jobs
+                .status_lines()
+                .into_iter()
+                .map(|job| format!("job      {job}")),
+        )
         .chain([String::new()]);
     for line in lines {
         interface.say(&line);

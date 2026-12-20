@@ -428,3 +428,21 @@ fn an_active_skill_never_widens_plan_mode() {
         Decision::Deny(_)
     ));
 }
+
+#[test]
+fn background_jobs_are_read_and_stopped_without_asking_but_never_started_early() {
+    let permissions = ask_mode();
+    assert_eq!(
+        decide(&permissions, "bash_output", &json!({"id": "job1"})),
+        Decision::Allow
+    );
+    assert_eq!(
+        decide(&permissions, "bash_kill", &json!({"id": "job1"})),
+        Decision::Allow
+    );
+    assert!(permissions.reads_only("bash_output", &json!({"id": "job1"})));
+    assert!(!permissions.reads_only(
+        "bash",
+        &json!({"command": "tail -f log", "run_in_background": true})
+    ));
+}
