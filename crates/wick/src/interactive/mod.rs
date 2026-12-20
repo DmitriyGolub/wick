@@ -339,7 +339,7 @@ impl Interface {
                 self.quit = true;
             }
             Message::Model(facts) => {
-                self.window = self.window.or(facts.window);
+                self.window = facts.window.or(self.window);
                 self.sees_images = facts.sees_images;
             }
             Message::Price(price) => self.price = price,

@@ -155,14 +155,11 @@ pub fn prepare(
     tools.extend(Web::new(web_settings(&config)?).specs());
     tools.push(wick_agent::turn::subagent::spec());
     tools.extend(skills.spec());
-    let chat = media::Chat {
-        provider: target.endpoint.provider.clone(),
-        model: target.model.clone(),
-    };
-    let media = media::start(&config, chat, paths.state.join("media-models.json"));
+    let media = start_media(&config, &target, &paths);
     let cancel = Arc::new(AtomicBool::new(false));
     let hooks = hooks(&config, &cancel)?;
     let rules_text = rules(&root, &rule_sources(&config, &paths));
+    let window = context_window(&config, &target, &client, interactive);
     let mut agent = Agent {
         client,
         system: system_prompt(&environment, &rules_text, &skills.catalog()),
@@ -173,7 +170,7 @@ pub fn prepare(
         sees_images: true,
         subagent: false,
         cache: wick_agent::cache::CacheDoctor::default(),
-        budget: wick_agent::ContextBudget::default(),
+        budget: wick_agent::ContextBudget::new(window, config.limits.compact_at),
         root,
         history: Vec::new(),
         session: Some(session),
@@ -225,6 +222,34 @@ fn choose_target(
         return Ok(target);
     }
     providers::resolve(wanted, config, client)
+}
+
+/// The media backends for the chat model, chosen in the background.
+fn start_media(config: &Config, target: &wick_agent::ModelTarget, paths: &Paths) -> MediaSlot {
+    let chat = media::Chat {
+        provider: target.endpoint.provider.clone(),
+        model: target.model.clone(),
+    };
+    media::start(config, chat, paths.state.join("media-models.json"))
+}
+
+/// The context size known before the first request. Print mode asks a local server, which
+/// answers at once; the interface asks any server in the background.
+fn context_window(
+    config: &Config,
+    target: &wick_agent::ModelTarget,
+    client: &Client,
+    interactive: bool,
+) -> Option<u64> {
+    let endpoint = &target.endpoint;
+    let reported = (!interactive && providers::is_local(&endpoint.base_url))
+        .then(|| {
+            client
+                .model_facts(&endpoint.base_url, None, &target.model)
+                .window
+        })
+        .flatten();
+    providers::context_window(config, target, reported)
 }
 
 /// Hooks from the config and from the settings files it names.

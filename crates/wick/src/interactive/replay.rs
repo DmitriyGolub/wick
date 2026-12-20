@@ -22,6 +22,10 @@ impl Interface {
         else {
             return;
         };
+        self.context = self
+            .session
+            .as_ref()
+            .map_or(0, |session| session.agent.context_tokens());
         for message in &history {
             for block in &message.content {
                 match (message.role, block) {

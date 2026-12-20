@@ -40,6 +40,16 @@ pub struct Config {
     pub web: WebConfig,
     pub trust: TrustConfig,
     pub rules: RulesConfig,
+    /// Settings for one model, by `provider/model` or the bare model name:
+    /// `[models."lmstudio/qwen/qwen3.5-9b"]` with `context`, the context size in tokens, over
+    /// what the server says.
+    pub models: BTreeMap<String, ModelConfig>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct ModelConfig {
+    pub context: Option<u64>,
 }
 
 /// `[remote]`: the Telegram bot behind `/remote`.
@@ -95,6 +105,14 @@ impl Config {
         wick_wire::Effort::parse(name).map(Some).ok_or_else(|| {
             format!("unknown effort '{name}' in [model]; use off, low, medium or high")
         })
+    }
+
+    /// `[models."provider/model"] context`, or the entry under the bare model name.
+    pub fn model_context(&self, provider: &str, model: &str) -> Option<u64> {
+        self.models
+            .get(&format!("{provider}/{model}"))
+            .or_else(|| self.models.get(model))
+            .and_then(|settings| settings.context)
     }
 
     pub fn sandbox(&self) -> Result<Sandbox, String> {
@@ -201,7 +219,8 @@ pub struct LimitConfig {
     pub stream_idle_secs: u64,
     pub stream_idle_local_secs: u64,
     pub max_output_tokens: Option<u32>,
-    /// The model's context in tokens, for servers that do not report it.
+    /// The context in tokens for every model whose server does not report it; a model's own
+    /// `[models."provider/model"] context` comes first.
     pub context_window: Option<u64>,
     /// Share of the context after which wick frees room by itself; unset, it keeps 15% of the
     /// window and at least 16 000 tokens free.
@@ -343,6 +362,17 @@ mod tests {
         assert_eq!(config.permissions.mode, "ask");
         assert_eq!(config.limits.stream_idle_secs, 120);
         assert_eq!(config.sandbox().unwrap(), Sandbox::default());
+    }
+
+    #[test]
+    fn reads_the_context_of_one_model() {
+        let config: Config =
+            toml::from_str("[models.\"lmstudio/qwen/qwen3.5-9b\"]\ncontext = 32768\n").unwrap();
+        assert_eq!(
+            config.model_context("lmstudio", "qwen/qwen3.5-9b"),
+            Some(32_768)
+        );
+        assert_eq!(config.model_context("ollama", "qwen/qwen3.5-9b"), None);
     }
 
     #[test]

@@ -159,6 +159,21 @@ pub fn request_limit(cap: Option<usize>, base_url: &str, slots: Option<usize>) -
     cap.or_else(|| is_local(base_url).then(|| slots.unwrap_or(1)))
 }
 
+/// The model's context size: its own `[models]` entry, what the server said, the global
+/// `limits.context_window`, and for a cloud model the usual size of its family. A local server
+/// loads a model with a size of its own choosing, so the family size is no guide there.
+pub fn context_window(config: &Config, target: &ModelTarget, reported: Option<u64>) -> Option<u64> {
+    config
+        .model_context(&target.endpoint.provider, &target.model)
+        .or(reported)
+        .or(config.limits.context_window)
+        .or_else(|| {
+            (!is_local(&target.endpoint.base_url))
+                .then(|| wick_wire::windows::known_window(&target.model))
+                .flatten()
+        })
+}
+
 pub fn is_local(base_url: &str) -> bool {
     ["//127.0.0.1", "//localhost", "//[::1]"]
         .iter()
@@ -262,6 +277,50 @@ fn no_model_hint() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_models_own_context_wins_and_a_family_size_is_the_last_guess() {
+        let config: Config = toml::from_str(
+            "[models.\"openrouter/qwen/qwen3-coder\"]\ncontext = 65536\n[models.\"gemma\"]\ncontext = 8192\n",
+        )
+        .unwrap_or_default();
+        let cloud = |model: &str| {
+            let mut target = target(
+                "https://openrouter.ai/api/v1".into(),
+                None,
+                model.into(),
+                false,
+                &config,
+            );
+            "openrouter".clone_into(&mut target.endpoint.provider);
+            target
+        };
+        assert_eq!(
+            context_window(&config, &cloud("qwen/qwen3-coder"), Some(262_144)),
+            Some(65_536)
+        );
+        assert_eq!(context_window(&config, &cloud("gemma"), None), Some(8_192));
+        assert_eq!(
+            context_window(
+                &config,
+                &cloud("anthropic/claude-opus-4.5"),
+                Some(1_000_000)
+            ),
+            Some(1_000_000)
+        );
+        assert_eq!(
+            context_window(&config, &cloud("anthropic/claude-opus-4.5"), None),
+            Some(200_000)
+        );
+        let local = target(
+            "http://127.0.0.1:1234/v1".into(),
+            None,
+            "qwen/qwen3.5-9b".into(),
+            true,
+            &config,
+        );
+        assert_eq!(context_window(&config, &local, None), None);
+    }
 
     #[test]
     fn local_servers_get_their_slots_and_the_cloud_no_limit() {

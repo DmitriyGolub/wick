@@ -19,8 +19,15 @@ const NOT_CHAT_WORDS: &[&str] = &[
     "transcribe",
     "moderation",
 ];
-/// Fields of a `/models` entry that hold the context size, as providers name it.
-const WINDOW_FIELDS: &[&str] = &["context_length", "context_window", "max_context_length"];
+/// Fields of a `/models` entry that hold the context size, as providers name it: `OpenRouter`
+/// and most proxies, vLLM (`max_model_len`) and other gateways.
+const WINDOW_FIELDS: &[&str] = &[
+    "context_length",
+    "max_model_len",
+    "context_window",
+    "max_context_length",
+    "max_input_tokens",
+];
 
 /// One model from a `/models` list: its id, its context size when listed and whether it chats.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -66,9 +73,21 @@ impl Client {
         Some(model_entries(&body))
     }
 
-    /// What a local server says about a model: its context size, whether it takes images and
-    /// how many requests it serves at once.
-    pub fn model_facts(&self, base_url: &str, model: &str) -> ModelFacts {
+    /// What the server says about a model: its context size, whether it takes images and how
+    /// many requests it serves at once. Local servers are asked first; the model list answers
+    /// for vLLM, `OpenRouter` and gateways that put the context size there.
+    pub fn model_facts(&self, base_url: &str, api_key: Option<&str>, model: &str) -> ModelFacts {
+        let mut facts = self.local_facts(base_url, model);
+        if facts.window.is_none() {
+            facts.window = self
+                .list_model_entries(base_url, api_key, Duration::from_secs(5))
+                .and_then(|entries| entries.into_iter().find(|entry| entry.id == model))
+                .and_then(|entry| entry.window);
+        }
+        facts
+    }
+
+    fn local_facts(&self, base_url: &str, model: &str) -> ModelFacts {
         let root = base_url.trim_end_matches('/').trim_end_matches("/v1");
         let timeout = Duration::from_millis(800);
         if let Some(info) = self.get_json(&format!("{root}/api/v0/models/{model}"), None, timeout) {
@@ -236,6 +255,44 @@ mod tests {
         assert_eq!(entries[2].window, Some(131_072));
         assert_eq!(entries[7].window, Some(64_000));
         assert_eq!(entries[1].window, None);
+    }
+
+    /// Answers GET requests by path, 404 for paths it does not know.
+    fn fake_server(pages: Vec<(&'static str, String)>) -> String {
+        use std::io::{BufRead, BufReader, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = format!("http://{}", listener.local_addr().unwrap());
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let mut stream = stream.unwrap();
+                let mut request = String::new();
+                BufReader::new(&stream).read_line(&mut request).unwrap();
+                let path = request.split_whitespace().nth(1).unwrap_or_default();
+                let (status, body) = pages
+                    .iter()
+                    .find(|(page, _)| *page == path)
+                    .map_or(("404 Not Found", String::new()), |(_, body)| {
+                        ("200 OK", body.clone())
+                    });
+                write!(
+                    stream,
+                    "HTTP/1.1 {status}\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+                    body.len()
+                )
+                .unwrap();
+            }
+        });
+        address
+    }
+
+    #[test]
+    fn a_vllm_server_gives_its_window_in_the_model_list() {
+        let address = fake_server(vec![(
+            "/v1/models",
+            json!({"data": [{"id": "qwen", "max_model_len": 32_768}]}).to_string(),
+        )]);
+        let facts = Client::new().model_facts(&format!("{address}/v1"), None, "qwen");
+        assert_eq!(facts.window, Some(32_768));
     }
 
     #[test]

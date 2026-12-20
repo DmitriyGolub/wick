@@ -258,44 +258,46 @@ fn remember(config: &Config, provider: &str, model: &str) {
     }
 }
 
-/// Learns the model's context size, from the config, the local server or the provider's list,
-/// and whether it takes images; the server is asked in the background.
+/// Learns the model's context size, from the config, the server or the family, and whether it
+/// takes images; the server is asked in the background.
 pub fn detect_window(interface: &mut Interface) {
     let config = crate::config::load(&Paths::detect().config_file()).unwrap_or_default();
     interface.compact_at = config.limits.compact_at;
-    interface.window = config.limits.context_window;
     interface.sees_images = None;
     let Some(session) = interface.session.as_ref() else {
         return;
     };
+    let target = session.agent.target.clone();
+    interface.window = crate::providers::context_window(&config, &target, None);
     let client = session.agent.client.clone();
-    let endpoint = session.agent.target.endpoint.clone();
-    let model = session.agent.target.model.clone();
     let sender = interface.sender.clone();
     interface.price = None;
-    let target = session.agent.target.clone();
-    let pricer = (client.clone(), sender.clone());
-    let cap = config.limits.parallel_requests;
+    let asker = (
+        client.clone(),
+        sender.clone(),
+        target.clone(),
+        config.clone(),
+    );
     std::thread::spawn(move || {
-        let mut facts = client.model_facts(&endpoint.base_url, &model);
-        let limit = crate::providers::request_limit(cap, &endpoint.base_url, facts.slots);
-        client.gate().set_limit(limit);
-        if facts.window.is_none() {
-            facts.window = client
-                .list_model_entries(
-                    &endpoint.base_url,
-                    endpoint.api_key.as_deref(),
-                    MODEL_LIST_TIMEOUT,
-                )
-                .and_then(|models| models.into_iter().find(|entry| entry.id == model))
-                .and_then(|entry| entry.window);
-        }
-        let _ = sender.send(host::Message::Model(facts));
-    });
-    std::thread::spawn(move || {
-        let (client, sender) = pricer;
         let price = crate::pricing::find_price(&client, &target, &config);
         let _ = sender.send(host::Message::Price(price));
+    });
+    std::thread::spawn(move || {
+        let (client, sender, target, config) = asker;
+        let endpoint = &target.endpoint;
+        let mut facts = client.model_facts(
+            &endpoint.base_url,
+            endpoint.api_key.as_deref(),
+            &target.model,
+        );
+        facts.window = crate::providers::context_window(&config, &target, facts.window);
+        let limit = crate::providers::request_limit(
+            config.limits.parallel_requests,
+            &endpoint.base_url,
+            facts.slots,
+        );
+        client.gate().set_limit(limit);
+        let _ = sender.send(host::Message::Model(facts));
     });
 }
 

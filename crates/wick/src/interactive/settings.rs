@@ -87,7 +87,7 @@ fn context_line(context: u64, window: Option<u64>) -> String {
             context * 100 / window
         ),
         None => format!(
-            "{} · window unknown; [limits] context_window sets it",
+            "{} · window unknown; [models.\"provider/model\"] context sets it",
             render::thousands(context)
         ),
     }

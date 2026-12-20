@@ -15,6 +15,7 @@ pub mod prefix;
 pub mod reasoning;
 pub mod sse;
 pub mod video;
+pub mod windows;
 
 pub use client::{Client, Endpoint};
 pub use event::{StopReason, StreamEvent, Usage, WireError};
