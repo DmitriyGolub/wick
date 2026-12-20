@@ -6,8 +6,15 @@ publish.workspace = true
 license.workspace = true
 
 [dependencies]
+wick-agent.workspace = true
 wick-protocol.workspace = true
+wick-tools.workspace = true
+wick-wire.workspace = true
+base64 = "0.23.1"
 serde_json.workspace = true
 
 [lints]
 workspace = true
+
+[dev-dependencies]
+tempfile = "3.27.0"

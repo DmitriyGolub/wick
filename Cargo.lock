@@ -1102,8 +1102,13 @@ dependencies = [
 name = "wick-plugins"
 version = "0.0.1-a"
 dependencies = [
+ "base64",
  "serde_json",
+ "tempfile",
+ "wick-agent",
  "wick-protocol",
+ "wick-tools",
+ "wick-wire",
 ]
 
 [[package]]
