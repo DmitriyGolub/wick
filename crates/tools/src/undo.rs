@@ -76,6 +76,30 @@ impl Checkpoints {
         }
     }
 
+    /// The turns' marks as JSON, to keep them with the session for `/undo` after a resume.
+    pub fn to_json(&self) -> serde_json::Value {
+        self.marks
+            .iter()
+            .map(|mark| serde_json::json!({"keep": mark.keep, "tree": mark.tree}))
+            .collect()
+    }
+
+    /// Takes back marks saved by `to_json`, those within a history of `messages` messages.
+    pub fn restore(&mut self, saved: &serde_json::Value, messages: usize) {
+        self.marks = saved
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|mark| {
+                Some(Mark {
+                    keep: usize::try_from(mark["keep"].as_u64()?).ok()?,
+                    tree: mark["tree"].as_str().map(str::to_owned),
+                })
+            })
+            .filter(|mark| mark.keep <= messages)
+            .collect();
+    }
+
     /// Forgets turns that a new conversation or a summary made meaningless.
     pub fn clear(&mut self) {
         self.marks.clear();
@@ -249,6 +273,26 @@ mod tests {
         }
         let plan = checkpoints.undo(5).unwrap();
         assert_eq!((plan.turns, plan.keep), (2, 0));
+        assert_eq!(std::fs::read_to_string(root.join("a.txt")).unwrap(), "one");
+        std::fs::remove_dir_all(base).unwrap();
+    }
+
+    #[test]
+    fn marks_saved_as_json_undo_after_a_restart() {
+        let base = std::env::temp_dir().join(format!("wick-undo-json-{}", std::process::id()));
+        let root = base.join("project");
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(root.join("a.txt"), "one").unwrap();
+        let mut checkpoints = Checkpoints::new(base.join("shadow"), root.clone());
+        checkpoints.begin_turn(2);
+        checkpoints.before_change();
+        std::fs::write(root.join("a.txt"), "two").unwrap();
+        let saved = checkpoints.to_json();
+        let mut restarted = Checkpoints::new(base.join("shadow"), root.clone());
+        restarted.restore(&saved, 1);
+        assert!(restarted.plan(1).is_none());
+        restarted.restore(&saved, 4);
+        assert_eq!(restarted.undo(1).unwrap().keep, 2);
         assert_eq!(std::fs::read_to_string(root.join("a.txt")).unwrap(), "one");
         std::fs::remove_dir_all(base).unwrap();
     }

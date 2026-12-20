@@ -73,7 +73,7 @@ impl Session {
         tools: Arc<ToolContext>,
         servers: wick_plugins::mcp::Servers,
     ) -> Box<Self> {
-        Box::new(Self {
+        let mut session = Box::new(Self {
             checkpoints: wick_tools::Checkpoints::new(
                 crate::paths::Paths::detect().snapshots(&agent.root),
                 agent.root.clone(),
@@ -81,7 +81,40 @@ impl Session {
             agent,
             tools,
             servers,
-        })
+        });
+        session.load_checkpoints();
+        session
+    }
+
+    /// The file next to the session file that keeps the turns `/undo` can take back.
+    fn checkpoints_file(&self) -> Option<std::path::PathBuf> {
+        let log = self.agent.session.as_ref()?;
+        Some(log.path.with_extension("undo.json"))
+    }
+
+    /// Keeps the turns `/undo` can take back with the session, for `wick -c` and `/resume`.
+    pub fn save_checkpoints(&self) {
+        let saved = self
+            .agent
+            .session
+            .as_ref()
+            .is_some_and(wick_agent::session::SessionLog::is_saved);
+        if let Some(path) = self.checkpoints_file().filter(|_| saved) {
+            let _ = std::fs::write(path, self.checkpoints.to_json().to_string());
+        }
+    }
+
+    /// Takes back the turns saved with a resumed session; none for a new one.
+    pub fn load_checkpoints(&mut self) {
+        self.checkpoints.clear();
+        let saved = self
+            .checkpoints_file()
+            .and_then(|path| std::fs::read_to_string(path).ok())
+            .and_then(|text| serde_json::from_str::<Value>(&text).ok());
+        if let Some(saved) = saved {
+            let messages = self.agent.history.len();
+            self.checkpoints.restore(&saved, messages);
+        }
     }
 }
 
@@ -218,6 +251,7 @@ pub fn start_compact(mut session: Box<Session>, keep_tokens: u64, sender: Sender
         let result = session.agent.compact(keep_tokens);
         if result.is_ok() {
             session.checkpoints.clear();
+            session.save_checkpoints();
         }
         let _ = sender.send(Message::Compacted { session, result });
     });

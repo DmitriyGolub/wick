@@ -247,6 +247,7 @@ impl Interface {
                 self.editor.insert(&self.last_prompt);
             }
         }
+        session.save_checkpoints();
         self.session = Some(session);
         if self
             .turn_started

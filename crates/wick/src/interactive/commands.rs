@@ -135,7 +135,7 @@ fn resume(interface: &mut Interface, wanted: Option<&str>) {
     };
     match sessions::resume(&mut session.agent, &saved) {
         Ok(()) => {
-            session.checkpoints.clear();
+            session.load_checkpoints();
             interface.usage = wick_wire::Usage::default();
             interface.spend = crate::pricing::Spend::default();
             interface.replay();
@@ -238,6 +238,7 @@ pub fn confirm(interface: &mut Interface, accepted: bool) {
         if let Some(log) = session.agent.session.as_mut() {
             let _ = log.rewind(plan.keep);
         }
+        session.save_checkpoints();
     }
     interface.say(&format!("undone · {} files restored", plan.files.len()));
     interface.finished.push(String::new());
@@ -257,6 +258,7 @@ fn fold(interface: &mut Interface) -> bool {
         return false;
     };
     session.checkpoints.clear();
+    session.save_checkpoints();
     interface.context = interface
         .context
         .saturating_sub(folded.before.saturating_sub(folded.after));
