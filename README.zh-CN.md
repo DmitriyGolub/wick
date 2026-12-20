@@ -102,6 +102,7 @@ wick --json -p "…"                            # 以 JSON 输出回答、token�
 | `/model` | 列出所有可用服务的模型；`/model N` 切换 |
 | `/effort low\|medium\|high` | 推理模型思考的力度 |
 | `/plan` 或 Shift+Tab | 只做计划、不改文件；Shift+Tab 还会在 ask → auto-edit 之间切换 |
+| `/mode [MODE]` | 显示当前模式，或切换到 ask、auto-edit、plan 或 yolo |
 | `/undo [N]` | 撤销最近几轮：消息和文件改动 |
 | `/compact` | 折叠较早的轮次；接近上下文上限时 wick 会自动做 |
 | `/status` | 模型、模式、token、费用、缓存和 MCP 服务器 |

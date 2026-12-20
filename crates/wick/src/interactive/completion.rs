@@ -33,6 +33,10 @@ pub const COMMANDS: &[(&str, &str)] = &[
     ),
     ("/plan", "plan without changing anything; again to go back"),
     (
+        "/mode [MODE]",
+        "show the mode, or switch to ask, auto-edit, plan or yolo",
+    ),
+    (
         "/effort [LEVEL]",
         "how hard the model thinks: low, medium, high, off or default",
     ),
@@ -91,7 +95,7 @@ impl Interface {
                 hint: skill_hint(skill),
             });
         let mut seen = Vec::new();
-        commands
+        let mut found: Vec<Choice> = commands
             .chain(skills)
             .filter(|choice| choice.name.starts_with(&typed))
             .filter(|choice| {
@@ -100,7 +104,9 @@ impl Interface {
                 new
             })
             .take(SHOWN)
-            .collect()
+            .collect();
+        found.sort_by_key(|choice| choice.name != typed);
+        found
     }
 
     /// Keys while the list is open; false when the key is not for the list.
@@ -122,7 +128,9 @@ impl Interface {
             }
             KeyCode::Tab => self.take_choice(&choices[selected].name, " "),
             KeyCode::Enter => {
-                self.take_choice(&choices[selected].name, "");
+                if let Some(name) = taken_on_enter(&self.editor.text(), &choices, selected) {
+                    self.take_choice(&name, "");
+                }
                 self.submit();
             }
             KeyCode::Esc => self.completion_closed_at = Some(self.editor.text()),
@@ -150,6 +158,14 @@ impl Interface {
         self.editor.insert(&format!("{name}{after}"));
         self.completion_index = 0;
     }
+}
+
+/// The picked choice Enter runs instead of the typed text: only when the text is the start of it
+/// and not a whole command of its own, so `/mode` never runs `/model`.
+fn taken_on_enter(typed: &str, choices: &[Choice], selected: usize) -> Option<String> {
+    let whole = choices.iter().any(|choice| choice.name == typed);
+    let picked = choices.get(selected)?;
+    (!whole && picked.name.starts_with(typed)).then(|| picked.name.clone())
 }
 
 /// Paths that start with `query` first, then those whose file name does, then any that
@@ -231,6 +247,22 @@ mod tests {
             ]
         );
         assert_eq!(mentions(&files, "zzz").len(), 0);
+    }
+
+    #[test]
+    fn enter_runs_a_whole_command_as_typed() {
+        let choices: Vec<Choice> = ["/model", "/mode"]
+            .map(|name| Choice {
+                name: name.into(),
+                hint: String::new(),
+            })
+            .to_vec();
+        assert_eq!(taken_on_enter("/mode", &choices, 0), None);
+        assert_eq!(
+            taken_on_enter("/mo", &choices, 0).as_deref(),
+            Some("/model")
+        );
+        assert_eq!(taken_on_enter("/mo", &choices, 1).as_deref(), Some("/mode"));
     }
 
     #[test]

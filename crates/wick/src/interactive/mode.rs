@@ -20,6 +20,25 @@ impl Interface {
         self.set_mode(if next.is_empty() { "ask".into() } else { next });
     }
 
+    /// `/mode` shows the mode, `/mode NAME` switches to it; plan remembers the mode before it.
+    pub(super) fn mode_command(&mut self, wanted: Option<&str>) {
+        let Some(wanted) = wanted else {
+            let text = format!("mode is {} · /mode ask, auto-edit, plan or yolo", self.mode);
+            self.say(&text);
+            return;
+        };
+        if Mode::parse(wanted).is_none() {
+            self.say(&format!(
+                "unknown mode {wanted}; use ask, auto-edit, plan or yolo"
+            ));
+            return;
+        }
+        if wanted == "plan" && self.mode != "plan" {
+            self.mode.clone_into(&mut self.mode_before_plan);
+        }
+        self.set_mode(wanted.to_owned());
+    }
+
     /// Shift+Tab: ask → auto-edit → plan → ask.
     pub(super) fn cycle_mode(&mut self) {
         let position = CYCLE.iter().position(|mode| *mode == self.mode);
