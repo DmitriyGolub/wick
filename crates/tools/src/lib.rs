@@ -52,6 +52,17 @@ impl ToolOutput {
     }
 }
 
+/// A path as the model and the user see it: with `/` on every system, so tool output and the
+/// paths the model writes back look the same on Windows.
+pub fn slashed(path: &std::path::Path) -> String {
+    let text = path.display().to_string();
+    if cfg!(windows) {
+        text.replace('\\', "/")
+    } else {
+        text
+    }
+}
+
 const SECRET_SUFFIXES: &[&str] = &[
     "_API_KEY",
     "_ACCESS_KEY",

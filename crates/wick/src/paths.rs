@@ -163,7 +163,7 @@ mod tests {
         let folders = paths.skill_folders(&inner, Some(&home));
         let shown: Vec<String> = folders
             .iter()
-            .map(|(path, _)| path.strip_prefix(&base).unwrap().display().to_string())
+            .map(|(path, _)| wick_tools::slashed(path.strip_prefix(&base).unwrap()))
             .collect();
         assert_eq!(shown.len(), 12);
         assert_eq!(shown[0], "repo/crates/app/.agents/skills");

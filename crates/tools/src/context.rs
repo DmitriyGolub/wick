@@ -157,9 +157,6 @@ impl ToolContext {
     }
 
     pub fn show(&self, path: &Path) -> String {
-        path.strip_prefix(&self.root)
-            .unwrap_or(path)
-            .display()
-            .to_string()
+        crate::slashed(path.strip_prefix(&self.root).unwrap_or(path))
     }
 }

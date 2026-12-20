@@ -94,8 +94,8 @@ impl Skills {
                 if let Some(first) = self.find(&skill.name) {
                     self.warnings.push(format!(
                         "{} is hidden by the skill of the same name in {}",
-                        location.display(),
-                        first.location.display()
+                        crate::slashed(location),
+                        crate::slashed(&first.location)
                     ));
                 } else {
                     self.list.push(skill);
@@ -103,7 +103,7 @@ impl Skills {
             }
             Err(problem) => self
                 .warnings
-                .push(format!("{} skipped: {problem}", location.display())),
+                .push(format!("{} skipped: {problem}", crate::slashed(location))),
         }
     }
 
@@ -229,7 +229,7 @@ fn activate(skill: &Skill, arguments: &str) -> Result<String, String> {
             return Err(format!("{} lost its header", skill.location.display()));
         }
     };
-    let folder = skill.folder().display().to_string();
+    let folder = crate::slashed(skill.folder());
     let (mut body, used) =
         arguments::fill(&body.replace("${CLAUDE_SKILL_DIR}", &folder), arguments);
     if !used && !arguments.is_empty() {
