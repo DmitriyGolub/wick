@@ -56,6 +56,7 @@ Order:
 - `read` of `.env*`, `*.pem`, `*.key` and `id_*` files is refused. Your own `deny` rules are added on top.
 - Writing outside the project always asks, `yolo` included.
 - Variables ending in `_API_KEY`, `_TOKEN` or `_SECRET` are not passed to shell commands.
+- Shell commands run in a sandbox: see below.
 
 ## Answering a question
 
@@ -67,6 +68,32 @@ Order:
 - `y` runs this call once.
 - `a` allows calls with the same first two words for the rest of the session: after `npm run build`, `npm run lint` runs without asking.
 - `n` refuses. Anything you type after `n` goes to the model as the reason, so it can pick another way.
+
+## Sandbox
+
+Every `bash` command runs in an OS sandbox. It reads everything, but writes only in the project, the temp folders (`/tmp`, `$TMPDIR` and the compiler cache next to it on macOS) and wick's folder for long outputs. The network is off. `.git/hooks` and `.git/config` stay read-only even inside the project: a hook written there would later run outside the sandbox.
+
+```toml
+[sandbox]
+mode = "workspace-write"   # or "read-only", or "off"
+network = false
+```
+
+| wick | Codex | Writes |
+|---|---|---|
+| `workspace-write` (default) | `workspace-write` | project and temp folders |
+| `read-only` | `read-only` | nowhere |
+| `off` | `danger-full-access` (also accepted) | everywhere, no sandbox |
+
+How it works on each system:
+
+- **macOS**: `/usr/bin/sandbox-exec` with a generated Seatbelt profile. Unlike Codex, the profile starts from "allow" and closes writes, the network, the terminal (`/dev/tty`) and Launch Services, so `open` and `osascript` can't start apps outside the sandbox. Other system services stay reachable.
+- **Linux**: `bwrap` (bubblewrap) with `/` mounted read-only, the project and temp folders writable, a fresh `/dev` and `/proc`, and `--unshare-net` when the network is off. Without `bwrap`, or when the kernel forbids user namespaces, commands run without a sandbox and the first command's output says so. Landlock would need `unsafe` code between `fork` and `exec` or a helper process, so it waits.
+- **Windows**: no sandbox yet. Commands run with your rights, only the permission questions protect you.
+
+When a sandboxed command fails with "Operation not permitted", "Read-only file system" or a network error, the output tells the model the sandbox may have blocked it. The model can call `bash` again with `"unsandboxed": true`. Such a call always asks you, in `yolo` too, and `allow` rules and `a always` don't skip the question; `plan` refuses it and `deny` rules still apply. The question shows the command with `(without sandbox)`.
+
+The sandbox doesn't change which commands ask. Codex runs any command without asking in its auto mode once it is sandboxed; wick keeps asking in `auto-edit`, because the sandbox still lets a command delete or rewrite files in the project, and on Linux without `bwrap` and on Windows there is no sandbox at all.
 
 ## --no-ask
 
