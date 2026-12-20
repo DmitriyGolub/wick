@@ -14,6 +14,8 @@ mod process;
 pub mod settings;
 
 use std::path::Path;
+use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
 use std::time::Duration;
 
 use serde_json::{Value, json};
@@ -33,11 +35,13 @@ struct Group {
 /// The hooks from all settings, ready to run.
 pub struct HookRunner {
     groups: Vec<Group>,
+    /// Set by Esc: running hooks are killed, as tools are.
+    cancel: Arc<AtomicBool>,
 }
 
 impl HookRunner {
     /// Takes settings in order; a command that appears twice for one event runs once.
-    pub fn new(sources: &[HookSettings]) -> Result<Self, String> {
+    pub fn new(sources: &[HookSettings], cancel: Arc<AtomicBool>) -> Result<Self, String> {
         let mut groups = Vec::new();
         for source in sources {
             for (event, matchers) in source {
@@ -55,7 +59,7 @@ impl HookRunner {
                 }
             }
         }
-        Ok(Self { groups })
+        Ok(Self { groups, cancel })
     }
 
     pub fn is_empty(&self) -> bool {
@@ -100,7 +104,9 @@ impl Hooks for HookRunner {
         let outcomes: Vec<HookOutcome> = std::thread::scope(|scope| {
             let handles: Vec<_> = jobs
                 .iter()
-                .map(|(command, input)| scope.spawn(|| run_one(command, input, name, session.cwd)))
+                .map(|(command, input)| {
+                    scope.spawn(|| run_one(command, input, name, session.cwd, &self.cancel))
+                })
                 .collect();
             handles
                 .into_iter()
@@ -115,9 +121,15 @@ impl Hooks for HookRunner {
     }
 }
 
-fn run_one(command: &HookCommand, input: &Value, event: &str, cwd: &Path) -> HookOutcome {
+fn run_one(
+    command: &HookCommand,
+    input: &Value,
+    event: &str,
+    cwd: &Path,
+    cancel: &AtomicBool,
+) -> HookOutcome {
     let timeout = command.timeout.map_or(DEFAULT_TIMEOUT, Duration::from_secs);
-    let ran = process::run(&command.command, &input.to_string(), cwd, timeout);
+    let ran = process::run(&command.command, &input.to_string(), cwd, timeout, cancel);
     let on_failure =
         command
             .on_failure

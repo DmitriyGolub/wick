@@ -2,6 +2,7 @@
 
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
+use std::sync::Arc;
 use std::time::Instant;
 
 use serde_json::json;
@@ -21,7 +22,7 @@ fn runner(event: &str, matcher: &str, command: &str, extra: &str) -> HookRunner 
         "[[{event}]]\nmatcher = \"{matcher}\"\n[[{event}.hooks]]\ntype = \"command\"\ncommand = \"{command}\"\n{extra}"
     );
     let settings: HookSettings = toml_from(&toml_text);
-    HookRunner::new(&[settings]).unwrap()
+    HookRunner::new(&[settings], Arc::default()).unwrap()
 }
 
 fn toml_from(text: &str) -> HookSettings {
@@ -236,14 +237,17 @@ fn the_same_command_runs_once_per_event() {
         &format!("cat > /dev/null\necho run >> {}", log.display()),
     );
     let settings = runner("UserPromptSubmit", "", &count, "");
-    let twice = HookRunner::new(&[
-        toml_from(&format!(
-            "[[UserPromptSubmit]]\n[[UserPromptSubmit.hooks]]\ncommand = \"{count}\""
-        )),
-        toml_from(&format!(
-            "[[UserPromptSubmit]]\n[[UserPromptSubmit.hooks]]\ncommand = \"{count}\""
-        )),
-    ])
+    let twice = HookRunner::new(
+        &[
+            toml_from(&format!(
+                "[[UserPromptSubmit]]\n[[UserPromptSubmit.hooks]]\ncommand = \"{count}\""
+            )),
+            toml_from(&format!(
+                "[[UserPromptSubmit]]\n[[UserPromptSubmit.hooks]]\ncommand = \"{count}\""
+            )),
+        ],
+        Arc::default(),
+    )
     .unwrap();
     assert!(!settings.is_empty());
     twice.run(
@@ -270,10 +274,29 @@ fn reads_hooks_from_a_claude_code_settings_file() {
             .unwrap()
             .is_empty()
     );
-    let only_unknown = HookRunner::new(&[HookSettings::from([(
-        "Notification".to_owned(),
-        settings["Notification"].clone(),
-    )])])
+    let only_unknown = HookRunner::new(
+        &[HookSettings::from([(
+            "Notification".to_owned(),
+            settings["Notification"].clone(),
+        )])],
+        Arc::default(),
+    )
     .unwrap();
     assert!(only_unknown.is_empty());
+}
+
+#[test]
+fn esc_kills_a_running_hook() {
+    let directory = tempfile::tempdir().unwrap();
+    let cancel = std::sync::atomic::AtomicBool::new(true);
+    let started = std::time::Instant::now();
+    let ran = super::process::run(
+        "sleep 30",
+        "",
+        directory.path(),
+        Duration::from_secs(60),
+        &cancel,
+    );
+    assert_eq!(ran.exit, Exit::Failed("stopped by the user".into()));
+    assert!(started.elapsed() < Duration::from_secs(5));
 }

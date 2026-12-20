@@ -82,7 +82,8 @@ pub fn prepare(options: &Options) -> Result<(Agent, Arc<Skills>, crate::mcp::Mcp
     let mut tools = wick_tools::specs();
     tools.push(wick_agent::turn::subagent::spec());
     tools.extend(skills.spec());
-    let hooks = hooks(&config)?;
+    let cancel = Arc::new(AtomicBool::new(false));
+    let hooks = hooks(&config, &cancel)?;
     let mut agent = Agent {
         client,
         system: system_prompt(&environment, &project_rules(&root), &skills.catalog()),
@@ -95,7 +96,7 @@ pub fn prepare(options: &Options) -> Result<(Agent, Arc<Skills>, crate::mcp::Mcp
         root,
         history: Vec::new(),
         session: Some(session),
-        cancel: Arc::new(AtomicBool::new(false)),
+        cancel,
         usage: Usage::default(),
         hooks,
     };
@@ -115,14 +116,14 @@ pub fn prepare(options: &Options) -> Result<(Agent, Arc<Skills>, crate::mcp::Mcp
 }
 
 /// Hooks from the config and from the settings files it names.
-fn hooks(config: &Config) -> Result<HookState, String> {
+fn hooks(config: &Config, cancel: &Arc<AtomicBool>) -> Result<HookState, String> {
     let home =
         std::env::var_os("HOME").map_or_else(std::path::PathBuf::new, std::path::PathBuf::from);
     let mut sources = vec![config.hooks.clone()];
     for path in config.hook_paths(&home)? {
         sources.push(read_file(&path)?);
     }
-    let runner = HookRunner::new(&sources)?;
+    let runner = HookRunner::new(&sources, Arc::clone(cancel))?;
     Ok(if runner.is_empty() {
         HookState::default()
     } else {

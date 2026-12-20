@@ -3,6 +3,7 @@
 use std::io::{Read, Write};
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, Instant};
 
@@ -25,7 +26,13 @@ pub struct Ran {
     pub stderr: String,
 }
 
-pub fn run(command: &str, input: &str, project: &Path, timeout: Duration) -> Ran {
+pub fn run(
+    command: &str,
+    input: &str,
+    project: &Path,
+    timeout: Duration,
+    cancel: &AtomicBool,
+) -> Ran {
     let mut child = match shell(command, project).spawn() {
         Ok(child) => child,
         Err(error) => return failed(format!("cannot start: {error}")),
@@ -38,7 +45,7 @@ pub fn run(command: &str, input: &str, project: &Path, timeout: Duration) -> Ran
     }
     let stdout = child.stdout.take().map(collect);
     let stderr = child.stderr.take().map(collect);
-    let exit = wait(&mut child, timeout);
+    let exit = wait(&mut child, timeout, cancel);
     Ran {
         exit,
         stdout: joined(stdout),
@@ -92,7 +99,7 @@ fn joined(reader: Option<Receiver<String>>) -> String {
         .unwrap_or_default()
 }
 
-fn wait(child: &mut Child, timeout: Duration) -> Exit {
+fn wait(child: &mut Child, timeout: Duration, cancel: &AtomicBool) -> Exit {
     let started = Instant::now();
     loop {
         match child.try_wait() {
@@ -100,6 +107,10 @@ fn wait(child: &mut Child, timeout: Duration) -> Exit {
                 return status
                     .code()
                     .map_or_else(|| Exit::Failed("killed by a signal".into()), Exit::Code);
+            }
+            Ok(None) if cancel.load(Ordering::Relaxed) => {
+                kill_group(child);
+                return Exit::Failed("stopped by the user".into());
             }
             Ok(None) if started.elapsed() < timeout => std::thread::sleep(POLL),
             Ok(None) => {
