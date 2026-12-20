@@ -1,17 +1,21 @@
 use std::io::BufRead;
 
 /// Reads server-sent events and hands each `data` payload to `on_data`.
-/// Stops when `on_data` returns false, on `[DONE]`, or at the end of the stream.
+/// Stops when `on_data` returns false, on `[DONE]`, or at the end of the stream. Returns true
+/// when `[DONE]` arrived.
 pub fn read_events<R: BufRead>(
     reader: R,
     mut on_data: impl FnMut(&str) -> bool,
-) -> std::io::Result<()> {
+) -> std::io::Result<bool> {
     let mut data = String::new();
     for line in reader.lines() {
         let line = line?;
         if line.is_empty() {
+            if data == DONE {
+                return Ok(true);
+            }
             if !flush(&mut data, &mut on_data) {
-                return Ok(());
+                return Ok(false);
             }
             continue;
         }
@@ -22,15 +26,18 @@ pub fn read_events<R: BufRead>(
             data.push_str(value.strip_prefix(' ').unwrap_or(value));
         }
     }
+    let done = data == DONE;
     flush(&mut data, &mut on_data);
-    Ok(())
+    Ok(done)
 }
+
+const DONE: &str = "[DONE]";
 
 fn flush(data: &mut String, on_data: &mut impl FnMut(&str) -> bool) -> bool {
     if data.is_empty() {
         return true;
     }
-    let keep_going = data != "[DONE]" && on_data(data);
+    let keep_going = data != DONE && on_data(data);
     data.clear();
     keep_going
 }

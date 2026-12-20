@@ -193,6 +193,10 @@ impl ChunkDecoder {
                 timings.unwrap_or(&Value::Null),
             )));
         }
+        if let Some(error) = chunk.get("error").filter(|error| !error.is_null()) {
+            events.push(StreamEvent::Error(crate::errors::stream_error(error)));
+            return events;
+        }
         let Some(choice) = chunk["choices"].get(0) else {
             return events;
         };
@@ -208,10 +212,19 @@ impl ChunkDecoder {
         for call in delta["tool_calls"].as_array().into_iter().flatten() {
             self.tool_call_delta(call, &mut events);
         }
-        if let Some(reason) = choice["finish_reason"].as_str() {
-            self.stop = Some(stop_reason(reason));
+        match choice["finish_reason"].as_str() {
+            Some("error") => events.push(StreamEvent::Error(crate::errors::stream_error(
+                &Value::Null,
+            ))),
+            Some(reason) => self.stop = Some(stop_reason(reason)),
+            None => {}
         }
         events
+    }
+
+    /// Whether a chunk said why the reply ended.
+    pub fn has_finish_reason(&self) -> bool {
+        self.stop.is_some()
     }
 
     /// Text in `content`, where servers that leave reasoning unparsed (llama.cpp with

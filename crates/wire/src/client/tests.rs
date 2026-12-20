@@ -159,3 +159,58 @@ fn a_local_server_with_one_slot_gets_one_request_at_a_time() {
     }
     assert_eq!(most.load(Ordering::SeqCst), 1);
 }
+
+fn streamed(body: &str) -> Vec<StreamEvent> {
+    let address = fake_server(format!(
+        "HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\nconnection: close\r\n\r\n{body}"
+    ));
+    let endpoint = Endpoint {
+        provider: "lmstudio".into(),
+        base_url: address,
+        api_key: None,
+        idle_timeout: Duration::from_secs(5),
+    };
+    Client::new()
+        .stream_chat(
+            &endpoint,
+            json!({"model": "qwen", "messages": []}),
+            Arc::new(AtomicBool::new(false)),
+        )
+        .iter()
+        .collect()
+}
+
+#[test]
+fn an_error_inside_the_stream_ends_it_with_that_error() {
+    let events = streamed(concat!(
+        "data: {\"choices\":[{\"delta\":{\"content\":\"Hel\"}}]}\n\n",
+        "data: {\"error\":{\"message\":\"Error in iterating prediction stream: boom\"}}\n\n",
+        "data: [DONE]\n\n",
+    ));
+    assert_eq!(events[0], StreamEvent::TextDelta("Hel".into()));
+    let [StreamEvent::Error(WireError::Permanent { message, .. })] = &events[1..] else {
+        panic!("expected one error after the text, got {events:?}");
+    };
+    assert!(message.contains("Error in iterating prediction stream: boom"));
+}
+
+#[test]
+fn a_stream_cut_before_its_end_is_an_error() {
+    let events = streamed("data: {\"choices\":[{\"delta\":{\"content\":\"Hel\"}}]}\n\n");
+    assert_eq!(
+        events.last(),
+        Some(&StreamEvent::Error(WireError::Transient {
+            message: "the server closed the stream before the reply ended".into(),
+            retry_after_ms: None,
+        }))
+    );
+    let finished = streamed(
+        "data: {\"choices\":[{\"delta\":{\"content\":\"Hi\"},\"finish_reason\":\"stop\"}]}\n\n",
+    );
+    assert_eq!(
+        finished.last(),
+        Some(&StreamEvent::Done {
+            stop: StopReason::EndTurn
+        })
+    );
+}

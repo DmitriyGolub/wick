@@ -542,3 +542,5 @@ fn a_loaded_skill_allows_its_tools_for_the_rest_of_the_turn() {
     assert_eq!(host.approvals, ["git tag v2"]);
     server.join().unwrap();
 }
+
+mod recovery;

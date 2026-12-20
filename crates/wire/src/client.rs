@@ -135,9 +135,20 @@ fn run_chat(
         ));
     }
     let reader = BufReader::new(response.into_body().into_reader());
+    read_stream(reader, cancel, sender)
+}
+
+/// Sends the reply's events on; an error the server sends inside the stream, or a stream that
+/// closes before the reply ended, comes back as the error.
+fn read_stream(
+    reader: impl std::io::BufRead,
+    cancel: &AtomicBool,
+    sender: &Sender<StreamEvent>,
+) -> Result<(), WireError> {
     let mut decoder = ChunkDecoder::default();
     let mut cancelled = false;
-    read_events(reader, |data| {
+    let mut failure = None;
+    let done = read_events(reader, |data| {
         if cancel.load(Ordering::Relaxed) {
             cancelled = true;
             return false;
@@ -145,20 +156,31 @@ fn run_chat(
         let Ok(chunk) = serde_json::from_str::<Value>(data) else {
             return true;
         };
-        decoder
-            .decode(&chunk)
-            .into_iter()
-            .all(|event| sender.send(event).is_ok())
+        decoder.decode(&chunk).into_iter().all(|event| match event {
+            StreamEvent::Error(error) => {
+                failure = Some(error);
+                false
+            }
+            event => sender.send(event).is_ok(),
+        })
     })
     .map_err(|error| transient(format!("stream broke: {error}"), None))?;
-    let end = if cancelled {
-        vec![StreamEvent::Done {
+    if let Some(error) = failure {
+        return Err(error);
+    }
+    if cancelled {
+        let _ = sender.send(StreamEvent::Done {
             stop: StopReason::Cancelled,
-        }]
-    } else {
-        decoder.finish()
-    };
-    for event in end {
+        });
+        return Ok(());
+    }
+    if !done && !decoder.has_finish_reason() {
+        return Err(transient(
+            "the server closed the stream before the reply ended".into(),
+            None,
+        ));
+    }
+    for event in decoder.finish() {
         let _ = sender.send(event);
     }
     Ok(())

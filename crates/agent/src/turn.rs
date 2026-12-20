@@ -180,7 +180,10 @@ impl Agent {
             let calls = draft.calls.clone();
             let text = draft.text.clone();
             let stop = draft.stop;
-            self.remember(draft.into_message(), Some(reply_usage));
+            let message = draft.into_message();
+            if !message.content.is_empty() {
+                self.remember(message, Some(reply_usage));
+            }
             if stop == StopReason::Cancelled {
                 return TurnEnd::Cancelled;
             }
