@@ -5,6 +5,8 @@ use std::sync::Mutex;
 use std::sync::atomic::AtomicBool;
 use std::time::SystemTime;
 
+use crate::Sandbox;
+
 #[derive(Debug, Clone)]
 pub struct Limits {
     pub read_lines: usize,
@@ -49,6 +51,7 @@ pub struct ToolContext {
     pub cancel: Arc<AtomicBool>,
     /// Where full `bash` outputs are kept.
     pub spill_dir: PathBuf,
+    pub sandbox: Sandbox,
     reads: Mutex<HashMap<PathBuf, Stamp>>,
 }
 
@@ -59,6 +62,7 @@ impl ToolContext {
             limits: Limits::default(),
             cancel: Arc::new(AtomicBool::new(false)),
             spill_dir,
+            sandbox: Sandbox::default(),
             reads: Mutex::new(HashMap::new()),
         }
     }
@@ -66,6 +70,12 @@ impl ToolContext {
     #[must_use]
     pub fn with_cancel(mut self, cancel: Arc<AtomicBool>) -> Self {
         self.cancel = cancel;
+        self
+    }
+
+    #[must_use]
+    pub fn with_sandbox(mut self, sandbox: Sandbox) -> Self {
+        self.sandbox = sandbox;
         self
     }
 

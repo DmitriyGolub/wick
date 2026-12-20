@@ -66,6 +66,7 @@ pub fn is_wick_note(text: &str) -> bool {
 }
 
 const PLAN_COMMANDS: &str = "plan mode: only read-only commands such as ls, cat, grep, git log; describe the rest in the plan";
+const PLAN_SANDBOX: &str = "plan mode: commands run only inside the sandbox";
 /// Redirects that only hide or merge error output, so they do not make a command unsafe.
 const HARMLESS_REDIRECTS: &[&str] = &["2>/dev/null", "2>&1"];
 
@@ -156,7 +157,12 @@ impl Permissions {
             return Decision::Ask;
         }
         if tool == "bash" {
-            return self.decide_command(&target);
+            let decision = self.decide_command(&target);
+            return if arguments["unsandboxed"].as_bool() == Some(true) {
+                self.without_sandbox(decision)
+            } else {
+                decision
+            };
         }
         if let Some(kind) = self.last_match(tool, &target) {
             return decision(kind);
@@ -202,6 +208,16 @@ impl Permissions {
             }
         }
         result
+    }
+
+    /// A command that leaves the sandbox always asks, `yolo` and `allow` rules included, like a
+    /// write outside the project.
+    fn without_sandbox(&self, decision: Decision) -> Decision {
+        match decision {
+            Decision::Deny(reason) => Decision::Deny(reason),
+            _ if self.mode == Mode::Plan => Decision::Deny(PLAN_SANDBOX.into()),
+            _ => Decision::Ask,
+        }
     }
 
     fn last_match(&self, tool: &str, target: &str) -> Option<Kind> {

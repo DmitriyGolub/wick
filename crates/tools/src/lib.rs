@@ -7,11 +7,13 @@ mod files;
 mod glob;
 mod grep;
 mod read;
+mod sandbox;
 mod spec;
 mod undo;
 mod write;
 
 pub use context::{Limits, ToolContext};
+pub use sandbox::{Sandbox, SandboxMode};
 pub use spec::specs;
 pub use undo::{Checkpoints, Plan};
 

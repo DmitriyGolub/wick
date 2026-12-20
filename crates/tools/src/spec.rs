@@ -1,6 +1,11 @@
 use serde_json::{Value, json};
 use wick_wire::ToolSpec;
 
+const BASH: &str = "Run a shell command in the project. Returns the tail of the output. \
+Commands may run in a sandbox that allows writes only in the project and temporary folders and \
+cuts the network. Set `unsandboxed` only after the sandbox blocked a command that needs more; \
+the user is asked first.";
+
 fn tool(name: &str, description: &str, properties: &Value, required: &[&str]) -> ToolSpec {
     ToolSpec {
         name: name.into(),
@@ -47,11 +52,12 @@ pub fn specs() -> Vec<ToolSpec> {
         ),
         tool(
             "bash",
-            "Run a shell command in the project. Returns the tail of the output.",
+            BASH,
             &json!({
                 "command": {"type": "string"},
                 "timeout": {"type": "integer", "minimum": 1},
                 "cwd": {"type": "string"},
+                "unsandboxed": {"type": "boolean"},
             }),
             &["command"],
         ),

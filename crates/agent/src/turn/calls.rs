@@ -131,6 +131,12 @@ pub fn summary(tool: &str, arguments: &Value) -> String {
             .collect::<Vec<_>>()
             .join(", ");
     }
+    if tool == "bash" && arguments["unsandboxed"].as_bool() == Some(true) {
+        return format!(
+            "{}  (without sandbox)",
+            arguments["command"].as_str().unwrap_or_default()
+        );
+    }
     let key = match tool {
         "bash" => "command",
         "grep" | "glob" => "pattern",
@@ -154,6 +160,15 @@ mod tests {
             parse_arguments("{bad")
                 .unwrap_err()
                 .contains("not valid JSON")
+        );
+    }
+
+    #[test]
+    fn marks_commands_that_leave_the_sandbox() {
+        assert_eq!(summary("bash", &json!({"command": "ls"})), "ls");
+        assert_eq!(
+            summary("bash", &json!({"command": "ls", "unsandboxed": true})),
+            "ls  (without sandbox)"
         );
     }
 }

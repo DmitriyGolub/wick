@@ -28,8 +28,7 @@ pub fn print_mode(options: &Options) -> ExitCode {
         Ok(mut agent) => {
             let cancel = Arc::clone(&agent.cancel);
             watch_ctrl_c(cancel);
-            let tools = ToolContext::new(agent.root.clone(), Paths::detect().spill())
-                .with_cancel(Arc::clone(&agent.cancel));
+            let tools = tool_context(&agent);
             let mut host = PrintHost::new(tools, options.json);
             let prompt = options.prompt.clone().unwrap_or_default();
             let mut content = Vec::new();
@@ -60,6 +59,7 @@ pub fn prepare(options: &Options) -> Result<Agent, String> {
     let target = providers::resolve(options.model.as_deref(), &config, &client)?;
     let root = std::env::current_dir().map_err(|error| format!("no working folder: {error}"))?;
     let permissions = permissions(options, &config)?;
+    config.sandbox()?;
     let environment = Environment::detect(root.clone(), clock::today());
     let session = open_session(&root, &target.model)?;
     let mut agent = Agent {
@@ -118,6 +118,18 @@ fn open_session(root: &std::path::Path, model: &str) -> Result<SessionLog, Strin
         json!({"cwd": root, "wick": env!("CARGO_PKG_VERSION"), "model": model}),
     )
     .map_err(|error| format!("cannot create the session file: {error}"))
+}
+
+/// The tools' context for `agent`, with the sandbox from the config; `prepare` already refused
+/// a broken one.
+pub fn tool_context(agent: &Agent) -> ToolContext {
+    let paths = Paths::detect();
+    let sandbox = config::load(&paths.config_file())
+        .and_then(|config| config.sandbox())
+        .unwrap_or_default();
+    ToolContext::new(agent.root.clone(), paths.spill())
+        .with_cancel(Arc::clone(&agent.cancel))
+        .with_sandbox(sandbox)
 }
 
 /// Forgets the conversation and starts a new session file, keeping model and rules.

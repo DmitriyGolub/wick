@@ -6,6 +6,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::Value;
 
+use crate::sandbox::{self, Confinement};
 use crate::{ToolContext, ToolOutput};
 
 const POLL: Duration = Duration::from_millis(25);
@@ -26,7 +27,9 @@ pub fn run(arguments: &Value, context: &ToolContext) -> ToolOutput {
             .unwrap_or(context.limits.bash_timeout_secs)
             .min(limit),
     );
-    let mut child = match shell(command).current_dir(&cwd).spawn() {
+    let escalated = arguments["unsandboxed"].as_bool() == Some(true);
+    let launch = sandbox::launch(command, &cwd, context, escalated);
+    let mut child = match shell(launch.command).current_dir(&cwd).spawn() {
         Ok(child) => child,
         Err(error) => return ToolOutput::error(format!("cannot start shell: {error}")),
     };
@@ -48,7 +51,28 @@ pub fn run(arguments: &Value, context: &ToolContext) -> ToolOutput {
     let bytes = output
         .lock()
         .map_or_else(|_| Vec::new(), |bytes| bytes.clone());
-    report(&String::from_utf8_lossy(&bytes), &ending, context)
+    let mut output = report(&String::from_utf8_lossy(&bytes), &ending, context);
+    explain(&mut output, &launch.confinement, &bytes, context);
+    output
+}
+
+/// Says when the sandbox was missing, and when it probably caused a failure.
+fn explain(
+    output: &mut ToolOutput,
+    confinement: &Confinement,
+    bytes: &[u8],
+    context: &ToolContext,
+) {
+    if let Some(notice) = sandbox::notice(confinement) {
+        output.text.insert_str(0, &notice);
+    }
+    if !output.is_error || !matches!(confinement, Confinement::Sandboxed) {
+        return;
+    }
+    if let Some(hint) = sandbox::blocked_hint(&String::from_utf8_lossy(bytes), context.sandbox) {
+        output.text.push('\n');
+        output.text.push_str(&hint);
+    }
 }
 
 enum Ending {
@@ -57,16 +81,7 @@ enum Ending {
     Cancelled,
 }
 
-fn shell(command: &str) -> Command {
-    let mut shell = if cfg!(windows) {
-        let mut shell = Command::new("powershell");
-        shell.args(["-NoProfile", "-Command", command]);
-        shell
-    } else {
-        let mut shell = Command::new("sh");
-        shell.args(["-c", command]);
-        shell
-    };
+fn shell(mut shell: Command) -> Command {
     for (name, _) in std::env::vars() {
         if SECRET_SUFFIXES.iter().any(|suffix| name.ends_with(suffix)) {
             shell.env_remove(name);

@@ -23,7 +23,6 @@ use std::time::{Duration, Instant};
 
 use wick_agent::Agent;
 use wick_agent::bus::Answer;
-use wick_tools::ToolContext;
 use wick_wire::Usage;
 
 use crate::cli::Options;
@@ -171,8 +170,7 @@ fn read_keys(sender: Sender<Message>, paused: Arc<AtomicBool>) {
 
 impl Interface {
     fn new(agent: Agent, options: &Options, sender: Sender<Message>) -> Self {
-        let tools = ToolContext::new(agent.root.clone(), crate::paths::Paths::detect().spill())
-            .with_cancel(Arc::clone(&agent.cancel));
+        let tools = crate::run::tool_context(&agent);
         Self {
             screen: Screen::new(),
             painter: Painter::for_stdout(),

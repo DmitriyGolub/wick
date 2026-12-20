@@ -162,3 +162,25 @@ fn reading_commands_that_write_run_or_touch_secrets_are_asked() {
     assert_eq!(command("cat .envrc.md"), Decision::Ask);
     assert_eq!(command("cat src/env.rs"), Decision::Allow);
 }
+
+#[test]
+fn leaving_the_sandbox_always_asks_and_plan_refuses_it() {
+    let mut permissions = ask_mode();
+    let command = |permissions: &Permissions, text: &str| {
+        decide(
+            permissions,
+            "bash",
+            &json!({ "command": text, "unsandboxed": true }),
+        )
+    };
+    assert_eq!(command(&permissions, "ls"), Decision::Ask);
+    assert_eq!(command(&permissions, "cargo test"), Decision::Ask);
+    permissions.mode = Mode::Yolo;
+    assert_eq!(command(&permissions, "curl example.com"), Decision::Ask);
+    permissions.mode = Mode::Plan;
+    assert!(matches!(command(&permissions, "ls"), Decision::Deny(_)));
+    let mut denying = Permissions::new(Mode::Yolo, &[], &[], &rules(&["bash(git push*)"]));
+    assert!(matches!(command(&denying, "git push"), Decision::Deny(_)));
+    denying.allow_always("bash", &json!({ "command": "git pull" }));
+    assert_eq!(command(&denying, "git pull"), Decision::Ask);
+}
