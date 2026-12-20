@@ -29,12 +29,21 @@ pub struct ChatRequest<'a> {
     pub cache_breakpoints: bool,
     /// The effort and where this server reads it; `None` leaves the server's default.
     pub effort: Option<(Effort, ReasoningField)>,
+    /// Send each assistant message's thinking back as `reasoning_content`. Local chat
+    /// templates such as Qwen's put it back into the prompt for the turn in progress; without
+    /// it they write an empty think block where the model wrote its thinking, and the server
+    /// reads everything after that again.
+    pub replay_reasoning: bool,
 }
 
 pub fn request_body(request: &ChatRequest) -> Value {
     let mut messages = vec![json!({"role": "system", "content": request.system})];
     for message in request.messages {
-        messages.extend(wire_messages(message, request.blobs));
+        messages.extend(wire_messages(
+            message,
+            request.blobs,
+            request.replay_reasoning,
+        ));
     }
     if request.cache_breakpoints {
         cache::mark_breakpoints(&mut messages);
@@ -82,8 +91,9 @@ fn image_part(
 }
 
 /// One internal message can become several wire messages: tool results go output as `role: tool`.
-fn wire_messages(message: &Message, blobs: Option<&Path>) -> Vec<Value> {
+fn wire_messages(message: &Message, blobs: Option<&Path>, replay_reasoning: bool) -> Vec<Value> {
     let mut text = String::new();
+    let mut reasoning = String::new();
     let mut images = Vec::new();
     let mut tool_calls = Vec::new();
     let mut results = Vec::new();
@@ -99,6 +109,9 @@ fn wire_messages(message: &Message, blobs: Option<&Path>) -> Vec<Value> {
                 Ok(part) => images.push(part),
                 Err(note) => text.push_str(note),
             },
+            ContentBlock::Thinking { text: part, .. } if replay_reasoning => {
+                reasoning.push_str(part);
+            }
             ContentBlock::Thinking { .. } => {}
             ContentBlock::ToolCall {
                 id,
@@ -125,8 +138,11 @@ fn wire_messages(message: &Message, blobs: Option<&Path>) -> Vec<Value> {
         let mut parts = vec![json!({"type": "text", "text": text})];
         parts.extend(images);
         output.push(json!({"role": role, "content": parts}));
-    } else if !text.is_empty() || !tool_calls.is_empty() {
+    } else if !text.is_empty() || !tool_calls.is_empty() || !reasoning.is_empty() {
         let mut wire = json!({"role": role, "content": text});
+        if !reasoning.is_empty() {
+            wire["reasoning_content"] = json!(reasoning);
+        }
         if !tool_calls.is_empty() {
             wire["tool_calls"] = Value::Array(tool_calls);
         }

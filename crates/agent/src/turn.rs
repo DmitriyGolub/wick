@@ -235,6 +235,8 @@ impl Agent {
                 .target
                 .effort
                 .map(|effort| (effort, self.target.reasoning_field)),
+            replay_reasoning: self.target.reasoning_field
+                == wick_wire::ReasoningField::LocalTemplate,
         })
     }
 

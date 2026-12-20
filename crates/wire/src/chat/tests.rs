@@ -80,6 +80,7 @@ fn tool_results_become_tool_role_messages() {
         blobs: Some(std::path::Path::new("/nowhere")),
         cache_breakpoints: false,
         effort: None,
+        replay_reasoning: false,
     });
     let wire = body["messages"].as_array().unwrap();
     assert_eq!(wire[0]["role"], "system");
@@ -120,6 +121,7 @@ fn images_go_inline_as_data_urls_after_the_text() {
         blobs: Some(&blobs),
         cache_breakpoints: false,
         effort: None,
+        replay_reasoning: false,
     });
     assert_eq!(
         body["messages"][1]["content"],
@@ -163,7 +165,7 @@ fn a_model_without_images_gets_a_note_in_their_place() {
             },
         ],
     };
-    let wire = wire_messages(&message, None);
+    let wire = wire_messages(&message, None, false);
     assert_eq!(
         wire[0]["content"],
         "what is this? [an image was here; this model does not take images]"
@@ -191,7 +193,7 @@ fn images_from_tool_results_follow_the_tool_messages() {
             is_error: false,
         }],
     };
-    let wire = wire_messages(&message, Some(&blobs));
+    let wire = wire_messages(&message, Some(&blobs), false);
     assert_eq!(wire[0]["role"], "tool");
     assert_eq!(
         wire[0]["content"],
@@ -204,7 +206,7 @@ fn images_from_tool_results_follow_the_tool_messages() {
             {"type": "image_url", "image_url": {"url": "data:image/png;base64,cG5n"}}
         ])
     );
-    let without = wire_messages(&message, None);
+    let without = wire_messages(&message, None, false);
     assert_eq!(without.len(), 1);
     assert!(
         without[0]["content"]
@@ -228,6 +230,7 @@ fn changing_the_effort_keeps_the_messages_byte_for_byte() {
             blobs: None,
             cache_breakpoints: true,
             effort,
+            replay_reasoning: false,
         })
     };
     let low = body(Some((Effort::Low, ReasoningField::OpenRouter)));
@@ -266,4 +269,58 @@ fn llama_timings_fill_what_usage_leaves_out() {
             ..Usage::default()
         })]
     );
+}
+
+#[test]
+fn thinking_goes_back_only_to_templates_that_read_it() {
+    let messages = [
+        Message::user_text("hi"),
+        Message {
+            role: Role::Assistant,
+            content: vec![
+                ContentBlock::Thinking {
+                    text: "plan it".into(),
+                    signature: None,
+                },
+                ContentBlock::Text {
+                    text: "Hello.".into(),
+                },
+            ],
+        },
+        Message {
+            role: Role::Assistant,
+            content: vec![ContentBlock::Thinking {
+                text: "only thought".into(),
+                signature: None,
+            }],
+        },
+    ];
+    let body = |replay_reasoning| {
+        request_body(&ChatRequest {
+            model: "m",
+            system: "sys",
+            messages: &messages,
+            tools: &[],
+            max_tokens: None,
+            blobs: None,
+            cache_breakpoints: false,
+            effort: None,
+            replay_reasoning,
+        })
+    };
+    let local = body(true);
+    assert_eq!(
+        local["messages"][2],
+        json!({"role": "assistant", "content": "Hello.", "reasoning_content": "plan it"})
+    );
+    assert_eq!(
+        local["messages"][3],
+        json!({"role": "assistant", "content": "", "reasoning_content": "only thought"})
+    );
+    let cloud = body(false);
+    assert_eq!(
+        cloud["messages"][2],
+        json!({"role": "assistant", "content": "Hello."})
+    );
+    assert_eq!(cloud["messages"].as_array().unwrap().len(), 3);
 }
