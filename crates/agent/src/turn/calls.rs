@@ -185,8 +185,26 @@ pub fn summary(tool: &str, arguments: &Value) -> String {
             arguments["command"].as_str().unwrap_or_default()
         );
     }
+    if tool == "web_fetch" {
+        let url = arguments["url"].as_str().unwrap_or_default();
+        return match arguments["query"]
+            .as_str()
+            .filter(|query| !query.is_empty())
+        {
+            Some(query) => format!("{url}  ({query})"),
+            None => url.to_owned(),
+        };
+    }
+    if tool == "web_search" && arguments["read"].as_u64().unwrap_or(0) > 0 {
+        return format!(
+            "{}  (and read the top {})",
+            arguments["query"].as_str().unwrap_or_default(),
+            arguments["read"]
+        );
+    }
     let key = match tool {
         "bash" => "command",
+        "web_search" => "query",
         "grep" | "glob" => "pattern",
         "agent" => "task",
         "skill" => "name",
@@ -219,6 +237,22 @@ mod tests {
         assert_eq!(
             summary("bash", &json!({"command": "ls", "unsandboxed": true})),
             "ls  (without sandbox)"
+        );
+    }
+
+    #[test]
+    fn shows_the_address_and_the_query_of_web_calls() {
+        assert_eq!(
+            summary(
+                "web_fetch",
+                &json!({"url": "https://a.example/x", "query": "cache"})
+            ),
+            "https://a.example/x  (cache)"
+        );
+        assert_eq!(summary("web_search", &json!({"query": "rust"})), "rust");
+        assert_eq!(
+            summary("web_search", &json!({"query": "rust", "read": 3})),
+            "rust  (and read the top 3)"
         );
     }
 }

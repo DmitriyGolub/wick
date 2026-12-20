@@ -251,15 +251,20 @@ impl Permissions {
             .map(|(kind, _)| *kind)
     }
 
+    /// Web calls are network reads that can carry data out in a URL or a query, so they ask in
+    /// every mode but `yolo`, plan mode included, like Claude Code's `WebFetch`; "always" then
+    /// covers the host of a fetch, or `web_search` as a whole.
     fn by_mode(&self, tool: &str) -> Decision {
         if mcp::is_mcp(tool) {
             return mcp::by_mode(tool, self.mode, self.read_only.contains(tool));
         }
         let reads = matches!(tool, "read" | "grep" | "glob" | "agent" | "skill");
+        let network = matches!(tool, "web_fetch" | "web_search");
         let edits = matches!(tool, "edit" | "write" | "image_generate");
         match self.mode {
             _ if reads => Decision::Allow,
             Mode::Plan if edits => Decision::Deny("plan mode: no changes".into()),
+            _ if network && self.mode != Mode::Yolo => Decision::Ask,
             Mode::AutoEdit if edits => Decision::Allow,
             Mode::Yolo => Decision::Allow,
             _ => Decision::Ask,
@@ -312,10 +317,42 @@ fn matches(rule: &Rule, tool: &str, target: &str) -> bool {
             None => target == pattern,
         };
     }
+    if let Some(domain) = pattern.strip_prefix("domain:") {
+        return matches_domain(&domain.to_ascii_lowercase(), target);
+    }
     glob::matches(pattern, target)
 }
 
-/// What a rule pattern is compared with: the command, or the path relative to the project.
+/// `domain:example.com` is that host only; `domain:*.example.com` is every subdomain and the
+/// domain itself.
+fn matches_domain(domain: &str, host: &str) -> bool {
+    match domain.strip_prefix("*.") {
+        Some(parent) => host == parent || host.ends_with(&format!(".{parent}")),
+        None => host == domain,
+    }
+}
+
+/// The host of a URL in lowercase, without user, port or path: what `domain:` rules see.
+fn url_host(url: &str) -> String {
+    let after_scheme = url.split_once("://").map_or(url, |(_, rest)| rest);
+    let authority = after_scheme
+        .split(['/', '?', '#'])
+        .next()
+        .unwrap_or_default();
+    let host = authority.rsplit('@').next().unwrap_or(authority);
+    let host = if host.starts_with('[') {
+        host.split(']')
+            .next()
+            .unwrap_or(host)
+            .trim_start_matches('[')
+    } else {
+        host.split(':').next().unwrap_or(host)
+    };
+    host.to_ascii_lowercase()
+}
+
+/// What a rule pattern is compared with: the command, the host of a URL, the search query, or
+/// the path relative to the project.
 fn target(tool: &str, arguments: &Value, root: &Path) -> String {
     let key = match tool {
         "bash" => {
@@ -326,6 +363,8 @@ fn target(tool: &str, arguments: &Value, root: &Path) -> String {
                 .to_owned();
         }
         _ if mcp::is_mcp(tool) => return mcp::target(arguments),
+        "web_fetch" => return url_host(arguments["url"].as_str().unwrap_or_default()),
+        "web_search" => return arguments["query"].as_str().unwrap_or_default().to_owned(),
         _ => "path",
     };
     let raw = arguments[key].as_str().unwrap_or(".");
@@ -409,7 +448,13 @@ fn is_secret_path(word: &str) -> bool {
         || word.contains(".aws/")
 }
 
+/// "Always" covers a command by its first two words, a fetch by its host, and any other tool
+/// as a whole.
 fn always_pattern(tool: &str, arguments: &Value) -> Option<String> {
+    if tool == "web_fetch" {
+        let host = url_host(arguments["url"].as_str().unwrap_or_default());
+        return Some(format!("domain:{host}"));
+    }
     if tool != "bash" {
         return None;
     }

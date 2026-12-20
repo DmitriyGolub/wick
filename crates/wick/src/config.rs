@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
 use wick_plugins::hooks::settings::HookSettings;
-use wick_tools::{Sandbox, SandboxMode};
+use wick_tools::{Backend, Sandbox, SandboxMode, SearchSettings, WebSettings};
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(default)]
@@ -31,6 +31,7 @@ pub struct Config {
     /// Dollars per million tokens by `provider/model`, over the built-in table:
     /// `[prices."openai/gpt-5.5"]` with `input`, `output`, `cached_input` and `cache_write`.
     pub prices: BTreeMap<String, crate::pricing::Price>,
+    pub web: WebConfig,
 }
 
 /// `[remote]`: the Telegram bot behind `/remote`.
@@ -226,6 +227,61 @@ pub struct ImageConfig {
     pub timeout_secs: Option<u64>,
 }
 
+/// `[web]`: `web_fetch` is on unless `fetch = false`; `web_search` needs a backend.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(default)]
+pub struct WebConfig {
+    pub fetch: bool,
+    /// `brave`, `tavily`, `exa`, `parallel`, `jina` or `searxng`; `""` turns search off. Unset,
+    /// the first of them with a key in the environment or saved with `wick login`.
+    pub search: Option<String>,
+    /// The `SearXNG` instance, or another address for the chosen API.
+    pub url: Option<String>,
+    /// Lets `web_fetch` reach localhost and private networks.
+    pub allow_private: bool,
+}
+
+impl Default for WebConfig {
+    fn default() -> Self {
+        Self {
+            fetch: true,
+            search: None,
+            url: None,
+            allow_private: false,
+        }
+    }
+}
+
+impl Config {
+    /// The web settings, with the key of the search backend found by `key`.
+    pub fn web(&self, key: impl Fn(Backend) -> Option<String>) -> Result<WebSettings, String> {
+        let web = &self.web;
+        let backend = match web.search.as_deref().map(str::trim) {
+            Some("") => None,
+            Some(name) => Some(Backend::parse(name).ok_or_else(|| {
+                format!("unknown search '{name}' under [web]; use brave, tavily, exa, parallel, jina or searxng")
+            })?),
+            None => Backend::ALL
+                .into_iter()
+                .find(|backend| backend.key_variable().is_some() && key(*backend).is_some()),
+        };
+        if backend == Some(Backend::Searxng) && web.url.is_none() {
+            return Err(
+                "search = \"searxng\" needs url under [web], such as http://localhost:8888".into(),
+            );
+        }
+        Ok(WebSettings {
+            fetch: web.fetch,
+            allow_private: web.allow_private,
+            search: backend.map(|backend| SearchSettings {
+                backend,
+                key: key(backend),
+                url: web.url.clone(),
+            }),
+        })
+    }
+}
+
 /// Reads the user config. A missing file is an empty config; a broken one names the file.
 pub fn load(path: &Path) -> Result<Config, String> {
     match std::fs::read_to_string(path) {
@@ -296,6 +352,26 @@ mod tests {
         );
         let broken: Config = toml::from_str("[sandbox]\nmode = \"loose\"\n").unwrap();
         assert!(broken.sandbox().unwrap_err().contains("loose"));
+    }
+
+    #[test]
+    fn picks_the_search_backend_from_the_config_or_the_keys() {
+        let none = Config::default().web(|_| None).unwrap();
+        assert!(none.fetch && none.search.is_none());
+        let found = Config::default()
+            .web(|backend| (backend == Backend::Exa).then(|| "key".to_owned()))
+            .unwrap();
+        assert_eq!(found.search.unwrap().backend, Backend::Exa);
+        let chosen: Config =
+            toml::from_str("[web]\nsearch = \"searxng\"\nurl = \"http://localhost:8888\"\n")
+                .unwrap();
+        let settings = chosen.web(|_| None).unwrap().search.unwrap();
+        assert_eq!(settings.url.as_deref(), Some("http://localhost:8888"));
+        let off: Config = toml::from_str("[web]\nsearch = \"\"\nfetch = false\n").unwrap();
+        let settings = off.web(|_| Some("key".into())).unwrap();
+        assert!(!settings.fetch && settings.search.is_none());
+        let unknown: Config = toml::from_str("[web]\nsearch = \"bing\"\n").unwrap();
+        assert!(unknown.web(|_| None).unwrap_err().contains("bing"));
     }
 
     #[test]

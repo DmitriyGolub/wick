@@ -8,6 +8,7 @@ use std::time::Duration;
 
 use serde_json::Value;
 use ureq::Agent;
+use ureq::config::AutoHeaderValue;
 use ureq::tls::{RootCerts, TlsConfig, TlsProvider};
 
 use crate::chat::ChunkDecoder;
@@ -38,6 +39,7 @@ impl Client {
         let agent = Agent::config_builder()
             .tls_config(tls)
             .http_status_as_error(false)
+            .accept_encoding(AutoHeaderValue::None)
             .timeout_connect(Some(Duration::from_secs(15)))
             .user_agent(concat!("wick/", env!("CARGO_PKG_VERSION")))
             .build()

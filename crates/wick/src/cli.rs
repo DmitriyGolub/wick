@@ -2,7 +2,8 @@ pub const USAGE: &str = "wick: a small coding agent for any model
 
 Usage: wick [OPTIONS]              a conversation in the terminal
        wick [OPTIONS] -p <PROMPT>  one task, the answer goes to stdout
-       wick login <PROVIDER>       save an API key (wick logout <PROVIDER> forgets it)
+       wick login <PROVIDER>       save an API key (wick logout <PROVIDER> forgets it); also
+                                   for web search: brave, tavily, exa, parallel or jina
        wick remote                 a conversation you can also drive from Telegram
                                    (wick login telegram saves the bot token first)
        wick update                 install the latest release

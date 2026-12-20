@@ -10,10 +10,12 @@ wick-wire.workspace = true
 serde_json.workspace = true
 ignore = "0.4.35"
 regex = "1.13.2"
+ureq = { version = "3.6.0", default-features = false, features = ["rustls", "platform-verifier", "gzip"] }
 
 [lints]
 workspace = true
 
 [dev-dependencies]
 base64 = "0.23.1"
+flate2 = "1.1.11"
 tempfile = "3.27.0"

@@ -325,3 +325,55 @@ fn generating_an_image_is_a_write() {
         Decision::Deny(_)
     ));
 }
+
+#[test]
+fn web_calls_ask_per_domain_and_always_remembers_the_host() {
+    let mut permissions = ask_mode();
+    let fetch = |permissions: &Permissions, url: &str| {
+        decide(permissions, "web_fetch", &json!({ "url": url }))
+    };
+    assert_eq!(fetch(&permissions, "https://docs.rs/ureq"), Decision::Ask);
+    permissions.allow_always("web_fetch", &json!({ "url": "https://Docs.rs/serde" }));
+    assert_eq!(
+        fetch(&permissions, "https://docs.rs:443/ureq?x=1"),
+        Decision::Allow
+    );
+    assert_eq!(
+        fetch(&permissions, "https://user@docs.rs/ureq"),
+        Decision::Allow
+    );
+    assert_eq!(
+        fetch(&permissions, "https://docs.rs.evil.example/"),
+        Decision::Ask
+    );
+    let search = json!({ "query": "rust" });
+    assert_eq!(decide(&permissions, "web_search", &search), Decision::Ask);
+    permissions.allow_always("web_search", &search);
+    assert_eq!(
+        decide(&permissions, "web_search", &json!({ "query": "other" })),
+        Decision::Allow
+    );
+    permissions.mode = Mode::Plan;
+    assert_eq!(fetch(&permissions, "https://example.com/"), Decision::Ask);
+    permissions.mode = Mode::Yolo;
+    assert_eq!(fetch(&permissions, "https://example.com/"), Decision::Allow);
+}
+
+#[test]
+fn domain_rules_allow_and_deny_hosts_and_subdomains() {
+    let permissions = Permissions::new(
+        Mode::Ask,
+        &rules(&[
+            "web_fetch(domain:*.rust-lang.org)",
+            "web_fetch(domain:github.com)",
+        ]),
+        &[],
+        &rules(&["web_fetch(domain:evil.example)"]),
+    );
+    let fetch = |url: &str| decide(&permissions, "web_fetch", &json!({ "url": url }));
+    assert_eq!(fetch("https://doc.rust-lang.org/std/"), Decision::Allow);
+    assert_eq!(fetch("https://rust-lang.org/"), Decision::Allow);
+    assert_eq!(fetch("https://github.com/a/b"), Decision::Allow);
+    assert_eq!(fetch("https://gist.github.com/a"), Decision::Ask);
+    assert!(matches!(fetch("http://evil.example/x"), Decision::Deny(_)));
+}
