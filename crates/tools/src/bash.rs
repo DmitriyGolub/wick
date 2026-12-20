@@ -284,7 +284,13 @@ mod tests {
             &test_context(directory.path()),
         );
         assert!(started.elapsed() < Duration::from_secs(5));
-        assert!(output.text.contains("run_in_background"), "{}", output.text);
+        let bubblewrap_ended_them =
+            cfg!(target_os = "linux") && !output.text.contains("sandbox: off");
+        assert!(
+            bubblewrap_ended_them || output.text.contains("run_in_background"),
+            "{}",
+            output.text
+        );
     }
 
     #[test]

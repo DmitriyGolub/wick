@@ -89,6 +89,8 @@ pub(super) fn is_read_only(command: &str) -> bool {
 
 /// The files `DEFAULT_DENY` keeps from `read`, seen as a word of a command.
 pub(crate) fn is_secret_path(word: &str) -> bool {
+    let slashed = word.replace('\\', "/");
+    let word = slashed.as_str();
     let name = word.rsplit('/').next().unwrap_or(word);
     name.starts_with(".env")
         || name.starts_with("id_")
