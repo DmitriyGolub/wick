@@ -2,6 +2,8 @@ pub const USAGE: &str = "wick: a small coding agent for any model
 
 Usage: wick [OPTIONS]              a conversation in the terminal
        wick [OPTIONS] -p <PROMPT>  one task, the answer goes to stdout
+       wick login <PROVIDER>       save an API key (wick logout <PROVIDER> forgets it)
+       wick update                 install the latest release
 
 Options:
   -p, --print <PROMPT>   run one prompt without the interface and print the answer
@@ -40,9 +42,21 @@ pub enum Command {
     Help,
     Version,
     Update,
+    /// `wick login PROVIDER`: save an API key.
+    Login(String),
+    Logout(String),
 }
 
 pub fn parse(arguments: &[String]) -> Result<Command, String> {
+    if let [word, provider] = arguments
+        && !provider.starts_with('-')
+    {
+        match word.as_str() {
+            "login" => return Ok(Command::Login(provider.clone())),
+            "logout" => return Ok(Command::Logout(provider.clone())),
+            _ => {}
+        }
+    }
     if arguments.first().is_some_and(|word| word == "update") && arguments.len() == 1 {
         return Ok(Command::Update);
     }
@@ -120,6 +134,10 @@ mod tests {
         };
         assert_eq!(options.mode.as_deref(), Some("yolo"));
         assert_eq!(parse(&words("update")), Ok(Command::Update));
+        assert_eq!(
+            parse(&words("login claudehub")),
+            Ok(Command::Login("claudehub".into()))
+        );
         let Ok(Command::Interactive(options)) = parse(&words("-r 20261220-1834")) else {
             panic!()
         };

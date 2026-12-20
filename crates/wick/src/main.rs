@@ -2,6 +2,7 @@
 
 #![allow(clippy::print_stdout)]
 
+mod auth;
 mod cleanup;
 mod cli;
 mod clock;
@@ -35,6 +36,8 @@ fn main() -> ExitCode {
         }
         Ok(Command::Version) => println!("wick {}", env!("CARGO_PKG_VERSION")),
         Ok(Command::Update) => return update::install_latest(),
+        Ok(Command::Login(provider)) => return auth::login(&provider),
+        Ok(Command::Logout(provider)) => return auth::logout(&provider),
         Ok(Command::Run(options)) => {
             cleanup::in_background();
             return run::print_mode(&options);

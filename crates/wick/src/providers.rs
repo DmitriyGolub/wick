@@ -51,13 +51,15 @@ pub fn resolve(
         .split_once('/')
         .ok_or_else(|| format!("model '{wanted}' should look like provider/model, for example openrouter/qwen/qwen3-coder"))?;
     let (base_url, key_env) = provider_settings(provider, config)?;
-    let api_key = match &key_env {
-        Some(name) => {
-            Some(std::env::var(name).map_err(|_| format!("set {name} to use {provider}"))?)
-        }
-        None => None,
-    };
-    let local = api_key.is_none();
+    let api_key = api_key(provider, key_env.as_deref());
+    if api_key.is_none()
+        && let Some(name) = &key_env
+    {
+        return Err(format!(
+            "no key for {provider}: run `wick login {provider}` or set {name}"
+        ));
+    }
+    let local = is_local(&base_url);
     Ok(target(base_url, api_key, model.to_owned(), local, config))
 }
 
@@ -77,6 +79,43 @@ fn provider_settings(provider: &str, config: &Config) -> Result<(String, Option<
         .and_then(|custom| custom.api_key_env.clone())
         .or_else(|| built_in.and_then(|(_, _, key)| key.map(str::to_owned)));
     Ok((base_url, key_env))
+}
+
+/// The key from the environment variable, else the one saved with `wick login`.
+pub fn api_key(provider: &str, key_env: Option<&str>) -> Option<String> {
+    key_env
+        .and_then(|name| std::env::var(name).ok())
+        .filter(|key| !key.is_empty())
+        .or_else(|| crate::auth::key(provider))
+}
+
+pub fn is_known(provider: &str, config: &Config) -> bool {
+    config.providers.contains_key(provider) || BUILT_IN.iter().any(|(name, _, _)| *name == provider)
+}
+
+fn is_local(base_url: &str) -> bool {
+    ["//127.0.0.1", "//localhost", "//[::1]"]
+        .iter()
+        .any(|host| base_url.contains(host))
+}
+
+/// Every provider wick can reach now: local servers and those with a key, with their URL and
+/// key, for `/model` to list.
+pub fn reachable(config: &Config) -> Vec<(String, String, Option<String>)> {
+    let mut names: Vec<String> = BUILT_IN
+        .iter()
+        .map(|(name, _, _)| (*name).to_owned())
+        .collect();
+    names.extend(config.providers.keys().cloned());
+    names.dedup();
+    names
+        .into_iter()
+        .filter_map(|name| {
+            let (base_url, key_env) = provider_settings(&name, config).ok()?;
+            let key = api_key(&name, key_env.as_deref());
+            (key.is_some() || is_local(&base_url)).then_some((name, base_url, key))
+        })
+        .collect()
 }
 
 fn local_target(config: &Config, client: &Client) -> Result<ModelTarget, String> {
@@ -118,7 +157,7 @@ fn no_model_hint() -> String {
     let keys: Vec<&str> = BUILT_IN
         .iter()
         .filter_map(|(name, _, key)| {
-            key.filter(|key| std::env::var_os(key).is_some())
+            key.filter(|key| std::env::var_os(key).is_some() || crate::auth::key(name).is_some())
                 .map(|_| *name)
         })
         .collect();

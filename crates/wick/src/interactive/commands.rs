@@ -25,6 +25,7 @@ const RESERVE_MIN: u64 = 16_000;
 /// Clearing old outputs changes the cached prefix, so it happens only when this much comes
 /// free, as opencode's `PRUNE_MINIMUM`; at most a tenth of a small window.
 const CLEAR_AT_LEAST: u64 = 20_000;
+const MODELS_PER_PROVIDER: usize = 25;
 const MODEL_LIST_TIMEOUT: Duration = Duration::from_secs(3);
 
 /// A question the interface asks before doing something that changes files.
@@ -306,8 +307,17 @@ fn model(interface: &mut Interface, wanted: Option<&str>) {
         return;
     };
     let config = crate::config::load(&Paths::detect().config_file()).unwrap_or_default();
-    match crate::providers::resolve(Some(&name), &config, &session.agent.client) {
+    let target = if name.contains('/') {
+        crate::providers::resolve(Some(&name), &config, &session.agent.client)
+    } else {
+        Err(String::new())
+    };
+    match target {
         Ok(target) => session.agent.target = target,
+        Err(error) if !error.is_empty() && !is_model_path(&name, &config) => {
+            interface.say(&error);
+            return;
+        }
         Err(_) => session.agent.target.model.clone_from(&name),
     }
     interface.model.clone_from(&session.agent.target.model);
@@ -315,27 +325,59 @@ fn model(interface: &mut Interface, wanted: Option<&str>) {
     detect_window(interface);
 }
 
+/// The models of every provider wick can reach, asked in parallel, as `provider/model`.
+/// A name like `qwen/qwen3.5-9b` that is a model of the current server, not `provider/model`.
+fn is_model_path(name: &str, config: &crate::config::Config) -> bool {
+    let provider = name.split('/').next().unwrap_or_default();
+    !crate::providers::is_known(provider, config)
+}
+
 fn list_models(interface: &mut Interface) {
     let Some(session) = interface.session.as_ref() else {
         return;
     };
-    let endpoint = &session.agent.target.endpoint;
-    let models = session.agent.client.list_models(
-        &endpoint.base_url,
-        endpoint.api_key.as_deref(),
-        MODEL_LIST_TIMEOUT,
-    );
-    let Some(models) = models.filter(|models| !models.is_empty()) else {
-        interface.say("this server does not list its models; /model provider/name switches anyway");
-        return;
-    };
+    let client = session.agent.client.clone();
+    let config = crate::config::load(&Paths::detect().config_file()).unwrap_or_default();
+    let askers: Vec<_> = crate::providers::reachable(&config)
+        .into_iter()
+        .map(|(provider, base_url, key)| {
+            let client = client.clone();
+            std::thread::spawn(move || {
+                let models = client
+                    .list_models(&base_url, key.as_deref(), MODEL_LIST_TIMEOUT)
+                    .unwrap_or_default();
+                (provider, models)
+            })
+        })
+        .collect();
     let current = interface.model.clone();
-    for (index, model) in models.iter().enumerate() {
-        let mark = if *model == current { "•" } else { " " };
-        interface.say(&format!("{mark} {:>2}  {model}", index + 1));
+    let mut choices = Vec::new();
+    for asker in askers {
+        let Ok((provider, models)) = asker.join() else {
+            continue;
+        };
+        if models.is_empty() {
+            continue;
+        }
+        interface.say(&provider);
+        for model in models.iter().take(MODELS_PER_PROVIDER) {
+            choices.push(format!("{provider}/{model}"));
+            let mark = if *model == current { "•" } else { " " };
+            interface.say(&format!("{mark} {:>3}  {model}", choices.len()));
+        }
+        if models.len() > MODELS_PER_PROVIDER {
+            interface.say(&format!(
+                "       … {} more: /model {provider}/NAME",
+                models.len() - MODELS_PER_PROVIDER
+            ));
+        }
     }
-    interface.say("/model N switches");
-    interface.model_choices = models;
+    if choices.is_empty() {
+        interface.say("no provider answered; /model provider/name switches anyway, wick login PROVIDER saves a key");
+        return;
+    }
+    interface.say("/model N switches · wick login PROVIDER adds a provider's key");
+    interface.model_choices = choices;
 }
 
 /// Learns the model's context size, from the config or the local server, and whether it takes
