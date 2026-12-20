@@ -98,13 +98,7 @@ impl Interface {
     pub(super) fn refresh_mentions(&mut self) {
         let word = self.editor.word_before_cursor();
         if word == "@" || (word.starts_with('@') && self.completion.files.is_empty()) {
-            let root = self
-                .session
-                .as_ref()
-                .map(|session| session.agent.root.clone())
-                .or_else(|| std::env::current_dir().ok())
-                .unwrap_or_default();
-            self.completion.files = wick_tools::project_files(&root, MENTION_FILES);
+            self.completion.files = wick_tools::project_files(&self.root, MENTION_FILES);
         }
     }
 

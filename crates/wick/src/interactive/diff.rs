@@ -16,7 +16,7 @@ pub fn show(interface: &mut Interface, page: Option<&str>) {
     let Some(session) = interface.session.as_ref() else {
         return;
     };
-    let root = session.agent.root.clone();
+    let root = interface.root.clone();
     let (title, patch) = if let Some(patch) = session.checkpoints.session_diff() {
         ("changes in this conversation", patch)
     } else if let Some(patch) = git_changes(&root) {

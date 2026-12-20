@@ -239,16 +239,7 @@ fn status(interface: &Interface) -> String {
 }
 
 fn folder(interface: &Interface) -> String {
-    interface
-        .session
-        .as_ref()
-        .map(|session| session.agent.root.display().to_string())
-        .or_else(|| {
-            std::env::current_dir()
-                .ok()
-                .map(|path| path.display().to_string())
-        })
-        .unwrap_or_default()
+    interface.root.display().to_string()
 }
 
 impl Interface {

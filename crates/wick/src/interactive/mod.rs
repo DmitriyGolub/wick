@@ -49,6 +49,8 @@ const KEY_POLL: Duration = Duration::from_millis(50);
 /// What is on screen and what the user is doing right now.
 struct Interface {
     screen: Screen,
+    /// The project folder the session works in.
+    root: std::path::PathBuf,
     painter: Painter,
     editor: Editor,
     completion: Completion,
@@ -176,6 +178,7 @@ impl Interface {
         };
         Self {
             screen: Screen::new(),
+            root: agent.root.clone(),
             painter: Painter::for_stdout(),
             editor: Editor::with_history(crate::paths::Paths::detect().input_history(&agent.root)),
             completion: Completion::default(),

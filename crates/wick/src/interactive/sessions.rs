@@ -18,15 +18,11 @@ pub fn new_conversation(interface: &mut Interface) {
 }
 
 pub fn resume(interface: &mut Interface, wanted: Option<&str>) {
-    let Some(session) = interface.session.as_mut() else {
-        return;
-    };
-    let root = session.agent.root.clone();
     let Some(wanted) = wanted else {
         list_sessions(interface);
         return;
     };
-    let folder = Paths::detect().project_sessions(&root);
+    let folder = Paths::detect().project_sessions(&interface.root);
     let Some(saved) = sessions::find(&folder, wanted) else {
         let count = sessions::list(&folder).len().min(LISTED);
         let text = if wanted.parse::<usize>().is_ok() {
@@ -38,6 +34,9 @@ pub fn resume(interface: &mut Interface, wanted: Option<&str>) {
             )
         };
         interface.say(&text);
+        return;
+    };
+    let Some(session) = interface.session.as_mut() else {
         return;
     };
     match sessions::resume(&mut session.agent, &saved) {
@@ -52,14 +51,7 @@ pub fn resume(interface: &mut Interface, wanted: Option<&str>) {
 }
 
 pub fn list_sessions(interface: &mut Interface) {
-    let Some(root) = interface
-        .session
-        .as_ref()
-        .map(|session| session.agent.root.clone())
-    else {
-        return;
-    };
-    let saved = sessions::list(&Paths::detect().project_sessions(&root));
+    let saved = sessions::list(&Paths::detect().project_sessions(&interface.root));
     if saved.is_empty() {
         interface.say("no earlier conversations in this folder");
         return;

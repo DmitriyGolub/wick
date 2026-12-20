@@ -15,17 +15,12 @@ use crate::style::Color;
 impl Interface {
     /// Prompts, answers and the calls between them, without tool output.
     pub(super) fn replay(&mut self) {
-        let Some((history, root)) = self
-            .session
-            .as_ref()
-            .map(|session| (session.agent.history.clone(), session.agent.root.clone()))
-        else {
+        let Some(session) = self.session.as_ref() else {
             return;
         };
-        self.meter.context = self
-            .session
-            .as_ref()
-            .map_or(0, |session| session.agent.context_tokens());
+        let history = session.agent.history.clone();
+        self.meter.context = session.agent.context_tokens();
+        let root = self.root.clone();
         for message in &history {
             for block in &message.content {
                 match (message.role, block) {
