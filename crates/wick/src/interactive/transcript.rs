@@ -10,9 +10,11 @@ use super::host::Session;
 use super::screen::terminal_width;
 use super::{Block, Interface, Thinking};
 use crate::render;
-use crate::style::Color;
+use crate::style::{Color, Painter};
 
 const THOUGHT_TAIL_CHARS: usize = 400;
+const SUBAGENT: &str = wick_agent::turn::subagent::NAME;
+const NESTED_MARK: &str = "↳ ";
 const ANSWER_INDENT: usize = 2;
 
 impl Interface {
@@ -40,6 +42,12 @@ impl Interface {
                 self.separate(Block::Work);
                 if let Ok(mut progress) = self.progress.lock() {
                     progress.clear();
+                }
+                if name == SUBAGENT && !self.hints.subagent {
+                    self.hints.subagent = true;
+                    let line = render::tool_line(self.painter, &name, &summary);
+                    self.finished.push(line);
+                    return;
                 }
                 self.running_tool = Some((name, summary));
             }
@@ -185,6 +193,13 @@ impl Interface {
             }
             None => render::tool_result_lines(self.painter, name, &summary, output, is_error),
         };
+        let lines = if name == SUBAGENT && std::mem::take(&mut self.hints.subagent) {
+            subagent_ending(self.painter, lines, output, is_error)
+        } else if self.hints.subagent {
+            nest(self.painter, lines)
+        } else {
+            lines
+        };
         self.finished
             .extend(lines.iter().map(|line| super::screen::fit(line, width)));
     }
@@ -261,10 +276,43 @@ impl Interface {
         }
         self.turn_started = None;
         self.approval = None;
+        self.hints.subagent = false;
         if matches!(end, TurnEnd::Answered { .. }) {
             super::commands::relieve_context(self);
         }
     }
+}
+
+/// A subagent's call under its `agent` line: shifted right, the call itself marked.
+pub(super) fn nest(painter: Painter, lines: Vec<String>) -> Vec<String> {
+    let stem = render::stem(painter, "");
+    lines
+        .into_iter()
+        .enumerate()
+        .map(|(index, line)| {
+            let rest = line.strip_prefix(&stem).unwrap_or(&line);
+            let mark = if index == 0 { NESTED_MARK } else { "  " };
+            render::stem(
+                painter,
+                &format!("{}{rest}", painter.paint(Color::Stem, mark)),
+            )
+        })
+        .collect()
+}
+
+/// The end of a subagent whose `agent` line is already shown: its answer, or why it failed.
+fn subagent_ending(
+    painter: Painter,
+    lines: Vec<String>,
+    output: &str,
+    is_error: bool,
+) -> Vec<String> {
+    if is_error {
+        let reason = output.lines().next().unwrap_or("failed");
+        let text = format!("╰╴ failed: {reason}");
+        return vec![render::stem(painter, &painter.paint(Color::Rose, &text))];
+    }
+    lines.into_iter().skip(1).collect()
 }
 
 /// The text cut to `room` characters with `…` at the end, so what follows it stays visible.
@@ -279,6 +327,18 @@ fn shorten(text: &str, room: usize) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_subagent_call_goes_under_its_agent_line() {
+        let lines = vec![
+            "│ bash  ls · exit 0".to_owned(),
+            "│ ╰╴ notes.txt".to_owned(),
+        ];
+        assert_eq!(
+            super::nest(crate::style::Painter::plain(), lines),
+            ["│ ↳ bash  ls · exit 0", "│   ╰╴ notes.txt"]
+        );
+    }
+
     #[test]
     fn a_long_summary_is_cut_and_a_short_one_kept() {
         assert_eq!(super::shorten("cargo test --all", 40), "cargo test --all");

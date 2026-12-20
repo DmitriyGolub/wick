@@ -129,6 +129,8 @@ struct Hints {
     sandbox_reason: Option<String>,
     /// `/undo` put the prompt back in the input; a line says so until the input is emptied.
     undone_prompt: bool,
+    /// An `agent` call runs: its line is shown and the calls it makes go under it.
+    subagent: bool,
 }
 
 pub fn run(options: &Options) -> ExitCode {

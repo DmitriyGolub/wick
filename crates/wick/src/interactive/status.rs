@@ -60,6 +60,8 @@ fn doing(interface: &Interface) -> String {
         "summarizing the conversation".into()
     } else if let Some((tool, _)) = &interface.running_tool {
         format!("running {tool}")
+    } else if interface.hints.subagent {
+        "the subagent works".into()
     } else if interface.thinking.is_some() {
         "thinking".into()
     } else if interface.in_answer || !interface.partial.is_empty() {

@@ -140,7 +140,10 @@ fn choice_lines(interface: &Interface) -> Vec<String> {
 fn running_tool_line(interface: &Interface) -> Option<String> {
     let (name, summary) = interface.running_tool.as_ref()?;
     let painter = interface.painter;
-    let line = render::tool_line(painter, name, summary);
+    let mut line = render::tool_line(painter, name, summary);
+    if interface.hints.subagent {
+        line = super::transcript::nest(painter, vec![line]).concat();
+    }
     let progress = interface
         .progress
         .lock()
