@@ -107,6 +107,9 @@ struct Interface {
     keys_paused: Arc<AtomicBool>,
     requests: wick_wire::RequestGate,
     mcp: crate::mcp::Mcp,
+    /// The media backends and what a running generation is doing, shared with the turn thread.
+    media: crate::run::MediaSlot,
+    progress: Arc<std::sync::Mutex<String>>,
     remote: Option<crate::remote::Remote>,
     quit: bool,
     pending: Option<keys::Pending>,
@@ -117,7 +120,7 @@ struct Interface {
 }
 
 pub fn run(options: &Options) -> ExitCode {
-    let (agent, skills, mcp, images) = match crate::run::prepare(options, true) {
+    let (agent, skills, mcp, media) = match crate::run::prepare(options, true) {
         Ok(prepared) => prepared,
         Err(message) => {
             eprintln!("wick: {message}");
@@ -126,7 +129,7 @@ pub fn run(options: &Options) -> ExitCode {
     };
     crate::welcome::show(true);
     let (sender, receiver) = channel();
-    let mut interface = Interface::new(agent, skills, mcp, images, sender.clone());
+    let mut interface = Interface::new(agent, skills, mcp, media, sender.clone());
     if !terminal::enter() {
         eprintln!("wick: this terminal does not support the interface; use wick -p");
         return ExitCode::from(2);
@@ -200,12 +203,14 @@ impl Interface {
         agent: Agent,
         skills: Arc<Skills>,
         mcp: crate::mcp::Mcp,
-        images: crate::run::Images,
+        media: crate::run::MediaSlot,
         sender: Sender<Message>,
     ) -> Self {
-        let tools =
-            Arc::new(crate::run::tool_context(&agent, images).with_skills(Arc::clone(&skills)));
+        let tools = Arc::new(
+            crate::run::tool_context(&agent, Arc::clone(&media)).with_skills(Arc::clone(&skills)),
+        );
         let requests = agent.client.gate().clone();
+        let progress = Arc::clone(&tools.progress);
         Self {
             screen: Screen::new(),
             painter: Painter::for_stdout(),
@@ -251,6 +256,8 @@ impl Interface {
             keys_paused: Arc::new(AtomicBool::new(false)),
             requests,
             mcp,
+            media,
+            progress,
             remote: None,
             quit: false,
             pending: None,

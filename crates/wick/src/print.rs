@@ -109,14 +109,15 @@ impl Host for PrintHost {
         }
     }
 
-    fn approve(&mut self, tool: &str, _arguments: &Value, summary: &str) -> Answer {
+    fn approve(&mut self, tool: &str, arguments: &Value, summary: &str) -> Answer {
         self.end_answer();
         if !std::io::stdin().is_terminal() {
             return Answer::No {
                 reason: "nobody to approve it in print mode; rerun with --no-ask or allow it in the config".into(),
             };
         }
-        self.tool_line(tool, summary);
+        let summary = render::with_media_note(tool, arguments, summary, &self.tools);
+        self.tool_line(tool, &summary);
         let keys = self
             .err
             .paint(Color::Dim, "y yes · a always · n no, say why");

@@ -58,7 +58,7 @@ fn fake_server(status: u16, answer: Value) -> (String, JoinHandle<Seen>) {
     (address, server)
 }
 
-fn backend(api: ImageApi, base_url: &str, model: Option<&str>) -> ImageBackend {
+fn backend(api: MediaApi, base_url: &str, model: Option<&str>) -> ImageBackend {
     ImageBackend {
         api,
         base_url: base_url.to_owned(),
@@ -67,6 +67,7 @@ fn backend(api: ImageApi, base_url: &str, model: Option<&str>) -> ImageBackend {
         size: Size::DEFAULT,
         strength: None,
         timeout: Duration::from_secs(5),
+        price: None,
     }
 }
 
@@ -91,7 +92,7 @@ fn generate(backend: &ImageBackend, size: Size, inputs: &[InputImage]) -> Result
 #[test]
 fn openai_generates_and_edits_with_json_bodies() {
     let (address, server) = fake_server(200, json!({"data": [{"b64_json": STANDARD.encode(PNG)}]}));
-    let openai = backend(ImageApi::OpenAi, &format!("{address}/v1"), None);
+    let openai = backend(MediaApi::OpenAi, &format!("{address}/v1"), None);
     let size = Size::parse("1536x1024").unwrap();
     assert_eq!(generate(&openai, size, &[]).unwrap(), PNG);
     let seen = server.join().unwrap();
@@ -106,7 +107,7 @@ fn openai_generates_and_edits_with_json_bodies() {
     );
 
     let (address, server) = fake_server(200, json!({"data": [{"b64_json": STANDARD.encode(PNG)}]}));
-    let openai = backend(ImageApi::OpenAi, &address, Some("gpt-image-2.5-flare"));
+    let openai = backend(MediaApi::OpenAi, &address, Some("gpt-image-2.5-flare"));
     generate(&openai, Size::DEFAULT, &input()).unwrap();
     let seen = server.join().unwrap();
     assert_eq!(seen.request_line, "POST /images/edits HTTP/1.1");
@@ -121,7 +122,7 @@ fn openrouter_sends_a_ratio_and_a_tier() {
     let (address, server) =
         fake_server(200, json!({"created": 1, "data": [{"b64_json": data_url}]}));
     let openrouter = backend(
-        ImageApi::OpenRouter,
+        MediaApi::OpenRouter,
         &address,
         Some("google/gemini-3.1-flash-image"),
     );
@@ -136,7 +137,7 @@ fn openrouter_sends_a_ratio_and_a_tier() {
 
 #[test]
 fn openrouter_without_a_model_says_what_to_set() {
-    let openrouter = backend(ImageApi::OpenRouter, "http://127.0.0.1:9", None);
+    let openrouter = backend(MediaApi::OpenRouter, "http://127.0.0.1:9", None);
     let error = generate(&openrouter, Size::DEFAULT, &[]).unwrap_err();
     assert!(error.contains("[images] model"), "{error}");
 }
@@ -149,7 +150,7 @@ fn gemini_uses_its_key_header_and_skips_thoughts() {
         {"inlineData": {"mimeType": "image/png", "data": STANDARD.encode(PNG)}},
     ]}}]});
     let (address, server) = fake_server(200, answer);
-    let gemini = backend(ImageApi::Gemini, &address, None);
+    let gemini = backend(MediaApi::Gemini, &address, None);
     let size = Size::parse("768x1024").unwrap();
     assert_eq!(generate(&gemini, size, &input()).unwrap(), PNG);
     let seen = server.join().unwrap();
@@ -169,14 +170,14 @@ fn gemini_uses_its_key_header_and_skips_thoughts() {
 #[test]
 fn gemini_refusal_is_reported() {
     let answer = json!({"promptFeedback": {"blockReason": "SAFETY"}});
-    let error = decode(ImageApi::Gemini, &answer).unwrap_err();
+    let error = decode(MediaApi::Gemini, &answer).unwrap_err();
     assert_eq!(error, "gemini returned no image: SAFETY");
 }
 
 #[test]
 fn drawthings_txt2img_rounds_sides_and_uses_full_strength() {
     let (address, server) = fake_server(200, json!({"images": [STANDARD.encode(PNG)]}));
-    let drawthings = backend(ImageApi::DrawThings, &address, None);
+    let drawthings = backend(MediaApi::DrawThings, &address, None);
     let size = Size::parse("1000x700").unwrap();
     assert_eq!(generate(&drawthings, size, &[]).unwrap(), PNG);
     let seen = server.join().unwrap();
@@ -197,7 +198,7 @@ fn drawthings_txt2img_rounds_sides_and_uses_full_strength() {
 #[test]
 fn drawthings_img2img_picks_strength_from_the_model() {
     let (address, server) = fake_server(200, json!({"images": [STANDARD.encode(PNG)]}));
-    let mut drawthings = backend(ImageApi::DrawThings, &address, Some("z_image_turbo.ckpt"));
+    let mut drawthings = backend(MediaApi::DrawThings, &address, Some("z_image_turbo.ckpt"));
     generate(&drawthings, Size::DEFAULT, &input()).unwrap();
     let seen = server.join().unwrap();
     assert_eq!(seen.request_line, "POST /sdapi/v1/img2img HTTP/1.1");
@@ -230,7 +231,7 @@ fn drawthings_img2img_picks_strength_from_the_model() {
 #[test]
 fn errors_carry_the_providers_message() {
     let (address, server) = fake_server(401, json!({"error": {"message": "Incorrect API key"}}));
-    let openai = backend(ImageApi::OpenAi, &address, None);
+    let openai = backend(MediaApi::OpenAi, &address, None);
     let error = generate(&openai, Size::DEFAULT, &[]).unwrap_err();
     assert_eq!(error, "openai answered 401: Incorrect API key");
     server.join().unwrap();

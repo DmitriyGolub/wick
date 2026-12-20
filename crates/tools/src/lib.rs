@@ -7,23 +7,27 @@ mod files;
 mod glob;
 mod grep;
 mod image;
+mod media;
 mod output;
 mod read;
 mod sandbox;
 mod skills;
 mod spec;
 mod undo;
+mod video;
 mod web;
 mod write;
 
 pub use context::{Limits, ToolContext};
 pub use glob::project_files;
 pub use image::{NAME as IMAGE_TOOL, spec as image_spec};
+pub use media::{Media, approval_note, is_media_tool};
 pub use output::shorten;
 pub use sandbox::{Sandbox, SandboxMode};
 pub use skills::{Kind as SkillKind, Scope, Skill, Skills};
 pub use spec::specs;
 pub use undo::{Checkpoints, Plan};
+pub use video::NAME as VIDEO_TOOL;
 pub use web::{Backend, SearchSettings, Web, WebSettings};
 
 #[derive(Debug, Clone, PartialEq)]
@@ -93,6 +97,7 @@ pub fn run(name: &str, arguments: &serde_json::Value, context: &ToolContext) -> 
         "glob" => glob::run(arguments, context),
         "skill" => skills::run(arguments, context),
         image::NAME => image::run(arguments, context),
+        video::NAME => video::run(arguments, context),
         "web_fetch" => web::run_fetch(arguments, context),
         "web_search" => web::run_search(arguments, context),
         other => ToolOutput::error(format!(

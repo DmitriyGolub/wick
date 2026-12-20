@@ -89,18 +89,24 @@ struct ChannelHost<'session> {
     servers: &'session Servers,
 }
 
-const CHANGING_TOOLS: [&str; 4] = ["edit", "write", "bash", wick_tools::IMAGE_TOOL];
+const CHANGING_TOOLS: [&str; 5] = [
+    "edit",
+    "write",
+    "bash",
+    wick_tools::IMAGE_TOOL,
+    wick_tools::VIDEO_TOOL,
+];
 
 impl Host for ChannelHost<'_> {
     fn event(&mut self, event: AgentEvent) {
         let _ = self.sender.send(Message::Agent(event));
     }
 
-    fn approve(&mut self, tool: &str, _arguments: &Value, summary: &str) -> Answer {
+    fn approve(&mut self, tool: &str, arguments: &Value, summary: &str) -> Answer {
         let (reply, answer) = channel();
         let question = Message::Approve {
             tool: tool.to_owned(),
-            summary: summary.to_owned(),
+            summary: crate::render::with_media_note(tool, arguments, summary, self.tools),
             reply,
         };
         if self.sender.send(question).is_err() {
@@ -164,6 +170,7 @@ impl Host for ChannelHost<'_> {
 pub fn start_turn(mut session: Box<Session>, prompt: wick_wire::Message, sender: Sender<Message>) {
     std::thread::spawn(move || {
         let session_ref = &mut *session;
+        crate::media::offer_tools(&mut session_ref.agent, &session_ref.tools.media);
         crate::mcp::offer_tools(&mut session_ref.agent, &session_ref.servers);
         session_ref
             .checkpoints

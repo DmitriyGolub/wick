@@ -5,6 +5,10 @@ use serde::Deserialize;
 use wick_plugins::hooks::settings::HookSettings;
 use wick_tools::{Backend, Sandbox, SandboxMode, SearchSettings, WebSettings};
 
+mod media;
+
+pub use media::{ImageConfig, MediaChoice, MediaConfig, MediaOptions};
+
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(default)]
 pub struct Config {
@@ -26,7 +30,9 @@ pub struct Config {
     pub hook_files: Vec<String>,
     pub sandbox: SandboxConfig,
     pub mcp: McpConfig,
+    /// The older form of `[media] image`, still read when `[media] image` is unset.
     pub images: ImageConfig,
+    pub media: MediaConfig,
     pub remote: RemoteConfig,
     /// Dollars per million tokens by `provider/model`, over the built-in table:
     /// `[prices."openai/gpt-5.5"]` with `input`, `output`, `cached_input` and `cache_write`.
@@ -220,23 +226,6 @@ impl Default for SandboxConfig {
             network: false,
         }
     }
-}
-
-/// The `image_generate` tool. Keys come from `wick login PROVIDER` or the provider's usual
-/// environment variable, as for models.
-#[derive(Debug, Clone, Default, Deserialize)]
-#[serde(default)]
-pub struct ImageConfig {
-    /// `openai`, `openrouter`, `gemini`, `drawthings` or `off`; unset, a Draw Things app with
-    /// its API server on is used when it answers.
-    pub provider: Option<String>,
-    pub model: Option<String>,
-    /// `WIDTHxHEIGHT` when the model does not ask for one; 1024x1024 unless set.
-    pub size: Option<String>,
-    pub base_url: Option<String>,
-    /// Draw Things img2img strength; unset, 1.0 for edit models such as Flux Klein, else 0.8.
-    pub strength: Option<f64>,
-    pub timeout_secs: Option<u64>,
 }
 
 /// `[web]`: `web_fetch` is on unless `fetch = false`; `web_search` needs a backend.

@@ -1,7 +1,7 @@
 use std::io::{IsTerminal, Read};
 use std::process::ExitCode;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, OnceLock};
 
 use serde_json::json;
 use wick_agent::environment::{Environment, project_rules, system_prompt};
@@ -19,9 +19,10 @@ use crate::config::Config;
 use crate::paths::{Paths, project_key};
 use crate::pricing::{Price, Spend};
 use crate::print::PrintHost;
-use crate::{auth, clock, config, images, pricing, providers, trust};
+use crate::{auth, clock, config, media, pricing, providers, trust};
 
-pub type Images = Option<Arc<wick_wire::ImageBackend>>;
+/// The media backends, chosen in the background.
+pub type MediaSlot = Arc<OnceLock<wick_tools::Media>>;
 
 const EXIT_ERROR: u8 = 1;
 const EXIT_USAGE: u8 = 2;
@@ -39,12 +40,14 @@ pub fn print_mode(options: &Options) -> ExitCode {
         }
     };
     match prepare(options, false) {
-        Ok((mut agent, skills, mcp, images)) => {
+        Ok((mut agent, skills, mcp, media)) => {
             let cancel = Arc::clone(&agent.cancel);
             watch_ctrl_c(cancel);
             let price = price_in_background(&agent);
-            let tools = tool_context(&agent, images).with_skills(Arc::clone(&skills));
+            let tools = tool_context(&agent, media).with_skills(Arc::clone(&skills));
             mcp.wait_started();
+            media::wait_chosen(&tools.media);
+            media::offer_tools(&mut agent, &tools.media);
             crate::mcp::offer_tools(&mut agent, &mcp.servers);
             let mut host = PrintHost::new(tools, mcp.servers.clone(), options.json);
             let mut content = Vec::new();
@@ -125,12 +128,12 @@ fn price_in_background(agent: &Agent) -> std::thread::JoinHandle<Option<Price>> 
 }
 
 /// The agent for this session, the skills found for it, the MCP servers starting in the
-/// background and where images are made, if anywhere. `interactive` lets it ask whether to
+/// background and the media backends being chosen in the background. `interactive` lets it ask whether to
 /// trust the project's own files.
 pub fn prepare(
     options: &Options,
     interactive: bool,
-) -> Result<(Agent, Arc<Skills>, crate::mcp::Mcp, Images), String> {
+) -> Result<(Agent, Arc<Skills>, crate::mcp::Mcp, MediaSlot), String> {
     let paths = Paths::detect();
     let config = config::load(&paths.config_file())?;
     let client = Client::new();
@@ -151,8 +154,11 @@ pub fn prepare(
     tools.extend(Web::new(web_settings(&config)?).specs());
     tools.push(wick_agent::turn::subagent::spec());
     tools.extend(skills.spec());
-    let images = images::backend(&config, &client)?.map(Arc::new);
-    tools.extend(images.as_deref().map(wick_tools::image_spec));
+    let chat = media::Chat {
+        provider: target.endpoint.provider.clone(),
+        model: target.model.clone(),
+    };
+    let media = media::start(&config, chat, paths.state.join("media-models.json"));
     let cancel = Arc::new(AtomicBool::new(false));
     let hooks = hooks(&config, &cancel)?;
     let mut agent = Agent {
@@ -186,7 +192,7 @@ pub fn prepare(
         trusted,
         &crate::providers::key_variables(&config),
     );
-    Ok((agent, Arc::new(skills), mcp, images))
+    Ok((agent, Arc::new(skills), mcp, media))
 }
 
 /// Hooks from the config and from the settings files it names.
@@ -247,14 +253,14 @@ fn open_session(root: &std::path::Path, model: &str) -> Result<SessionLog, Strin
 
 /// The tools' context for `agent`, with the sandbox from the config; `prepare` already refused
 /// a broken one.
-pub fn tool_context(agent: &Agent, images: Images) -> ToolContext {
+pub fn tool_context(agent: &Agent, media: MediaSlot) -> ToolContext {
     let paths = Paths::detect();
     let config = config::load(&paths.config_file()).unwrap_or_default();
     let web = web_settings(&config).unwrap_or_default();
     ToolContext::new(agent.root.clone(), paths.spill())
         .with_cancel(Arc::clone(&agent.cancel))
         .with_sandbox(config.sandbox().unwrap_or_default())
-        .with_images(images, agent.blobs.clone())
+        .with_media(media, agent.blobs.clone())
         .with_web(Arc::new(Web::new(web)))
 }
 

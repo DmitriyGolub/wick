@@ -29,6 +29,19 @@ pub fn cache_line(painter: Painter, text: &str) -> String {
     format!("  {}", painter.paint(Color::Dim, text))
 }
 
+/// The summary of a generation call with the model and the price it will run at.
+pub fn with_media_note(
+    tool: &str,
+    arguments: &serde_json::Value,
+    summary: &str,
+    tools: &wick_tools::ToolContext,
+) -> String {
+    match wick_tools::approval_note(tool, arguments, tools) {
+        Some(note) => format!("{summary}  ({note})"),
+        None => summary.to_owned(),
+    }
+}
+
 pub fn failed_line(painter: Painter) -> String {
     stem(
         painter,
@@ -100,7 +113,7 @@ pub fn tool_result_lines(
         lines.extend(preview(painter, body));
         return lines;
     }
-    if name == wick_tools::IMAGE_TOOL && !is_error {
+    if wick_tools::is_media_tool(name) && !is_error {
         let details = output
             .split_once(" (")
             .and_then(|(_, rest)| rest.split_once(')'))
@@ -231,6 +244,22 @@ mod tests {
         assert_eq!(
             lines,
             ["│ image_generate art/fox.png · 1024x768, 312 KB, drawthings"]
+        );
+    }
+
+    #[test]
+    fn video_line_shows_length_and_backend() {
+        let output = "created clips/fox.mp4 (8.0 s, 1280x720, 3.1 MB, openrouter/google/veo-3.1)";
+        let lines = tool_result_lines(
+            Painter::plain(),
+            "video_generate",
+            "clips/fox.mp4",
+            output,
+            false,
+        );
+        assert_eq!(
+            lines,
+            ["│ video_generate clips/fox.mp4 · 8.0 s, 1280x720, 3.1 MB, openrouter/google/veo-3.1"]
         );
     }
 

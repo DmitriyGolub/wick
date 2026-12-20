@@ -69,9 +69,7 @@ fn activity_lines(interface: &Interface) -> Vec<String> {
         };
         lines.push(prefix + &interface.partial);
     }
-    if let Some((name, summary)) = &interface.running_tool {
-        lines.push(render::tool_line(painter, name, summary));
-    }
+    lines.extend(running_tool_line(interface));
     for queued in &interface.queued {
         let text = format!("queued: {}", queued.replace('\n', " ↵ "));
         lines.push(format!("  {}", painter.paint(Color::Dim, &text)));
@@ -132,6 +130,24 @@ fn choice_lines(interface: &Interface) -> Vec<String> {
             }
         })
         .collect()
+}
+
+/// The running tool, with what a long one is doing now.
+fn running_tool_line(interface: &Interface) -> Option<String> {
+    let (name, summary) = interface.running_tool.as_ref()?;
+    let painter = interface.painter;
+    let line = render::tool_line(painter, name, summary);
+    let progress = interface
+        .progress
+        .lock()
+        .map_or_else(|_| String::new(), |progress| progress.clone());
+    if progress.is_empty() {
+        return Some(line);
+    }
+    Some(format!(
+        "{line} {}",
+        painter.paint(Color::Dim, &format!("· {progress}"))
+    ))
 }
 
 fn status_line(interface: &Interface) -> Option<String> {

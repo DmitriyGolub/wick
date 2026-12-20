@@ -55,9 +55,10 @@ pub fn run(arguments: &Value, context: &ToolContext) -> ToolOutput {
 
 fn generate_and_save(arguments: &Value, context: &ToolContext) -> Result<ToolOutput, String> {
     let backend = context
-        .images
-        .as_deref()
-        .ok_or("image generation is not set up: add [images] provider to the wick config")?;
+        .media
+        .get()
+        .and_then(|media| media.image.as_deref())
+        .ok_or("no backend that makes images; /status says why")?;
     let prompt = arguments["prompt"]
         .as_str()
         .map(str::trim)
@@ -83,7 +84,7 @@ fn generate_and_save(arguments: &Value, context: &ToolContext) -> Result<ToolOut
 }
 
 /// The path inside the project, with `..` resolved; links that lead out are refused too.
-fn inside_project(context: &ToolContext, raw: &str) -> Result<PathBuf, String> {
+pub(crate) fn inside_project(context: &ToolContext, raw: &str) -> Result<PathBuf, String> {
     let mut path = PathBuf::new();
     for part in context.resolve(raw).components() {
         match part {
@@ -104,7 +105,9 @@ fn inside_project(context: &ToolContext, raw: &str) -> Result<PathBuf, String> {
     if inside {
         Ok(path)
     } else {
-        Err(format!("{raw} is outside the project; images go inside it"))
+        Err(format!(
+            "{raw} is outside the project; generated files go inside it"
+        ))
     }
 }
 
@@ -116,21 +119,23 @@ fn read_inputs(list: &Value, context: &ToolContext) -> Result<Vec<InputImage>, S
         return Err(format!("at most {MOST_INPUTS} input images"));
     }
     list.iter()
-        .map(|entry| {
-            let raw = entry.as_str().ok_or("input_images are paths")?;
-            let path = inside_project(context, raw)?;
-            let length = std::fs::metadata(&path)
-                .map_err(|error| format!("{raw}: {error}"))?
-                .len();
-            if length > LARGEST_INPUT {
-                return Err(format!("{raw} is larger than 20 MB"));
-            }
-            let bytes = std::fs::read(&path).map_err(|error| format!("{raw}: {error}"))?;
-            let media_type = media_type(&bytes)
-                .ok_or_else(|| format!("{raw} is not a PNG, JPEG, WebP or GIF image"))?;
-            Ok(InputImage { media_type, bytes })
-        })
+        .map(|entry| read_input(entry.as_str().ok_or("input_images are paths")?, context))
         .collect()
+}
+
+/// A project image to send along, up to 20 MB.
+pub(crate) fn read_input(raw: &str, context: &ToolContext) -> Result<InputImage, String> {
+    let path = inside_project(context, raw)?;
+    let length = std::fs::metadata(&path)
+        .map_err(|error| format!("{raw}: {error}"))?
+        .len();
+    if length > LARGEST_INPUT {
+        return Err(format!("{raw} is larger than 20 MB"));
+    }
+    let bytes = std::fs::read(&path).map_err(|error| format!("{raw}: {error}"))?;
+    let media_type =
+        media_type(&bytes).ok_or_else(|| format!("{raw} is not a PNG, JPEG, WebP or GIF image"))?;
+    Ok(InputImage { media_type, bytes })
 }
 
 /// Runs the request on its own thread so Esc can stop waiting for it.
@@ -216,7 +221,7 @@ fn save(
     })
 }
 
-fn with_real_extension(target: &Path, extension: &str) -> PathBuf {
+pub(crate) fn with_real_extension(target: &Path, extension: &str) -> PathBuf {
     let current = target
         .extension()
         .map(|current| current.to_string_lossy().to_lowercase());
@@ -228,7 +233,7 @@ fn with_real_extension(target: &Path, extension: &str) -> PathBuf {
     }
 }
 
-fn write_file(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+pub(crate) fn write_file(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     if let Some(folder) = path.parent() {
         std::fs::create_dir_all(folder)?;
     }

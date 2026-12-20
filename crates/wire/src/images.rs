@@ -8,6 +8,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use serde_json::Value;
 
 use crate::Client;
+use crate::media::{MediaApi, authorized, error_message};
 
 pub use shapes::{Call, build, decode};
 
@@ -18,59 +19,6 @@ const PROBE_TIMEOUT: Duration = Duration::from_millis(400);
 /// return a near copy. Plain models lose the shape above about 0.8.
 const EDIT_MODEL_WORDS: &[&str] = &["klein", "kontext", "edit"];
 const PLAIN_MODEL_STRENGTH: f64 = 0.8;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ImageApi {
-    OpenAi,
-    OpenRouter,
-    Gemini,
-    DrawThings,
-}
-
-impl ImageApi {
-    pub const NAMES: &str = "openai, openrouter, gemini, drawthings";
-
-    pub fn parse(name: &str) -> Option<Self> {
-        match name {
-            "openai" => Some(Self::OpenAi),
-            "openrouter" => Some(Self::OpenRouter),
-            "gemini" | "google" => Some(Self::Gemini),
-            "drawthings" | "draw-things" => Some(Self::DrawThings),
-            _ => None,
-        }
-    }
-
-    pub fn name(self) -> &'static str {
-        match self {
-            Self::OpenAi => "openai",
-            Self::OpenRouter => "openrouter",
-            Self::Gemini => "gemini",
-            Self::DrawThings => "drawthings",
-        }
-    }
-
-    pub fn default_base_url(self) -> &'static str {
-        match self {
-            Self::OpenAi => "https://api.openai.com/v1",
-            Self::OpenRouter => "https://openrouter.ai/api/v1",
-            Self::Gemini => "https://generativelanguage.googleapis.com/v1beta",
-            Self::DrawThings => "http://127.0.0.1:7860",
-        }
-    }
-
-    /// Draw Things uses the model loaded in the app; `OpenRouter` has too many to guess one.
-    pub fn default_model(self) -> Option<&'static str> {
-        match self {
-            Self::OpenAi => Some("gpt-image-2.6-sunburst"),
-            Self::Gemini => Some("gemini-3.1-flash-image"),
-            Self::OpenRouter | Self::DrawThings => None,
-        }
-    }
-
-    pub fn needs_key(self) -> bool {
-        self != Self::DrawThings
-    }
-}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Size {
@@ -116,7 +64,7 @@ impl std::fmt::Display for Size {
 /// Where and how to generate images, from the `[images]` config.
 #[derive(Debug, Clone)]
 pub struct ImageBackend {
-    pub api: ImageApi,
+    pub api: MediaApi,
     pub base_url: String,
     pub api_key: Option<String>,
     pub model: Option<String>,
@@ -124,6 +72,8 @@ pub struct ImageBackend {
     /// How far Draw Things may move from an input image; unset, chosen from the model.
     pub strength: Option<f64>,
     pub timeout: Duration,
+    /// Dollars per image, when known.
+    pub price: Option<f64>,
 }
 
 impl ImageBackend {
@@ -199,7 +149,7 @@ impl Client {
     }
 
     fn strength(&self, backend: &ImageBackend, request: &ImageRequest) -> f64 {
-        if backend.api != ImageApi::DrawThings || request.inputs.is_empty() {
+        if backend.api != MediaApi::DrawThings || request.inputs.is_empty() {
             return 1.0;
         }
         if let Some(strength) = backend.strength {
@@ -214,20 +164,14 @@ impl Client {
 
     fn post_image(&self, backend: &ImageBackend, call: &Call) -> Result<Value, String> {
         let name = backend.api.name();
-        let mut request = self
+        let request = self
             .agent()
             .post(&call.url)
             .config()
             .timeout_global(Some(backend.timeout))
             .build()
             .header("content-type", "application/json");
-        if let Some(key) = &backend.api_key {
-            request = match backend.api {
-                ImageApi::Gemini => request.header("x-goog-api-key", key),
-                _ => request.header("authorization", format!("Bearer {key}")),
-            };
-        }
-        let mut response = request
+        let mut response = authorized(request, backend.api, backend.api_key.as_deref())
             .send(call.body.to_string())
             .map_err(|error| unreachable_hint(backend, &error))?;
         let status = response.status().as_u16();
@@ -271,26 +215,12 @@ fn seed() -> u64 {
 fn unreachable_hint(backend: &ImageBackend, error: &ureq::Error) -> String {
     let name = backend.api.name();
     match backend.api {
-        ImageApi::DrawThings => format!(
+        MediaApi::DrawThings => format!(
             "{name}: {error}; is Draw Things open with its API server on (Settings → API Server, HTTP) at {}?",
             backend.base_url
         ),
         _ => format!("{name}: {error}"),
     }
-}
-
-/// The provider's own words from an error body, or its start.
-fn error_message(text: &str) -> String {
-    let parsed: Option<Value> = serde_json::from_str(text).ok();
-    let message = parsed.as_ref().and_then(|body| {
-        body["error"]["message"]
-            .as_str()
-            .or_else(|| body["error"].as_str())
-            .or_else(|| body["detail"].as_str())
-            .or_else(|| body["message"].as_str())
-            .map(str::to_owned)
-    });
-    message.unwrap_or_else(|| text.chars().take(300).collect())
 }
 
 #[cfg(test)]

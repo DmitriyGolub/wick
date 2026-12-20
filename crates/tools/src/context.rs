@@ -1,14 +1,11 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
-use std::sync::Mutex;
 use std::sync::atomic::AtomicBool;
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::SystemTime;
 
-use wick_wire::ImageBackend;
-
 use crate::skills::Skills;
-use crate::{Sandbox, Web};
+use crate::{Media, Sandbox, Web};
 
 #[derive(Debug, Clone)]
 pub struct Limits {
@@ -64,8 +61,11 @@ pub struct ToolContext {
     /// The skills found at the start of the session, for the `skill` tool.
     pub skills: Arc<Skills>,
     pub sandbox: Sandbox,
-    /// Where `image_generate` makes images; `None` when it is not set up.
-    pub images: Option<Arc<ImageBackend>>,
+    /// Where `image_generate` and `video_generate` make media; set once wick knows what the
+    /// configured models can make, which may be after the session started.
+    pub media: Arc<OnceLock<Media>>,
+    /// What a long tool is doing now, such as `generating 40%`, for the running tool line.
+    pub progress: Arc<Mutex<String>>,
     /// Where copies of made images are kept for the model, as MCP images are.
     pub blobs: Option<PathBuf>,
     /// Web settings, the HTTP agents and the page cache, shared with subagents.
@@ -82,7 +82,8 @@ impl ToolContext {
             spill_dir,
             skills: Arc::new(Skills::default()),
             sandbox: Sandbox::default(),
-            images: None,
+            media: Arc::default(),
+            progress: Arc::default(),
             blobs: None,
             web: Arc::new(Web::default()),
             reads: Mutex::new(HashMap::new()),
@@ -108,8 +109,8 @@ impl ToolContext {
     }
 
     #[must_use]
-    pub fn with_images(mut self, images: Option<Arc<ImageBackend>>, blobs: PathBuf) -> Self {
-        self.images = images;
+    pub fn with_media(mut self, media: Arc<OnceLock<Media>>, blobs: PathBuf) -> Self {
+        self.media = media;
         self.blobs = Some(blobs);
         self
     }
@@ -118,6 +119,13 @@ impl ToolContext {
     pub fn with_web(mut self, web: Arc<Web>) -> Self {
         self.web = web;
         self
+    }
+
+    /// Tells the interface what a long tool is doing; an empty text clears it.
+    pub fn report_progress(&self, text: &str) {
+        if let Ok(mut progress) = self.progress.lock() {
+            text.clone_into(&mut progress);
+        }
     }
 
     pub fn resolve(&self, path: &str) -> PathBuf {
