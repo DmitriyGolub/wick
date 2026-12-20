@@ -47,8 +47,11 @@ pub struct LimitConfig {
     pub max_output_tokens: Option<u32>,
     /// The model's context in tokens, for servers that do not report it.
     pub context_window: Option<u64>,
-    /// Share of the context after which the conversation is compacted by itself.
-    pub compact_at: f64,
+    /// Share of the context after which wick frees room by itself; unset, it keeps 15% of the
+    /// window and at least 16 000 tokens free.
+    pub compact_at: Option<f64>,
+    /// Sessions older than this many days are removed; 0 keeps them all.
+    pub keep_sessions_days: u32,
 }
 
 impl Default for LimitConfig {
@@ -58,7 +61,8 @@ impl Default for LimitConfig {
             stream_idle_local_secs: 600,
             max_output_tokens: None,
             context_window: None,
-            compact_at: 0.8,
+            compact_at: None,
+            keep_sessions_days: 30,
         }
     }
 }

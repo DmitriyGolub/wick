@@ -131,10 +131,16 @@ fn report(output: &str, ending: &Ending, context: &ToolContext) -> ToolOutput {
     let limit = context.limits.bash_output_chars;
     let total = output.chars().count();
     let mut text = if total > limit {
-        let tail: String = output.chars().skip(total - limit).collect();
-        let saved = spill(output, context)
-            .map_or_else(String::new, |path| format!(", full output in {path}"));
-        format!("… {} earlier characters cut{saved}\n{tail}", total - limit)
+        let head: String = output.chars().take(limit / 2).collect();
+        let tail: String = output.chars().skip(total - (limit - limit / 2)).collect();
+        let saved = spill(output, context).map_or_else(
+            || "; the full output could not be saved".to_owned(),
+            |path| format!("; full output in {path}, read it in parts"),
+        );
+        format!(
+            "{head}\n[… {} characters cut from the middle{saved} …]\n{tail}",
+            total - limit
+        )
     } else {
         output.to_owned()
     };
@@ -203,13 +209,15 @@ mod tests {
     }
 
     #[test]
-    fn keeps_the_tail_and_spills_the_rest() {
+    fn keeps_the_start_and_the_end_and_spills_the_rest() {
         let directory = tempfile::tempdir().unwrap();
         let mut context = test_context(directory.path());
         context.limits.bash_output_chars = 10;
         let output = run(&json!({"command": "seq 1 100"}), &context);
         assert!(
-            output.text.contains("full output in") && output.text.contains("100\nexit 0"),
+            output.text.starts_with("1\n2\n")
+                && output.text.contains("full output in")
+                && output.text.contains("100\nexit 0"),
             "{}",
             output.text
         );

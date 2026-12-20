@@ -2,6 +2,7 @@
 
 #![allow(clippy::print_stdout)]
 
+mod cleanup;
 mod cli;
 mod clock;
 mod config;
@@ -26,6 +27,7 @@ fn main() -> ExitCode {
     match cli::parse(&arguments) {
         Ok(Command::Help) => print!("{}", cli::USAGE),
         Ok(Command::Interactive(options)) => {
+            cleanup::in_background();
             if std::io::stdin().is_terminal() && std::io::stdout().is_terminal() {
                 return interactive::run(&options);
             }
@@ -33,7 +35,10 @@ fn main() -> ExitCode {
         }
         Ok(Command::Version) => println!("wick {}", env!("CARGO_PKG_VERSION")),
         Ok(Command::Update) => return update::install_latest(),
-        Ok(Command::Run(options)) => return run::print_mode(&options),
+        Ok(Command::Run(options)) => {
+            cleanup::in_background();
+            return run::print_mode(&options);
+        }
         Err(message) => {
             eprintln!("wick: {message}");
             return ExitCode::from(2);

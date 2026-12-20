@@ -208,7 +208,7 @@ fn a_reply_with_only_thinking_gets_a_nudge_instead_of_ending_the_turn() {
         last["content"]
             .as_str()
             .unwrap()
-            .starts_with("Your last reply")
+            .starts_with("[wick: your last reply")
     );
 }
 
@@ -328,4 +328,40 @@ fn compaction_keeps_the_newest_turns_word_for_word() {
     let requests = server.join().unwrap();
     let sent = requests[0]["messages"].to_string();
     assert!(sent.contains("cut for the summary") && !sent.contains("new request"));
+}
+
+#[test]
+fn folding_keeps_words_drops_outputs_and_folds_again_without_loss() {
+    let mut agent = agent("http://unused".into(), Mode::Ask);
+    agent
+        .history
+        .push(Message::user_text("use tabs, never spaces"));
+    agent
+        .history
+        .extend(call_and_result("c1", "a.rs", &"z".repeat(4000)));
+    agent.history.push(Message {
+        role: wick_wire::Role::Assistant,
+        content: vec![ContentBlock::Text {
+            text: "a.rs uses spaces.".into(),
+        }],
+    });
+    agent.history.push(Message::user_text("now fix b.rs"));
+    let folded = agent.fold(30).unwrap();
+    assert!(folded.after < folded.before);
+    let ContentBlock::Text { text } = &agent.history[0].content[0] else {
+        panic!("no record")
+    };
+    assert!(text.contains("User: use tabs, never spaces"));
+    assert!(text.contains("[read a.rs]"));
+    assert!(text.contains("You: a.rs uses spaces."));
+    assert!(!text.contains("zzzz"));
+    assert_eq!(agent.history[2], Message::user_text("now fix b.rs"));
+
+    agent.history.push(Message::user_text("and c.rs"));
+    agent.fold(5).unwrap();
+    let ContentBlock::Text { text } = &agent.history[0].content[0] else {
+        panic!("no record")
+    };
+    assert!(text.contains("User: use tabs, never spaces") && text.contains("User: now fix b.rs"));
+    assert_eq!(text.matches(super::fold::FOLD_HEADER).count(), 1);
 }

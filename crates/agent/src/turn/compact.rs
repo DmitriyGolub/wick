@@ -178,7 +178,7 @@ fn is_masked(content: &[ContentBlock]) -> bool {
 /// Where the summarized part ends: the start of the oldest prompt whose turns, to the end, fit
 /// in `keep_tokens`. Cutting at a prompt keeps every call with its result. With no such prompt
 /// past the first message, everything is summarized.
-fn cut_point(history: &[Message], keep_tokens: u64) -> usize {
+pub(super) fn cut_point(history: &[Message], keep_tokens: u64) -> usize {
     let mut cut = history.len();
     for index in (1..history.len()).rev() {
         if estimate(&history[index..]) > keep_tokens {
@@ -193,10 +193,9 @@ fn cut_point(history: &[Message], keep_tokens: u64) -> usize {
 
 fn is_prompt(message: &Message) -> bool {
     message.role == Role::User
-        && message
-            .content
-            .iter()
-            .any(|block| matches!(block, ContentBlock::Text { .. }))
+        && message.content.iter().any(|block| {
+            matches!(block, ContentBlock::Text { text } if !crate::permissions::is_wick_note(text))
+        })
 }
 
 /// Long tool outputs are shortened for the summarizer; the summary needs what they showed, not

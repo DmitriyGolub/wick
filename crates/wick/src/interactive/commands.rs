@@ -9,13 +9,14 @@ use crate::render;
 use crate::style::Color;
 use wick_agent::session::{self as sessions, LISTED};
 
-const HELP: [&str; 14] = [
+const HELP: [&str; 15] = [
     "Enter sends · Shift+Enter or Ctrl+J new line · ↑ ↓ history · Ctrl+G opens $EDITOR",
     "Esc stops the turn · Ctrl+C clears the input, then quits · Shift+Tab switches the mode",
     "/new           start a new conversation",
     "/resume [N]    list earlier conversations here, or continue number N",
     "/undo [N]      take back the last turn, or N turns: messages and file changes",
-    "/compact       replace the conversation with a summary to free the context",
+    "/compact       fold older turns: keep the words, drop tool output",
+    "/compact summary  let the model summarize the conversation instead",
     "/model [NAME]  list the server's models, or switch to NAME or a number",
     "/plan          plan without changing anything; again to go back",
     "/status        model, mode, tokens and the session file",
@@ -25,10 +26,17 @@ const HELP: [&str; 14] = [
     "wick -c continues the last conversation, wick -r ID a chosen one",
     "",
 ];
-/// Newest turns kept word for word when compacting: at most this, and a quarter of the window.
+/// Newest turns kept word for word when compacting, as Codex (20 000 tokens of user messages)
+/// and pi (`keepRecentTokens` 20 000) do; at most a quarter of a small window.
 const KEEP_RECENT_TOKENS: u64 = 20_000;
-/// Share of the window at which old tool outputs are cleared.
-const MASK_AT: f64 = 0.6;
+/// Room left free for the next replies and tool outputs: opencode keeps 15% of the window and at
+/// least 16 000 tokens (`RESERVE_SHARE`, `RESERVE_MIN`), pi 16 384. One `read` alone can bring
+/// 50 KiB, about 12 000 tokens.
+const RESERVE_PERCENT: u64 = 15;
+const RESERVE_MIN: u64 = 16_000;
+/// Clearing old outputs changes the cached prefix, so it happens only when this much comes
+/// free, as opencode's `PRUNE_MINIMUM`; at most a tenth of a small window.
+const CLEAR_AT_LEAST: u64 = 20_000;
 const MODEL_LIST_TIMEOUT: Duration = Duration::from_secs(3);
 
 /// A question the interface asks before doing something that changes files.
@@ -52,7 +60,12 @@ pub fn run(interface: &mut Interface, line: &str) {
         "/status" => status(interface),
         "/resume" => resume(interface, argument),
         "/undo" => propose_undo(interface, argument),
-        "/compact" => compact(interface),
+        "/compact" if argument == Some("summary") => compact(interface),
+        "/compact" => {
+            if !fold(interface) {
+                interface.say("nothing older than the last turns to fold");
+            }
+        }
         "/model" => model(interface, argument),
         "/plan" => interface.toggle_plan(),
         other => interface.say(&format!("unknown command {other}; /help lists them")),
@@ -226,6 +239,33 @@ pub fn confirm(interface: &mut Interface, accepted: bool) {
     }
 }
 
+/// Folds older turns at once, without the model; true when something was folded.
+fn fold(interface: &mut Interface) -> bool {
+    let keep = keep_tokens(interface);
+    let Some(folded) = interface
+        .session
+        .as_mut()
+        .and_then(|session| session.agent.fold(keep))
+    else {
+        return false;
+    };
+    interface.context = interface
+        .context
+        .saturating_sub(folded.before.saturating_sub(folded.after));
+    interface.say(&format!(
+        "folded older turns · {} → {} tokens; tool output was dropped, the words were kept",
+        render::thousands(folded.before),
+        render::thousands(folded.after)
+    ));
+    true
+}
+
+fn keep_tokens(interface: &Interface) -> u64 {
+    interface.window.map_or(KEEP_RECENT_TOKENS, |window| {
+        (window / 4).min(KEEP_RECENT_TOKENS)
+    })
+}
+
 pub fn compact(interface: &mut Interface) {
     let Some(session) = interface.session.take() else {
         return;
@@ -238,9 +278,7 @@ pub fn compact(interface: &mut Interface) {
     interface.compacting = true;
     interface.turn_started = Some(Instant::now());
     interface.turns += 1;
-    let keep = interface.window.map_or(KEEP_RECENT_TOKENS, |window| {
-        (window / 4).min(KEEP_RECENT_TOKENS)
-    });
+    let keep = keep_tokens(interface);
     host::start_compact(session, keep, interface.sender.clone());
 }
 
@@ -309,17 +347,37 @@ pub fn detect_window(interface: &mut Interface) {
     });
 }
 
-/// After a turn, frees context in two steps, as the window fills: first old tool outputs are
-/// cleared (they can be fetched again), then the older conversation becomes a summary.
+/// The context size at which wick frees room: `limits.compact_at` of the window when set,
+/// otherwise the window less the reserve. A window smaller than twice the reserve keeps half.
+#[expect(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "a share of the window, clamped to it"
+)]
+fn limit(interface: &Interface, window: u64) -> u64 {
+    if let Some(share) = interface.compact_at {
+        return (window as f64 * share.clamp(0.0, 1.0)) as u64;
+    }
+    let reserve = (window * RESERVE_PERCENT / 100).max(RESERVE_MIN);
+    window.saturating_sub(reserve).max(window / 2)
+}
+
+/// After a turn, once the context passes the limit, frees room in steps and stops as soon as it
+/// is below: old tool outputs are cleared, then older turns are folded, and only then does the
+/// model summarize. Every step rewrites the cached prefix, so the cheapest goes first.
 pub fn relieve_context(interface: &mut Interface) {
     let Some(window) = interface.window.filter(|window| *window > 0) else {
         return;
     };
-    let share = |context: u64| context as f64 / window as f64;
-    if share(interface.context) >= MASK_AT
-        && let Some(session) = interface.session.as_mut()
-    {
-        let masked = session.agent.mask_old_outputs(window * 3 / 10, window / 10);
+    let limit = limit(interface, window);
+    if interface.context < limit {
+        return;
+    }
+    let keep = keep_tokens(interface);
+    if let Some(session) = interface.session.as_mut() {
+        let masked = session
+            .agent
+            .mask_old_outputs(keep, CLEAR_AT_LEAST.min(window / 10));
         if masked.outputs > 0 {
             interface.context = interface.context.saturating_sub(masked.tokens);
             interface.say(&format!(
@@ -329,11 +387,13 @@ pub fn relieve_context(interface: &mut Interface) {
             ));
         }
     }
-    let used = share(interface.context);
-    if used >= interface.compact_at {
+    if interface.context >= limit {
+        fold(interface);
+    }
+    if interface.context >= limit {
         interface.say(&format!(
-            "the context is {:.0}% full; compacting the conversation",
-            used * 100.0
+            "the context is still {}% full; the model summarizes the conversation",
+            interface.context * 100 / window
         ));
         compact(interface);
     }

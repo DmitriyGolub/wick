@@ -1,6 +1,7 @@
 mod calls;
 pub mod compact;
 mod draft;
+pub mod fold;
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -20,7 +21,7 @@ use draft::Draft;
 
 const MAX_STEPS: usize = 200;
 const MAX_NUDGES: usize = 2;
-const NUDGE: &str = "Your last reply had no answer and no tool call. Continue: call the tool you planned, or give the answer.";
+const NUDGE: &str = "[wick: your last reply had no answer and no tool call. Continue: call the tool you planned, or give the answer.]";
 const RETRY_DELAYS: [Duration; 3] = [
     Duration::from_secs(2),
     Duration::from_secs(4),

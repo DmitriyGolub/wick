@@ -2,6 +2,7 @@
 
 use wick_agent::summary;
 use wick_agent::turn::compact::{CONTINUE, SUMMARY_HEADER};
+use wick_agent::turn::fold::FOLD_HEADER;
 use wick_wire::{ContentBlock, Role, WireError};
 
 use wick_agent::permissions::is_wick_note;
@@ -25,7 +26,7 @@ impl Interface {
             for block in &message.content {
                 match (message.role, block) {
                     (Role::User, ContentBlock::Text { text })
-                        if text.starts_with(SUMMARY_HEADER) =>
+                        if text.starts_with(SUMMARY_HEADER) || text.starts_with(FOLD_HEADER) =>
                     {
                         self.show_summary(text);
                     }
@@ -67,7 +68,10 @@ impl Interface {
     fn show_summary(&mut self, text: &str) {
         self.say("summary of the earlier conversation:");
         let width = screen::terminal_width().saturating_sub(4);
-        let body = text.trim_start_matches(SUMMARY_HEADER).trim();
+        let body = text
+            .trim_start_matches(SUMMARY_HEADER)
+            .trim_start_matches(FOLD_HEADER)
+            .trim();
         for line in body.lines() {
             for piece in self.markdown.line(self.painter, line, width) {
                 self.finished.push(format!("    {piece}"));

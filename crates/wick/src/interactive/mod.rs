@@ -96,7 +96,7 @@ struct Interface {
     last_prompt: String,
     window: Option<u64>,
     sees_images: Option<bool>,
-    compact_at: f64,
+    compact_at: Option<f64>,
     keys_paused: Arc<AtomicBool>,
     quit: bool,
 }
@@ -220,7 +220,7 @@ impl Interface {
             last_prompt: String::new(),
             window: None,
             sees_images: None,
-            compact_at: 1.0,
+            compact_at: None,
             keys_paused: Arc::new(AtomicBool::new(false)),
             quit: false,
         }
