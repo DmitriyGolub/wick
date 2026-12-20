@@ -4,7 +4,7 @@
 
 <h1 align="center">wick</h1>
 
-<p align="center">A lightweight coding agent for the terminal. One 2.8 MB file, any model, local ones included.</p>
+<p align="center">A lightweight coding agent for the terminal. One file of about 3.4 MB, any model, local ones included.</p>
 
 <p align="center"><b>English</b> · <a href="README.ru.md">Русский</a> · <a href="README.zh-CN.md">简体中文</a></p>
 
@@ -88,19 +88,36 @@ wick                                          # a conversation in the terminal
 wick -c                                       # continue the last one in this folder
 wick -p "tests in tests/api fail, find out why and fix"
 wick -m ollama/qwen3-coder -p "…"
-wick -m openrouter/qwen/qwen3-coder -p "…"    # needs OPENROUTER_API_KEY
-wick --json -p "…"                            # answer, token usage and session path as JSON
+wick login openrouter                         # saves the key; OPENROUTER_API_KEY works too
+wick -m openrouter/qwen/qwen3-coder -p "…"
+wick --json -p "…"                            # answer, tokens, cost and session path as JSON
 ```
 
 Without `-m`, wick takes `model` from `~/.config/wick/config.toml` or the first local server it finds.
+
+In the conversation, type `/` for the list of commands; it narrows as you type, Tab completes, Enter runs. The ones you'll use most:
+
+| Command | What it does |
+|---|---|
+| `/model` | lists the models of every provider you can reach; `/model N` switches |
+| `/effort low\|medium\|high` | how hard a reasoning model thinks |
+| `/plan` or Shift+Tab | plan without changing files; Shift+Tab also cycles ask → auto-edit |
+| `/undo [N]` | takes back the last turns, messages and file changes |
+| `/compact` | folds older turns; wick also does it by itself near the context limit |
+| `/status` | model, mode, tokens, cost, cache and MCP servers |
+| `/remote` | drive this session from Telegram |
 
 ## Models
 
 | Where | How |
 |---|---|
 | LM Studio, Ollama, llama-server, vLLM | found on default ports, no key |
-| OpenRouter, OpenAI, Groq, DeepSeek, Gemini | `-m provider/model` and the provider's `*_API_KEY` |
-| Any OpenAI-compatible server | `[providers.name]` with `base_url` in the config |
+| OpenRouter, OpenAI, Groq, DeepSeek, Gemini | `wick login provider` or the provider's `*_API_KEY`, then `-m provider/model` |
+| Any OpenAI-compatible server or proxy | `[providers.name]` with `base_url` in the config, then `wick login name` |
+
+Keys saved by `wick login` live in `~/.config/wick/auth.json`, readable only by you. The model can't read that file, and wick's keys don't reach shell commands or MCP servers.
+
+The footer shows the session cost when the provider reports it or the price is known; set your own in `[prices."provider/model"]`. Claude models behind a proxy or OpenRouter get prompt-cache marks.
 
 ## MCP servers
 
@@ -118,6 +135,37 @@ timeout_secs = 600          # one call, default
 A server that doesn't start in time is marked failed and wick goes on without it. `/status` shows every server. Esc stops a running call.
 
 A project's `.mcp.json` runs programs chosen by whoever wrote the repository, so wick reads it only for folders you list in your own config: `[mcp] trusted_projects = ["~/code/app"]`.
+
+## Web
+
+`web_fetch` reads a page and turns it into markdown inside wick, without a browser. Given a question, it returns only the passages that answer it, so a small model's context stays small. Private addresses are refused, and wick asks once per domain.
+
+`web_search` appears once a search API is set: Brave, Tavily, Exa, Parallel, Jina or your own SearXNG. One call can search and read the top pages in parallel.
+
+```toml
+[web]
+search = "brave"    # key: wick login brave, or BRAVE_API_KEY
+```
+
+## Images
+
+Paste a screenshot with Ctrl+V if the model takes images; wick tells you when it doesn't.
+
+The model can also make images with `image_generate`: through OpenAI, OpenRouter, Gemini, or Draw Things on your Mac, which wick finds by itself when its API server is on.
+
+```toml
+[images]
+provider = "openai"   # openrouter, gemini, drawthings, off
+size = "1024x1024"
+```
+
+## From your phone
+
+`/remote` connects the session to your own Telegram bot. Create one with @BotFather, run `wick login telegram` with its token, type `/remote` and send the bot `/pair CODE`. Only that chat is listened to. You can send tasks, `/stop`, and answer permission questions with buttons; the terminal keeps working, and whichever side answers first wins. Only answers and one line per tool call go to Telegram unless you set `[remote] full_output = true`. Telegram's servers see those messages.
+
+## Hooks
+
+wick runs hooks in the Claude Code format, so your scripts work unchanged: `SessionStart`, `UserPromptSubmit`, `PreToolUse`, `PostToolUse`, `PostToolUseFailure`, `Stop`. Write them under `[hooks]` in the config, or point at an existing file with `hook_files = ["~/.claude/settings.json"]`. Hooks from a project's own files are never run. Esc stops a hook that hangs.
 
 ## Permissions
 

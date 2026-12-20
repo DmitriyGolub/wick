@@ -4,7 +4,7 @@
 
 <h1 align="center">wick</h1>
 
-<p align="center">终端里的轻量编程智能体。一个 2.8 MB 的文件，支持任何模型，包括本地模型。</p>
+<p align="center">终端里的轻量编程智能体。一个约 3.4 MB 的文件，支持任何模型，包括本地模型。</p>
 
 <p align="center"><a href="README.md">English</a> · <a href="README.ru.md">Русский</a> · <b>简体中文</b></p>
 
@@ -88,19 +88,36 @@ wick                                          # 在终端里对话
 wick -c                                       # 继续这个文件夹里的上一次对话
 wick -p "tests/api 里的测试失败了，找出原因并修复"
 wick -m ollama/qwen3-coder -p "…"
-wick -m openrouter/qwen/qwen3-coder -p "…"    # 需要 OPENROUTER_API_KEY
-wick --json -p "…"                            # 以 JSON 输出回答、token 用量和会话路径
+wick login openrouter                         # 保存密钥；也可以用 OPENROUTER_API_KEY
+wick -m openrouter/qwen/qwen3-coder -p "…"
+wick --json -p "…"                            # 以 JSON 输出回答、token、费用和会话路径
 ```
 
 不加 `-m` 时，wick 使用 `~/.config/wick/config.toml` 里的 `model`，或第一个找到的本地服务。
+
+在对话中输入 `/` 会弹出命令列表，边输入边筛选，Tab 补全，Enter 执行。常用的几个：
+
+| 命令 | 作用 |
+|---|---|
+| `/model` | 列出所有可用服务的模型；`/model N` 切换 |
+| `/effort low\|medium\|high` | 推理模型思考的力度 |
+| `/plan` 或 Shift+Tab | 只做计划、不改文件；Shift+Tab 还会在 ask → auto-edit 之间切换 |
+| `/undo [N]` | 撤销最近几轮：消息和文件改动 |
+| `/compact` | 折叠较早的轮次；接近上下文上限时 wick 会自动做 |
+| `/status` | 模型、模式、token、费用、缓存和 MCP 服务器 |
+| `/remote` | 用 Telegram 操作这个会话 |
 
 ## 模型
 
 | 位置 | 方式 |
 |---|---|
 | LM Studio、Ollama、llama-server、vLLM | 默认端口自动发现，无需密钥 |
-| OpenRouter、OpenAI、Groq、DeepSeek、Gemini | `-m provider/model` 加上对应的 `*_API_KEY` |
-| 任何兼容 OpenAI 的服务 | 在配置中添加 `[providers.名称]` 和 `base_url` |
+| OpenRouter、OpenAI、Groq、DeepSeek、Gemini | `wick login provider` 或对应的 `*_API_KEY`，然后 `-m provider/model` |
+| 任何兼容 OpenAI 的服务或代理 | 在配置中添加 `[providers.名称]` 和 `base_url`，然后 `wick login 名称` |
+
+`wick login` 保存的密钥在 `~/.config/wick/auth.json`，只有你能读。模型读不到这个文件，wick 的密钥也不会传给 shell 命令和 MCP 服务器。
+
+服务商返回费用或价格已知时，底栏会显示本次会话的花费；可以在 `[prices."provider/model"]` 里自己设置价格。通过代理或 OpenRouter 使用的 Claude 模型会带上提示缓存标记。
 
 ## MCP 服务器
 
@@ -119,9 +136,40 @@ timeout_secs = 600          # 单次调用，默认值
 
 项目里的 `.mcp.json` 会运行仓库作者选的程序，所以 wick 只在你自己的配置里列出的文件夹中读取它：`[mcp] trusted_projects = ["~/code/app"]`。
 
+## 网页
+
+`web_fetch` 读取网页并在 wick 内部转成 markdown，不需要浏览器。给出问题时，只返回回答它的段落，小模型的上下文不会被撑满。私有地址会被拒绝，每个域名 wick 只问一次。
+
+配置了搜索 API 后才会出现 `web_search`：Brave、Tavily、Exa、Parallel、Jina 或自建的 SearXNG。一次调用就能搜索并并行读取前几个页面。
+
+```toml
+[web]
+search = "brave"    # 密钥：wick login brave 或 BRAVE_API_KEY
+```
+
+## 图片
+
+如果模型能看图，可以用 Ctrl+V 粘贴截图；不能时 wick 会告诉你。
+
+模型也可以用 `image_generate` 生成图片：通过 OpenAI、OpenRouter、Gemini，或你 Mac 上的 Draw Things（打开其 API 服务后 wick 会自动发现）。
+
+```toml
+[images]
+provider = "openai"   # openrouter, gemini, drawthings, off
+size = "1024x1024"
+```
+
+## 用手机操作
+
+`/remote` 把会话连到你自己的 Telegram 机器人。先在 @BotFather 创建机器人，用它的 token 运行 `wick login telegram`，输入 `/remote`，再给机器人发送 `/pair 验证码`。只监听这一个聊天。可以发送任务、`/stop`，用按钮回答权限询问；终端照常可用，先到的回答生效。默认只把回答和每次工具调用的一行摘要发到 Telegram，设置 `[remote] full_output = true` 才会发送完整输出。Telegram 的服务器能看到这些消息。
+
+## 钩子
+
+wick 运行 Claude Code 格式的钩子，现有脚本无需修改：`SessionStart`、`UserPromptSubmit`、`PreToolUse`、`PostToolUse`、`PostToolUseFailure`、`Stop`。可以写在配置的 `[hooks]` 里，或引用已有文件：`hook_files = ["~/.claude/settings.json"]`。项目自身文件里的钩子永远不会运行。卡住的钩子可以用 Esc 停止。
+
 ## 权限
 
-任何可能改动项目的操作，wick 都会先询问。读取文件以及 `ls`、`git status`、`rg` 这类命令不需要确认。模式、规则和 `--no-ask` 见 [docs/permissions.md](docs/permissions.md)（英文）。
+任何可能改动项目的操作，wick 都会先询问。读取文件以及 `ls`、`git status`、`rg` 这类命令不需要确认。命令在操作系统沙箱中运行，只能写项目内的文件且无网络：macOS 用 Seatbelt，Linux 用 bubblewrap，Windows 暂无。模式、规则、沙箱和 `--no-ask` 见 [docs/permissions.md](docs/permissions.md)（英文）。
 
 ## 技能
 
