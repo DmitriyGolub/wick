@@ -107,3 +107,19 @@ fn always_remembers_the_command_prefix() {
         Decision::Ask
     );
 }
+
+#[test]
+fn reading_several_files_is_denied_when_one_is_secret() {
+    let permissions = ask_mode();
+    let root = Path::new("/work/app");
+    let arguments = json!({"paths": ["src/main.rs", ".env"]});
+    assert!(matches!(
+        permissions.decide("read", &arguments, root),
+        Decision::Deny(_)
+    ));
+    let arguments = json!({"paths": ["src/main.rs", "README.md"]});
+    assert_eq!(
+        permissions.decide("read", &arguments, root),
+        Decision::Allow
+    );
+}

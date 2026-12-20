@@ -124,6 +124,13 @@ fn parse_arguments(raw: &str) -> Result<Value, String> {
 }
 
 pub fn summary(tool: &str, arguments: &Value) -> String {
+    if let Some(paths) = arguments["paths"].as_array() {
+        return paths
+            .iter()
+            .filter_map(Value::as_str)
+            .collect::<Vec<_>>()
+            .join(", ");
+    }
     let key = match tool {
         "bash" => "command",
         "grep" | "glob" => "pattern",

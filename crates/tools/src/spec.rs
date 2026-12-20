@@ -19,13 +19,14 @@ pub fn specs() -> Vec<ToolSpec> {
     vec![
         tool(
             "read",
-            "Read a text file. Lines are numbered from 1.",
+            "Read a text file, or several at once with `paths`. Lines are numbered from 1.",
             &json!({
                 "path": {"type": "string"},
+                "paths": {"type": "array", "items": {"type": "string"}},
                 "offset": {"type": "integer", "minimum": 1},
                 "limit": {"type": "integer", "minimum": 1},
             }),
-            &["path"],
+            &[],
         ),
         tool(
             "write",

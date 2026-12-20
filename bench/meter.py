@@ -1,4 +1,4 @@
-import http.server, json, re, sys, urllib.request, urllib.error
+import http.server, json, re, sys, time, urllib.request, urllib.error
 
 port, upstream, log_path = int(sys.argv[1]), sys.argv[2].rstrip("/"), sys.argv[3]
 drop_foreign_tools = "drop" in sys.argv[4:]
@@ -29,6 +29,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 data["tools"] = [tool for tool in data["tools"] if tool.get("type") == "function"]
                 body = json.dumps(data).encode()
         headers = {key: value for key, value in self.headers.items() if key.lower() not in ("host", "content-length", "accept-encoding")}
+        started = time.time()
+        first_byte = None
         request = urllib.request.Request(upstream + self.path, data=body, method=self.command, headers=headers)
         try:
             response = urllib.request.urlopen(request, timeout=600)
@@ -43,6 +45,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.send_header("Connection", "close")
         self.end_headers()
         while chunk := response.read1(65536) if hasattr(response, "read1") else response.read(65536):
+            if first_byte is None:
+                first_byte = time.time() - started
             received += len(chunk)
             captured.append(chunk)
             self.wfile.write(b"%x\r\n%s\r\n" % (len(chunk), chunk))
@@ -53,7 +57,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 bodies.write(body.decode("utf-8", "replace") + "\n")
         if body:
             with open(log_path, "a") as log:
-                log.write(json.dumps({"path": self.path, "sent": len(body), "received": received, **usage(b"".join(captured).decode("utf-8", "replace"))}) + "\n")
+                log.write(json.dumps({"path": self.path, "sent": len(body), "received": received, "first_byte_ms": int((first_byte or 0) * 1000), "total_ms": int((time.time() - started) * 1000), **usage(b"".join(captured).decode("utf-8", "replace"))}) + "\n")
 
     def do_GET(self):
         self.forward()

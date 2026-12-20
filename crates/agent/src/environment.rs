@@ -12,6 +12,8 @@ pub struct Environment {
     pub operating_system: String,
     pub shell: String,
     pub date: String,
+    /// `git status` and recent commits at the start of the session, empty outside a repository.
+    pub git: String,
 }
 
 pub fn system_prompt(environment: &Environment, project_rules: &str) -> String {
@@ -24,6 +26,11 @@ pub fn system_prompt(environment: &Environment, project_rules: &str) -> String {
         environment.shell,
         environment.date
     );
+    if !environment.git.is_empty() {
+        prompt.push_str("\nGit at the start of the session:\n");
+        prompt.push_str(&environment.git);
+        prompt.push('\n');
+    }
     if !project_rules.is_empty() {
         prompt.push_str("\nProject rules from the user (follow them):\n\n");
         prompt.push_str(project_rules);
@@ -61,6 +68,7 @@ mod tests {
             operating_system: "macos".into(),
             shell: "zsh".into(),
             date: "2026-12-20".into(),
+            git: String::new(),
         };
         let prompt = system_prompt(&environment, "use tabs");
         assert!(prompt.contains("- project: /work/app") && prompt.ends_with("use tabs\n"));

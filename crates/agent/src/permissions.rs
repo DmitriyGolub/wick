@@ -112,6 +112,9 @@ impl Permissions {
     }
 
     pub fn decide(&self, tool: &str, arguments: &Value, root: &Path) -> Decision {
+        if let Some(paths) = arguments["paths"].as_array() {
+            return self.decide_each_path(tool, paths, root);
+        }
         let target = target(tool, arguments, root);
         if let Some(rule) = self.deny.iter().find(|rule| matches(rule, tool, &target)) {
             return Decision::Deny(format!("blocked by rule {}", show(rule)));
@@ -126,6 +129,20 @@ impl Permissions {
             return decision(kind);
         }
         self.by_mode(tool)
+    }
+
+    /// A call over several files is as strict as its strictest file.
+    fn decide_each_path(&self, tool: &str, paths: &[Value], root: &Path) -> Decision {
+        let mut result = Decision::Allow;
+        for path in paths {
+            let single = serde_json::json!({ "path": path.as_str().unwrap_or(".") });
+            match self.decide(tool, &single, root) {
+                Decision::Deny(reason) => return Decision::Deny(reason),
+                Decision::Ask => result = Decision::Ask,
+                Decision::Allow => {}
+            }
+        }
+        result
     }
 
     fn decide_command(&self, command: &str) -> Decision {

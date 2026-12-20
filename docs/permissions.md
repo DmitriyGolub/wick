@@ -38,7 +38,7 @@ deny  = ["bash(git push*)", "read(secrets/**)"]
 ```
 
 - For `bash` the pattern is the command. A trailing `*` means "and anything after it": `bash(git status*)` matches `git status -s` but not `git push`.
-- For `read`, `write` and `edit` the pattern is a path inside the project. `*` stays within one folder, `**` crosses folders: `edit(src/**)` covers `src/a/b.rs`.
+- For `read`, `write` and `edit` the pattern is a path inside the project. A `read` of several files is checked file by file, and one denied file denies the whole call. `*` stays within one folder, `**` crosses folders: `edit(src/**)` covers `src/a/b.rs`.
 - MCP tools are written `mcp.server.tool`.
 
 Order:
