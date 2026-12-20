@@ -192,7 +192,7 @@ impl Interface {
         Self {
             screen: Screen::new(),
             painter: Painter::for_stdout(),
-            editor: Editor::default(),
+            editor: Editor::with_history(crate::paths::Paths::detect().input_history(&agent.root)),
             cancel: Arc::clone(&agent.cancel),
             model: agent.target.model.clone(),
             mode: agent.permissions.mode.name().into(),

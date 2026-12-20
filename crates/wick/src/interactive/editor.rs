@@ -1,5 +1,11 @@
 //! The input line: text, cursor and history. No terminal code, so it is tested directly.
 
+use std::io::Write as _;
+use std::path::PathBuf;
+
+/// Entries kept of the input history; the file is cut back to this once it holds twice as many.
+const HISTORY_KEPT: usize = 1000;
+
 /// One line of input that can hold pasted newlines. The cursor counts characters, not bytes.
 #[derive(Debug, Default)]
 pub struct Editor {
@@ -9,6 +15,7 @@ pub struct Editor {
     browsing: Option<usize>,
     draft: String,
     search: Option<Search>,
+    history_file: Option<PathBuf>,
 }
 
 /// Ctrl+R: the text typed so far and the history entry it matched.
@@ -19,6 +26,31 @@ struct Search {
 }
 
 impl Editor {
+    /// An editor whose history is loaded from `file`, one JSON string per line, and appended to
+    /// on every submit.
+    pub fn with_history(file: PathBuf) -> Self {
+        let mut history: Vec<String> = std::fs::read_to_string(&file)
+            .unwrap_or_default()
+            .lines()
+            .filter_map(|line| serde_json::from_str(line).ok())
+            .collect();
+        let grown = history.len() > HISTORY_KEPT * 2;
+        history.drain(..history.len().saturating_sub(HISTORY_KEPT));
+        if grown {
+            let lines: String = history
+                .iter()
+                .filter_map(|entry| serde_json::to_string(entry).ok())
+                .map(|line| line + "\n")
+                .collect();
+            let _ = std::fs::write(&file, lines);
+        }
+        Self {
+            history,
+            history_file: Some(file),
+            ..Self::default()
+        }
+    }
+
     pub fn text(&self) -> String {
         self.text.iter().collect()
     }
@@ -104,6 +136,7 @@ impl Editor {
         let text = self.text();
         if !text.trim().is_empty() && self.history.last() != Some(&text) {
             self.history.push(text.clone());
+            self.save(&text);
         }
         self.clear();
         text
@@ -206,6 +239,23 @@ impl Editor {
         }
     }
 
+    fn save(&self, entry: &str) {
+        let Some(file) = &self.history_file else {
+            return;
+        };
+        if let Some(folder) = file.parent() {
+            let _ = std::fs::create_dir_all(folder);
+        }
+        let Ok(line) = serde_json::to_string(entry) else {
+            return;
+        };
+        let _ = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(file)
+            .and_then(|mut opened| writeln!(opened, "{line}"));
+    }
+
     fn replace(&mut self, text: &str) {
         self.text = text.chars().collect();
         self.cursor = self.text.len();
@@ -278,6 +328,22 @@ mod tests {
         editor.search_end(true);
         assert_eq!(editor.text(), "fix calc");
         assert!(!editor.is_searching());
+    }
+
+    #[test]
+    fn history_survives_a_restart_in_the_same_file() {
+        let folder = tempfile::tempdir().unwrap();
+        let file = folder.path().join("history/project.jsonl");
+        let mut editor = Editor::with_history(file.clone());
+        editor.insert("first\nwith a newline");
+        editor.submit();
+        editor.insert("second");
+        editor.submit();
+        let mut reopened = Editor::with_history(file);
+        reopened.history_back();
+        assert_eq!(reopened.text(), "second");
+        reopened.history_back();
+        assert_eq!(reopened.text(), "first\nwith a newline");
     }
 
     #[test]
