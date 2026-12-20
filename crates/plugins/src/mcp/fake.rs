@@ -13,6 +13,10 @@ pub enum Kind {
     Modern,
     /// Wants `initialize` and `notifications/initialized` before anything else.
     Legacy,
+    /// A legacy server that ignores everything before `initialize`.
+    QuietLegacy,
+    /// A modern server that answers the probe late and refuses `initialize`.
+    SlowModern,
     /// Reads everything and answers nothing.
     Silent,
 }
@@ -45,7 +49,17 @@ fn serve(kind: Kind, reader: impl BufRead, mut writer: impl Write, seen: &Seen) 
         let answer = match kind {
             Kind::Silent => continue,
             Kind::Modern => modern(method, &message["params"]),
-            Kind::Legacy => legacy(method, &message["params"], initialized),
+            Kind::QuietLegacy if method != "initialize" && !initialized => continue,
+            Kind::Legacy | Kind::QuietLegacy => legacy(method, &message["params"], initialized),
+            Kind::SlowModern if method == "initialize" => {
+                Some(json!({"code": -32601, "message": "initialize is not accepted"}))
+            }
+            Kind::SlowModern => {
+                if method == "server/discover" {
+                    std::thread::sleep(std::time::Duration::from_millis(500));
+                }
+                modern(method, &message["params"])
+            }
         };
         let Some(outcome) = answer else { continue };
         let mut reply = json!({"jsonrpc": "2.0", "id": id});

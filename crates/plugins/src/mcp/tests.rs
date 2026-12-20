@@ -98,6 +98,34 @@ fn a_legacy_server_gets_initialize_after_the_probe_fails() {
 }
 
 #[test]
+fn a_legacy_server_that_ignores_the_probe_still_gets_initialized() {
+    let started = start(Kind::QuietLegacy, 5000, 5000);
+    assert_eq!(
+        started.servers.statuses()[0].state,
+        "ready, 7 tools, MCP 2025-06-18"
+    );
+}
+
+#[test]
+fn a_modern_server_that_answers_the_probe_late_stays_modern() {
+    let started = start(Kind::SlowModern, 5000, 5000);
+    assert_eq!(
+        started.servers.statuses()[0].state,
+        "ready, 7 tools, MCP 2026-07-28"
+    );
+    assert_eq!(
+        methods(&started.seen)[..2],
+        ["server/discover", "initialize"]
+    );
+    let reply = started.servers.call(
+        "mcp__fake__echo",
+        &json!({"text": "late"}),
+        &started.context,
+    );
+    assert_eq!(reply.text, "late");
+}
+
+#[test]
 fn tool_errors_and_protocol_errors_reach_the_model_as_errors() {
     let started = start(Kind::Modern, 5000, 5000);
     let failed = started

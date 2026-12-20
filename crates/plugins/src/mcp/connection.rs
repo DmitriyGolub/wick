@@ -6,7 +6,7 @@ use std::io::{BufRead, BufReader, Read, Write};
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::mpsc::{RecvTimeoutError, Sender, channel};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -18,9 +18,6 @@ use super::ServerConfig;
 const POLL: Duration = Duration::from_millis(25);
 const EXIT_GRACE: Duration = Duration::from_secs(1);
 const STDERR_KEPT: usize = 2000;
-/// Requests of the handshake are never cancelled: a legacy server must not see anything but
-/// `initialize` first.
-const HANDSHAKE: [&str; 2] = ["initialize", "server/discover"];
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Failure {
@@ -28,6 +25,12 @@ pub enum Failure {
     TimedOut(Duration),
     Cancelled,
     Closed(String),
+}
+
+/// A request sent and not answered yet.
+pub struct Pending {
+    id: u64,
+    receiver: Receiver<Outcome>,
 }
 
 type Waiters = Arc<Mutex<HashMap<u64, Sender<Outcome>>>>;
@@ -94,6 +97,31 @@ impl Connection {
         timeout: Duration,
         cancel: Option<&AtomicBool>,
     ) -> Result<Value, Failure> {
+        let pending = self.begin(method, params)?;
+        let started = Instant::now();
+        loop {
+            let remaining = timeout.saturating_sub(started.elapsed());
+            if let Some(answer) = self.poll(&pending, remaining.min(POLL)) {
+                return answer;
+            }
+            let ending = if remaining.is_zero() {
+                Failure::TimedOut(timeout)
+            } else if cancel.is_some_and(|flag| flag.load(Ordering::Relaxed)) {
+                Failure::Cancelled
+            } else {
+                continue;
+            };
+            let reason = match ending {
+                Failure::Cancelled => "cancelled by the user",
+                _ => "timed out",
+            };
+            self.give_up(&pending, Some(reason));
+            return Err(ending);
+        }
+    }
+
+    /// Sends a request without waiting; `poll` looks for its answer.
+    pub fn begin(&self, method: &str, params: Value) -> Result<Pending, Failure> {
         let id = self.next_id.fetch_add(1, Ordering::Relaxed);
         let (sender, receiver) = channel();
         if let Ok(mut waiters) = self.waiters.lock() {
@@ -107,35 +135,27 @@ impl Connection {
             self.forget(id);
             return Err(Failure::Closed(error));
         }
-        let started = Instant::now();
-        loop {
-            let remaining = timeout.saturating_sub(started.elapsed());
-            let ending = match receiver.recv_timeout(remaining.min(POLL)) {
-                Ok(Outcome::Result(result)) => return Ok(result),
-                Ok(Outcome::Error(error)) => return Err(Failure::Rpc(error)),
-                Err(RecvTimeoutError::Disconnected) => {
-                    return Err(Failure::Closed(self.last_words()));
-                }
-                Err(RecvTimeoutError::Timeout) if remaining.is_zero() => Failure::TimedOut(timeout),
-                Err(RecvTimeoutError::Timeout)
-                    if cancel.is_some_and(|flag| flag.load(Ordering::Relaxed)) =>
-                {
-                    Failure::Cancelled
-                }
-                Err(RecvTimeoutError::Timeout) => continue,
-            };
-            self.forget(id);
-            if !HANDSHAKE.contains(&method) {
-                let reason = match ending {
-                    Failure::Cancelled => "cancelled by the user",
-                    _ => "timed out",
-                };
-                self.notify(
-                    "notifications/cancelled",
-                    json!({"requestId": id, "reason": reason}),
-                );
-            }
-            return Err(ending);
+        Ok(Pending { id, receiver })
+    }
+
+    /// The answer if it came within `wait`, `None` if not yet.
+    pub fn poll(&self, pending: &Pending, wait: Duration) -> Option<Result<Value, Failure>> {
+        match pending.receiver.recv_timeout(wait) {
+            Ok(Outcome::Result(result)) => Some(Ok(result)),
+            Ok(Outcome::Error(error)) => Some(Err(Failure::Rpc(error))),
+            Err(RecvTimeoutError::Disconnected) => Some(Err(Failure::Closed(self.last_words()))),
+            Err(RecvTimeoutError::Timeout) => None,
+        }
+    }
+
+    /// Stops waiting for a request; with a reason the server is told to stop working on it.
+    pub fn give_up(&self, pending: &Pending, reason: Option<&str>) {
+        self.forget(pending.id);
+        if let Some(reason) = reason {
+            self.notify(
+                "notifications/cancelled",
+                json!({"requestId": pending.id, "reason": reason}),
+            );
         }
     }
 
