@@ -73,6 +73,15 @@ fn grep_and_glob_respect_gitignore() {
         "main.rs:1:fn main() {}"
     );
     assert_eq!(
+        run(
+            "grep",
+            &json!({"pattern": "fn \\w+", "glob": "**/*.rs"}),
+            &context
+        )
+        .text,
+        "main.rs:1:fn main() {}"
+    );
+    assert_eq!(
         run("glob", &json!({"pattern": "**/*.rs"}), &context).text,
         "main.rs"
     );

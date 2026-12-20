@@ -22,20 +22,24 @@ pub fn run(arguments: &Value, context: &ToolContext) -> ToolOutput {
     let base = arguments["path"]
         .as_str()
         .map_or_else(|| context.root.clone(), |path| context.resolve(path));
-    let mut walk = WalkBuilder::new(&base);
-    if let Some(glob) = arguments["glob"].as_str() {
-        match overrides(&base, glob) {
-            Ok(filter) => {
-                walk.overrides(filter);
-            }
-            Err(error) => return ToolOutput::error(error),
-        }
-    }
+    let filter = match arguments["glob"]
+        .as_str()
+        .map(|glob| overrides(&base, glob))
+    {
+        Some(Ok(filter)) => Some(filter),
+        Some(Err(error)) => return ToolOutput::error(error),
+        None => None,
+    };
     let mut hits = Vec::new();
-    'files: for entry in walk
+    'files: for entry in WalkBuilder::new(&base)
         .build()
         .flatten()
         .filter(|entry| entry.path().is_file())
+        .filter(|entry| {
+            filter
+                .as_ref()
+                .is_none_or(|filter| filter.matched(entry.path(), false).is_whitelist())
+        })
     {
         let Ok(text) = std::fs::read_to_string(entry.path()) else {
             continue;
