@@ -203,8 +203,14 @@ mod tests {
         let mut context = test_context(directory.path());
         context.limits.bash_output_chars = 10;
         let output = run(&json!({"command": "seq 1 100"}), &context);
+        let body = output
+            .text
+            .split_once("\n1\n")
+            .map_or(output.text.as_str(), |(notice, _)| {
+                &output.text[notice.len() + 1..]
+            });
         assert!(
-            output.text.starts_with("1\n2\n")
+            body.starts_with("1\n2\n")
                 && output.text.contains("full output in")
                 && output.text.contains("100\nexit 0"),
             "{}",
