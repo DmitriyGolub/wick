@@ -238,7 +238,7 @@ mod tests {
     #[test]
     fn offering_tools_keeps_the_image_tool() {
         let image = wick_tools::image_spec(&wick_wire::ImageBackend {
-            api: wick_wire::ImageApi::DrawThings,
+            api: wick_wire::MediaApi::DrawThings,
             base_url: String::new(),
             api_key: None,
             model: None,

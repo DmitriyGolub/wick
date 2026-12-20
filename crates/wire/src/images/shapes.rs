@@ -4,7 +4,8 @@ use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use serde_json::{Value, json};
 
-use super::{ImageApi, ImageBackend, ImageRequest, InputImage, Size};
+use super::{ImageBackend, ImageRequest, InputImage, Size};
+use crate::media::{MediaApi, MediaKind};
 
 const OPENROUTER_RATIOS: &[&str] = &[
     "1:1", "2:3", "3:2", "3:4", "4:3", "4:5", "5:4", "9:16", "16:9", "9:21", "21:9",
@@ -30,10 +31,12 @@ pub fn build(
     seed: u64,
 ) -> Result<Call, String> {
     let base = backend.base_url.trim_end_matches('/');
-    let model = backend
-        .model
-        .clone()
-        .or_else(|| backend.api.default_model().map(str::to_owned));
+    let model = backend.model.clone().or_else(|| {
+        backend
+            .api
+            .default_model(MediaKind::Image)
+            .map(str::to_owned)
+    });
     let needs_model = || {
         format!(
             "set the image model in [images] model = \"…\" for {}",
@@ -41,10 +44,10 @@ pub fn build(
         )
     };
     match backend.api {
-        ImageApi::OpenAi => Ok(openai(base, &model.ok_or_else(needs_model)?, request)),
-        ImageApi::OpenRouter => Ok(openrouter(base, &model.ok_or_else(needs_model)?, request)),
-        ImageApi::Gemini => Ok(gemini(base, &model.ok_or_else(needs_model)?, request)),
-        ImageApi::DrawThings => drawthings(base, model.as_deref(), request, strength, seed),
+        MediaApi::OpenAi => Ok(openai(base, &model.ok_or_else(needs_model)?, request)),
+        MediaApi::OpenRouter => Ok(openrouter(base, &model.ok_or_else(needs_model)?, request)),
+        MediaApi::Gemini => Ok(gemini(base, &model.ok_or_else(needs_model)?, request)),
+        MediaApi::DrawThings => drawthings(base, model.as_deref(), request, strength, seed),
     }
 }
 
@@ -187,12 +190,12 @@ fn openrouter_resolution(size: Size) -> &'static str {
 }
 
 /// The image bytes from an answer, or what the backend said instead.
-pub fn decode(api: ImageApi, answer: &Value) -> Result<Vec<u8>, String> {
+pub fn decode(api: MediaApi, answer: &Value) -> Result<Vec<u8>, String> {
     let name = api.name();
     let encoded = match api {
-        ImageApi::OpenAi | ImageApi::OpenRouter => answer["data"][0]["b64_json"].as_str(),
-        ImageApi::Gemini => gemini_image(answer),
-        ImageApi::DrawThings => answer["images"][0].as_str(),
+        MediaApi::OpenAi | MediaApi::OpenRouter => answer["data"][0]["b64_json"].as_str(),
+        MediaApi::Gemini => gemini_image(answer),
+        MediaApi::DrawThings => answer["images"][0].as_str(),
     };
     let Some(encoded) = encoded else {
         return Err(format!(
@@ -222,16 +225,16 @@ fn gemini_image(answer: &Value) -> Option<&str> {
         })
 }
 
-fn refusal(api: ImageApi, answer: &Value) -> String {
+fn refusal(api: MediaApi, answer: &Value) -> String {
     let said = match api {
-        ImageApi::Gemini => answer["promptFeedback"]["blockReason"]
+        MediaApi::Gemini => answer["promptFeedback"]["blockReason"]
             .as_str()
             .or_else(|| answer["candidates"][0]["content"]["parts"][0]["text"].as_str())
             .or_else(|| answer["candidates"][0]["finishReason"].as_str()),
-        ImageApi::OpenAi | ImageApi::OpenRouter => answer["data"][0]["url"]
+        MediaApi::OpenAi | MediaApi::OpenRouter => answer["data"][0]["url"]
             .as_str()
             .map(|_| "a link instead of the bytes"),
-        ImageApi::DrawThings => None,
+        MediaApi::DrawThings => None,
     };
     said.map_or_else(
         || answer.to_string().chars().take(200).collect(),

@@ -6,7 +6,7 @@ use std::thread::JoinHandle;
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use serde_json::json;
-use wick_wire::ImageApi;
+use wick_wire::MediaApi;
 
 use super::*;
 
@@ -49,7 +49,7 @@ fn fake_drawthings(image: &'static [u8]) -> (String, JoinHandle<Value>) {
 fn setup(base_url: &str) -> (tempfile::TempDir, ToolContext) {
     let directory = tempfile::tempdir().unwrap();
     let backend = ImageBackend {
-        api: ImageApi::DrawThings,
+        api: MediaApi::DrawThings,
         base_url: base_url.to_owned(),
         api_key: None,
         model: None,

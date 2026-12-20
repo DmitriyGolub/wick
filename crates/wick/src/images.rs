@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use wick_wire::{Client, ImageApi, ImageBackend, Size};
+use wick_wire::{Client, ImageBackend, MediaApi, Size};
 
 use crate::config::Config;
 use crate::providers;
@@ -14,21 +14,21 @@ pub fn backend(config: &Config, client: &Client) -> Result<Option<ImageBackend>,
     let settings = &config.images;
     let api = match settings.provider.as_deref() {
         Some("off") => return Ok(None),
-        Some(name) => ImageApi::parse(name).ok_or_else(|| {
+        Some(name) => MediaApi::parse(name).ok_or_else(|| {
             format!(
                 "[images] provider '{name}' is unknown; use {} or off",
-                ImageApi::NAMES
+                MediaApi::NAMES
             )
         })?,
         None => {
             let base_url = settings
                 .base_url
                 .as_deref()
-                .unwrap_or(ImageApi::DrawThings.default_base_url());
+                .unwrap_or(MediaApi::DrawThings.default_base_url());
             if !client.finds_drawthings(base_url) {
                 return Ok(None);
             }
-            ImageApi::DrawThings
+            MediaApi::DrawThings
         }
     };
     let size = match settings.size.as_deref() {
@@ -49,7 +49,7 @@ pub fn backend(config: &Config, client: &Client) -> Result<Option<ImageBackend>,
     }))
 }
 
-fn key(api: ImageApi, config: &Config) -> Result<Option<String>, String> {
+fn key(api: MediaApi, config: &Config) -> Result<Option<String>, String> {
     if !api.needs_key() {
         return Ok(None);
     }
@@ -75,7 +75,7 @@ mod tests {
             "[images]\nprovider = \"drawthings\"\nsize = \"768x1024\"\nstrength = 0.7\nbase_url = \"http://box:7860\"\n",
         );
         let backend = backend(&drawthings, &Client::new()).unwrap().unwrap();
-        assert_eq!(backend.api, ImageApi::DrawThings);
+        assert_eq!(backend.api, MediaApi::DrawThings);
         assert_eq!(backend.base_url, "http://box:7860");
         assert_eq!(backend.size.to_string(), "768x1024");
         assert_eq!(backend.strength, Some(0.7));
