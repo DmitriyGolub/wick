@@ -1,0 +1,114 @@
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::Mutex;
+use std::sync::atomic::AtomicBool;
+use std::time::SystemTime;
+
+#[derive(Debug, Clone)]
+pub struct Limits {
+    pub read_lines: usize,
+    pub read_bytes: usize,
+    pub bash_output_chars: usize,
+    pub bash_timeout_secs: u64,
+    pub bash_timeout_max_secs: u64,
+}
+
+impl Default for Limits {
+    fn default() -> Self {
+        Self {
+            read_lines: 2000,
+            read_bytes: 51_200,
+            bash_output_chars: 12_000,
+            bash_timeout_secs: 120,
+            bash_timeout_max_secs: 600,
+        }
+    }
+}
+
+/// What the file looked like when the model last read it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Stamp {
+    pub modified: Option<SystemTime>,
+    pub len: u64,
+}
+
+impl Stamp {
+    pub fn of(path: &Path) -> Option<Self> {
+        let metadata = std::fs::metadata(path).ok()?;
+        Some(Self {
+            modified: metadata.modified().ok(),
+            len: metadata.len(),
+        })
+    }
+}
+
+pub struct ToolContext {
+    pub root: PathBuf,
+    pub limits: Limits,
+    pub cancel: Arc<AtomicBool>,
+    /// Where full `bash` outputs are kept.
+    pub spill_dir: PathBuf,
+    reads: Mutex<HashMap<PathBuf, Stamp>>,
+}
+
+impl ToolContext {
+    pub fn new(root: PathBuf, spill_dir: PathBuf) -> Self {
+        Self {
+            root,
+            limits: Limits::default(),
+            cancel: Arc::new(AtomicBool::new(false)),
+            spill_dir,
+            reads: Mutex::new(HashMap::new()),
+        }
+    }
+
+    #[must_use]
+    pub fn with_cancel(mut self, cancel: Arc<AtomicBool>) -> Self {
+        self.cancel = cancel;
+        self
+    }
+
+    pub fn resolve(&self, path: &str) -> PathBuf {
+        let path = Path::new(path);
+        if path.is_absolute() {
+            path.to_path_buf()
+        } else {
+            self.root.join(path)
+        }
+    }
+
+    pub fn remember_read(&self, path: &Path) {
+        if let (Some(stamp), Ok(mut reads)) = (Stamp::of(path), self.reads.lock()) {
+            reads.insert(path.to_path_buf(), stamp);
+        }
+    }
+
+    /// H2: an existing file may be changed only after it was read, and only if
+    /// nobody changed it since.
+    pub fn check_fresh(&self, path: &Path) -> Result<(), String> {
+        let Some(now) = Stamp::of(path) else {
+            return Ok(());
+        };
+        let known = self
+            .reads
+            .lock()
+            .ok()
+            .and_then(|reads| reads.get(path).copied());
+        match known {
+            None => Err(format!("read {} before changing it", self.show(path))),
+            Some(stamp) if stamp != now => Err(format!(
+                "{} changed since you read it; read it again",
+                self.show(path)
+            )),
+            Some(_) => Ok(()),
+        }
+    }
+
+    pub fn show(&self, path: &Path) -> String {
+        path.strip_prefix(&self.root)
+            .unwrap_or(path)
+            .display()
+            .to_string()
+    }
+}

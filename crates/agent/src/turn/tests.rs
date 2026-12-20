@@ -1,0 +1,177 @@
+use std::fmt::Write as _;
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::TcpListener;
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
+use std::time::Duration;
+
+use serde_json::{Value, json};
+use wick_wire::{Client, ContentBlock, Endpoint, Usage};
+
+use super::*;
+use crate::permissions::{Mode, Permissions};
+
+/// A model server that answers each request with the next canned SSE body.
+fn fake_model(replies: Vec<String>) -> (String, std::thread::JoinHandle<Vec<Value>>) {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = format!("http://{}", listener.local_addr().unwrap());
+    let server = std::thread::spawn(move || {
+        let mut requests = Vec::new();
+        for reply in replies {
+            let (stream, _) = listener.accept().unwrap();
+            let mut reader = BufReader::new(stream.try_clone().unwrap());
+            let mut length = 0;
+            loop {
+                let mut line = String::new();
+                reader.read_line(&mut line).unwrap();
+                if let Some(value) = line.to_lowercase().strip_prefix("content-length:") {
+                    length = value.trim().parse().unwrap();
+                }
+                if line == "\r\n" {
+                    break;
+                }
+            }
+            let mut body = vec![0; length];
+            reader.read_exact(&mut body).unwrap();
+            requests.push(serde_json::from_slice(&body).unwrap());
+            let mut stream = stream;
+            write!(stream, "HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\nconnection: close\r\n\r\n{reply}").unwrap();
+        }
+        requests
+    });
+    (address, server)
+}
+
+fn sse(chunks: &[Value]) -> String {
+    let mut body = String::new();
+    for chunk in chunks {
+        let _ = write!(
+            body,
+            "data: {chunk}
+
+"
+        );
+    }
+    body + "data: [DONE]
+
+"
+}
+
+struct RecordingHost {
+    approvals: Vec<String>,
+    answer: Answer,
+}
+
+impl Host for RecordingHost {
+    fn event(&mut self, _event: AgentEvent) {}
+
+    fn approve(&mut self, _tool: &str, _arguments: &Value, summary: &str) -> Answer {
+        self.approvals.push(summary.into());
+        self.answer.clone()
+    }
+
+    fn run_tool(&mut self, name: &str, arguments: &Value) -> ToolReply {
+        ToolReply {
+            text: format!("{name} ran with {arguments}"),
+            is_error: false,
+        }
+    }
+}
+
+fn agent(address: String, mode: Mode) -> Agent {
+    Agent {
+        client: Client::new(),
+        target: ModelTarget {
+            endpoint: Endpoint {
+                base_url: address,
+                api_key: None,
+                idle_timeout: Duration::from_secs(5),
+            },
+            model: "test-model".into(),
+            max_tokens: None,
+        },
+        system: "system".into(),
+        tools: vec![],
+        permissions: Permissions::new(mode, &[], &[], &[]),
+        root: PathBuf::from("/work"),
+        history: vec![],
+        session: None,
+        cancel: Arc::new(AtomicBool::new(false)),
+        usage: Usage::default(),
+    }
+}
+
+fn tool_call_reply(name: &str, arguments: &str) -> String {
+    sse(&[
+        json!({"choices": [{"delta": {"tool_calls": [{"index": 0, "id": "c1", "function": {"name": name, "arguments": arguments}}]}}]}),
+        json!({"choices": [{"delta": {}, "finish_reason": "tool_calls"}], "usage": {"prompt_tokens": 50, "completion_tokens": 5}}),
+    ])
+}
+
+fn text_reply(text: &str) -> String {
+    sse(&[json!({"choices": [{"delta": {"content": text}, "finish_reason": "stop"}]})])
+}
+
+#[test]
+fn runs_a_tool_then_answers() {
+    let (address, server) = fake_model(vec![
+        tool_call_reply("read", "{\"path\":\"a.rs\"}"),
+        text_reply("All good."),
+    ]);
+    let mut agent = agent(address, Mode::Ask);
+    let mut host = RecordingHost {
+        approvals: vec![],
+        answer: Answer::Yes,
+    };
+    let end = agent.run_turn("check a.rs", &mut host);
+    assert_eq!(
+        end,
+        TurnEnd::Answered {
+            text: "All good.".into()
+        }
+    );
+    assert_eq!(host.approvals, Vec::<String>::new());
+    assert_eq!(agent.usage.input, 50);
+    let requests = server.join().unwrap();
+    let second = requests[1]["messages"].as_array().unwrap();
+    assert_eq!(second.last().unwrap()["role"], "tool");
+    assert!(
+        second.last().unwrap()["content"]
+            .as_str()
+            .unwrap()
+            .contains("read ran with")
+    );
+}
+
+#[test]
+fn declined_command_goes_back_to_the_model_with_the_reason() {
+    let (address, server) = fake_model(vec![
+        tool_call_reply("bash", "{\"command\":\"rm -rf dist\"}"),
+        text_reply("Ok, not deleting."),
+    ]);
+    let mut agent = agent(address, Mode::Ask);
+    let mut host = RecordingHost {
+        approvals: vec![],
+        answer: Answer::No {
+            reason: "keep dist".into(),
+        },
+    };
+    agent.run_turn("clean up", &mut host);
+    assert_eq!(host.approvals, ["rm -rf dist"]);
+    let result = agent.history[2].content.first().cloned();
+    let Some(ContentBlock::ToolResult {
+        is_error, content, ..
+    }) = result
+    else {
+        panic!("no tool result")
+    };
+    assert!(is_error);
+    assert_eq!(
+        content,
+        [ContentBlock::Text {
+            text: "the user declined this call: keep dist".into()
+        }]
+    );
+    server.join().unwrap();
+}

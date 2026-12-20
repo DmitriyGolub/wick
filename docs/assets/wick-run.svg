@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="888" height="494" viewBox="0 0 888 494" role="img" aria-label="wick fixes a failing Python test with a local model: reads the test and calc.py, edits one line, runs the test, which passes">
+<rect width="888" height="494" rx="12" fill="#0F1210"/>
+<circle cx="22" cy="20" r="5" fill="#3A3F3B"/><circle cx="40" cy="20" r="5" fill="#3A3F3B"/><circle cx="58" cy="20" r="5" fill="#3A3F3B"/>
+<g font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="14">
+<text x="24.0" y="56" fill="#A8C98F" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">⢿</text>
+<text x="32.4" y="56" fill="#E6E2D8" textLength="831.6" lengthAdjust="spacingAndGlyphs" xml:space="preserve"> I need to investigate why `python3 test_calc.py` is failing and fix the bug. Let me first check wh</text>
+<text x="24.0" y="78" fill="#E6E2D8" textLength="462.0" lengthAdjust="spacingAndGlyphs" xml:space="preserve">at this test file contains and run it to see the error.</text>
+<text x="24.0" y="100" fill="#4A5E4B" textLength="16.8" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│ </text>
+<text x="40.8" y="100" fill="#8FB08A" textLength="42.0" lengthAdjust="spacingAndGlyphs" xml:space="preserve">glob </text>
+<text x="82.8" y="100" fill="#E6E2D8" textLength="109.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve"> test_calc.py</text>
+<text x="24.0" y="122" fill="#4A5E4B" textLength="16.8" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│ </text>
+<text x="40.8" y="122" fill="#8FB08A" textLength="42.0" lengthAdjust="spacingAndGlyphs" xml:space="preserve">read </text>
+<text x="82.8" y="122" fill="#E6E2D8" textLength="109.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve"> test_calc.py</text>
+<text x="24.0" y="144" fill="#4A5E4B" textLength="16.8" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│ </text>
+<text x="40.8" y="144" fill="#8FB08A" textLength="42.0" lengthAdjust="spacingAndGlyphs" xml:space="preserve">glob </text>
+<text x="82.8" y="144" fill="#E6E2D8" textLength="67.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve"> calc.py</text>
+<text x="24.0" y="166" fill="#4A5E4B" textLength="16.8" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│ </text>
+<text x="40.8" y="166" fill="#8FB08A" textLength="42.0" lengthAdjust="spacingAndGlyphs" xml:space="preserve">read </text>
+<text x="82.8" y="166" fill="#E6E2D8" textLength="67.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve"> calc.py</text>
+<text x="24.0" y="188" fill="#4A5E4B" textLength="16.8" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│ </text>
+<text x="40.8" y="188" fill="#8FB08A" textLength="42.0" lengthAdjust="spacingAndGlyphs" xml:space="preserve">bash </text>
+<text x="82.8" y="188" fill="#E6E2D8" textLength="176.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve"> python3 test_calc.py</text>
+<text x="24.0" y="210" fill="#4A5E4B" textLength="16.8" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│ </text>
+<text x="40.8" y="210" fill="#E8949B" textLength="67.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve">⡇ failed</text>
+<text x="24.0" y="232" fill="#A8C98F" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">⢿</text>
+<text x="32.4" y="232" fill="#E6E2D8" textLength="831.6" lengthAdjust="spacingAndGlyphs" xml:space="preserve"> I can see the issue: the `average` function in `calc.py` has a bug where it adds 1 to the result. </text>
+<text x="24.0" y="254" fill="#E6E2D8" textLength="840.0" lengthAdjust="spacingAndGlyphs" xml:space="preserve">The test expects `average([2, 4])` to return 3, but the function returns 4.0 because it calculates (</text>
+<text x="24.0" y="276" fill="#E6E2D8" textLength="336.0" lengthAdjust="spacingAndGlyphs" xml:space="preserve">2+4)/2 + 1 = 3 + 1 = 4. Let me fix this.</text>
+<text x="24.0" y="298" fill="#4A5E4B" textLength="16.8" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│ </text>
+<text x="40.8" y="298" fill="#8FB08A" textLength="42.0" lengthAdjust="spacingAndGlyphs" xml:space="preserve">edit </text>
+<text x="82.8" y="298" fill="#E6E2D8" textLength="67.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve"> calc.py</text>
+<text x="24.0" y="320" fill="#4A5E4B" textLength="16.8" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│ </text>
+<rect x="40.8" y="305" width="604.8" height="22" fill="#2E2023"/>
+<text x="40.8" y="320" fill="#E8949B" textLength="604.8" lengthAdjust="spacingAndGlyphs" xml:space="preserve">     2 -    return sum(numbers) / len(numbers) + 1                      </text>
+<text x="24.0" y="342" fill="#4A5E4B" textLength="16.8" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│ </text>
+<rect x="40.8" y="327" width="604.8" height="22" fill="#16302B"/>
+<text x="40.8" y="342" fill="#7FD0C4" textLength="604.8" lengthAdjust="spacingAndGlyphs" xml:space="preserve">     2 +    return sum(numbers) / len(numbers)                          </text>
+<text x="24.0" y="364" fill="#4A5E4B" textLength="16.8" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│ </text>
+<text x="40.8" y="364" fill="#8FB08A" textLength="42.0" lengthAdjust="spacingAndGlyphs" xml:space="preserve">bash </text>
+<text x="82.8" y="364" fill="#E6E2D8" textLength="176.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve"> python3 test_calc.py</text>
+<text x="24.0" y="386" fill="#A8C98F" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">⢿</text>
+<text x="32.4" y="386" fill="#E6E2D8" textLength="831.6" lengthAdjust="spacingAndGlyphs" xml:space="preserve"> I fixed the bug in the `average` function in `calc.py` by removing the incorrect `+ 1` that was ca</text>
+<text x="24.0" y="408" fill="#E6E2D8" textLength="840.0" lengthAdjust="spacingAndGlyphs" xml:space="preserve">using the calculation to return 4.0 instead of 3.0 for the input [2, 4]. The test now passes success</text>
+<text x="24.0" y="430" fill="#E6E2D8" textLength="226.8" lengthAdjust="spacingAndGlyphs" xml:space="preserve">fully with the output &quot;ok&quot;.</text>
+<text x="24.0" y="452" fill="#8FB08A" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">⠿</text>
+<text x="32.4" y="452" fill="#E6E2D8" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve"> </text>
+<text x="40.8" y="452" fill="#8A877E" textLength="294.0" lengthAdjust="spacingAndGlyphs" xml:space="preserve">11.4k in · 387 out · cache 0% · 62s</text>
+</g></svg>

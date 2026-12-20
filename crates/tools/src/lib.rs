@@ -1,0 +1,53 @@
+//! Tools the model can call.
+
+mod bash;
+mod context;
+mod edit;
+mod files;
+mod glob;
+mod grep;
+mod read;
+mod spec;
+mod write;
+
+pub use context::{Limits, ToolContext};
+pub use spec::specs;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ToolOutput {
+    pub text: String,
+    pub is_error: bool,
+}
+
+impl ToolOutput {
+    pub fn ok(text: impl Into<String>) -> Self {
+        Self {
+            text: text.into(),
+            is_error: false,
+        }
+    }
+
+    pub fn error(text: impl Into<String>) -> Self {
+        Self {
+            text: text.into(),
+            is_error: true,
+        }
+    }
+}
+
+pub fn run(name: &str, arguments: &serde_json::Value, context: &ToolContext) -> ToolOutput {
+    match name {
+        "read" => read::run(arguments, context),
+        "write" => write::run(arguments, context),
+        "edit" => edit::run(arguments, context),
+        "bash" => bash::run(arguments, context),
+        "grep" => grep::run(arguments, context),
+        "glob" => glob::run(arguments, context),
+        other => ToolOutput::error(format!(
+            "unknown tool {other}; available: read, write, edit, bash, grep, glob"
+        )),
+    }
+}
+
+#[cfg(test)]
+mod tests;

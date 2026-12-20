@@ -1,0 +1,13 @@
+//! Model wire protocols reduced to one message and event model.
+
+pub mod chat;
+pub mod client;
+pub mod event;
+pub mod local;
+pub mod message;
+pub mod sse;
+
+pub use client::{Client, Endpoint};
+pub use event::{StopReason, StreamEvent, Usage, WireError};
+pub use local::LocalServer;
+pub use message::{BlobRef, ContentBlock, Message, Role, ToolSpec};

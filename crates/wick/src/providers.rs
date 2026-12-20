@@ -1,0 +1,158 @@
+use std::fmt::Write;
+use std::time::Duration;
+
+use wick_agent::ModelTarget;
+use wick_wire::{Client, Endpoint};
+
+use crate::config::Config;
+
+/// Built-in providers that speak Chat Completions. The config can add or override any of them.
+const BUILT_IN: &[(&str, &str, Option<&str>)] = &[
+    (
+        "openrouter",
+        "https://openrouter.ai/api/v1",
+        Some("OPENROUTER_API_KEY"),
+    ),
+    (
+        "openai",
+        "https://api.openai.com/v1",
+        Some("OPENAI_API_KEY"),
+    ),
+    (
+        "groq",
+        "https://api.groq.com/openai/v1",
+        Some("GROQ_API_KEY"),
+    ),
+    (
+        "deepseek",
+        "https://api.deepseek.com/v1",
+        Some("DEEPSEEK_API_KEY"),
+    ),
+    (
+        "gemini",
+        "https://generativelanguage.googleapis.com/v1beta/openai",
+        Some("GEMINI_API_KEY"),
+    ),
+    ("ollama", "http://127.0.0.1:11434/v1", None),
+    ("lmstudio", "http://127.0.0.1:1234/v1", None),
+    ("llama", "http://127.0.0.1:8080/v1", None),
+];
+
+/// Turns `provider/model`, or nothing, into a target. With nothing set, looks for a local server.
+pub fn resolve(
+    wanted: Option<&str>,
+    config: &Config,
+    client: &Client,
+) -> Result<ModelTarget, String> {
+    let Some(wanted) = wanted.or(config.model.as_deref()) else {
+        return local_target(config, client);
+    };
+    let (provider, model) = wanted
+        .split_once('/')
+        .ok_or_else(|| format!("model '{wanted}' should look like provider/model, for example openrouter/qwen/qwen3-coder"))?;
+    let (base_url, key_env) = provider_settings(provider, config)?;
+    let api_key = match &key_env {
+        Some(name) => {
+            Some(std::env::var(name).map_err(|_| format!("set {name} to use {provider}"))?)
+        }
+        None => None,
+    };
+    let local = api_key.is_none();
+    Ok(target(base_url, api_key, model.to_owned(), local, config))
+}
+
+fn provider_settings(provider: &str, config: &Config) -> Result<(String, Option<String>), String> {
+    let built_in = BUILT_IN.iter().find(|(name, _, _)| *name == provider);
+    let custom = config.providers.get(provider);
+    let base_url = custom
+        .and_then(|custom| custom.base_url.clone())
+        .or_else(|| built_in.map(|(_, url, _)| (*url).to_owned()))
+        .ok_or_else(|| {
+            format!(
+                "unknown provider '{provider}'; known: {}",
+                known_providers(config)
+            )
+        })?;
+    let key_env = custom
+        .and_then(|custom| custom.api_key_env.clone())
+        .or_else(|| built_in.and_then(|(_, _, key)| key.map(str::to_owned)));
+    Ok((base_url, key_env))
+}
+
+fn local_target(config: &Config, client: &Client) -> Result<ModelTarget, String> {
+    let server = client.find_local_server().ok_or_else(no_model_hint)?;
+    let model = server.models.first().cloned().unwrap_or_default();
+    Ok(target(server.base_url, None, model, true, config))
+}
+
+fn target(
+    base_url: String,
+    api_key: Option<String>,
+    model: String,
+    local: bool,
+    config: &Config,
+) -> ModelTarget {
+    let idle = if local {
+        config.limits.stream_idle_local_secs
+    } else {
+        config.limits.stream_idle_secs
+    };
+    ModelTarget {
+        endpoint: Endpoint {
+            base_url,
+            api_key,
+            idle_timeout: Duration::from_secs(idle),
+        },
+        model,
+        max_tokens: config.limits.max_output_tokens,
+    }
+}
+
+fn known_providers(config: &Config) -> String {
+    let mut names: Vec<&str> = BUILT_IN.iter().map(|(name, _, _)| *name).collect();
+    names.extend(config.providers.keys().map(String::as_str));
+    names.join(", ")
+}
+
+fn no_model_hint() -> String {
+    let keys: Vec<&str> = BUILT_IN
+        .iter()
+        .filter_map(|(name, _, key)| {
+            key.filter(|key| std::env::var_os(key).is_some())
+                .map(|_| *name)
+        })
+        .collect();
+    let mut hint = String::from(
+        "no model chosen and no local server found on ports 11434, 1234, 9931, 8080, 8000.\n",
+    );
+    if keys.is_empty() {
+        hint.push_str("Start Ollama, LM Studio or llama-server, or set an API key such as OPENROUTER_API_KEY.");
+    } else {
+        let _ = write!(
+            hint,
+            "Keys found for: {}. Pick a model with -m {}/<model>.",
+            keys.join(", "),
+            keys[0]
+        );
+    }
+    hint
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn config_overrides_built_in_provider_url() {
+        let config: Config =
+            toml::from_str("[providers.ollama]\nbase_url = \"http://box:11434/v1\"\n").unwrap();
+        let target = resolve(Some("ollama/qwen3-coder"), &config, &Client::new()).unwrap();
+        assert_eq!(target.endpoint.base_url, "http://box:11434/v1");
+        assert_eq!(target.model, "qwen3-coder");
+        assert!(
+            resolve(Some("nowhere/x"), &config, &Client::new())
+                .unwrap_err()
+                .contains("unknown provider")
+        );
+    }
+}

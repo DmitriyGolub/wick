@@ -1,0 +1,87 @@
+pub const USAGE: &str = "wick: a small coding agent for any model
+
+Usage: wick [OPTIONS] -p <PROMPT>
+
+Options:
+  -p, --print <PROMPT>   run one prompt without the interface and print the answer
+  -m, --model <MODEL>    provider/model, for example ollama/qwen3-coder or openrouter/qwen/qwen3-coder
+      --mode <MODE>      ask (default), auto-edit, plan or yolo
+      --dangerously-skip-permissions
+                         run every tool call without asking (same as --mode yolo)
+      --json             print one JSON object with the answer, usage and session path
+  -h, --help             print this help
+  -V, --version          print the version
+
+Without -m, wick uses `model` from ~/.config/wick/config.toml, or the first local server it finds.
+";
+
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Options {
+    pub prompt: Option<String>,
+    pub model: Option<String>,
+    pub mode: Option<String>,
+    pub json: bool,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum Command {
+    Run(Options),
+    Welcome,
+    Help,
+    Version,
+}
+
+pub fn parse(arguments: &[String]) -> Result<Command, String> {
+    let mut options = Options::default();
+    let mut words = arguments.iter();
+    while let Some(word) = words.next() {
+        let mut value = |name: &str| {
+            words
+                .next()
+                .cloned()
+                .ok_or_else(|| format!("{name} needs a value"))
+        };
+        match word.as_str() {
+            "-h" | "--help" => return Ok(Command::Help),
+            "-V" | "--version" => return Ok(Command::Version),
+            "-p" | "--print" => options.prompt = Some(value(word)?),
+            "-m" | "--model" => options.model = Some(value(word)?),
+            "--mode" => options.mode = Some(value(word)?),
+            "--dangerously-skip-permissions" | "--yolo" => options.mode = Some("yolo".into()),
+            "--json" => options.json = true,
+            other if other.starts_with('-') => {
+                return Err(format!("unknown option {other}; see wick --help"));
+            }
+            other => options.prompt = Some(other.to_owned()),
+        }
+    }
+    if options.prompt.is_none() {
+        return Ok(Command::Welcome);
+    }
+    Ok(Command::Run(options))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn words(line: &str) -> Vec<String> {
+        line.split_whitespace().map(str::to_owned).collect()
+    }
+
+    #[test]
+    fn reads_prompt_model_and_flags() {
+        let Ok(Command::Run(options)) = parse(&words("-m ollama/qwen --json -p fix")) else {
+            panic!()
+        };
+        assert_eq!(options.model.as_deref(), Some("ollama/qwen"));
+        assert_eq!(options.prompt.as_deref(), Some("fix"));
+        assert!(options.json);
+        assert!(parse(&words("--nope")).is_err());
+        assert_eq!(parse(&[]), Ok(Command::Welcome));
+        let Ok(Command::Run(options)) = parse(&words("--dangerously-skip-permissions -p x")) else {
+            panic!()
+        };
+        assert_eq!(options.mode.as_deref(), Some("yolo"));
+    }
+}

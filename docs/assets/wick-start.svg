@@ -1,0 +1,67 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="753" height="340" viewBox="0 0 753 340" role="img" aria-label="wick start screen: a pixel candle flame on a sprout, version, project and the local model it found">
+<rect width="753" height="340" rx="12" fill="#0F1210"/>
+<circle cx="22" cy="20" r="5" fill="#3A3F3B"/><circle cx="40" cy="20" r="5" fill="#3A3F3B"/><circle cx="58" cy="20" r="5" fill="#3A3F3B"/>
+<g font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="14">
+<text x="24.0" y="78" fill="#E6E2D8" textLength="50.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">      </text>
+<rect x="74.4" y="74.0" width="8.6" height="11.2" fill="#D9823B"/>
+<rect x="82.8" y="63" width="8.6" height="11.2" fill="#D9823B"/>
+<rect x="82.8" y="74.0" width="8.6" height="11.2" fill="#F2CF7A"/>
+<rect x="91.2" y="74.0" width="8.6" height="11.2" fill="#D9823B"/>
+<text x="99.6" y="78" fill="#E6E2D8" textLength="58.8" lengthAdjust="spacingAndGlyphs" xml:space="preserve">       </text>
+<text x="158.4" y="78" fill="#A8C98F" textLength="33.6" lengthAdjust="spacingAndGlyphs" xml:space="preserve">wick</text>
+<text x="192.0" y="78" fill="#E6E2D8" textLength="16.8" lengthAdjust="spacingAndGlyphs" xml:space="preserve">  </text>
+<text x="208.8" y="78" fill="#8A877E" textLength="58.8" lengthAdjust="spacingAndGlyphs" xml:space="preserve">0.0.1-a</text>
+<text x="24.0" y="100" fill="#E6E2D8" textLength="42.0" lengthAdjust="spacingAndGlyphs" xml:space="preserve">     </text>
+<rect x="66.0" y="85" width="8.6" height="11.2" fill="#D9823B"/>
+<rect x="74.4" y="85" width="8.6" height="11.2" fill="#F2CF7A"/>
+<rect x="74.4" y="96.0" width="8.6" height="11.2" fill="#D9823B"/>
+<rect x="82.8" y="85" width="8.6" height="22.2" fill="#F2CF7A"/>
+<rect x="91.2" y="85" width="8.6" height="11.2" fill="#F2CF7A"/>
+<rect x="91.2" y="96.0" width="8.6" height="11.2" fill="#D9823B"/>
+<rect x="99.6" y="85" width="8.6" height="11.2" fill="#D9823B"/>
+<text x="108.0" y="100" fill="#E6E2D8" textLength="50.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">      </text>
+<text x="158.4" y="100" fill="#8A877E" textLength="285.6" lengthAdjust="spacingAndGlyphs" xml:space="preserve">a small coding agent for any model</text>
+<text x="24.0" y="122" fill="#E6E2D8" textLength="25.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve">   </text>
+<rect x="49.2" y="118.0" width="8.6" height="11.2" fill="#A8C98F"/>
+<rect x="57.6" y="118.0" width="8.6" height="11.2" fill="#A8C98F"/>
+<text x="66.0" y="122" fill="#E6E2D8" textLength="16.8" lengthAdjust="spacingAndGlyphs" xml:space="preserve">  </text>
+<rect x="82.8" y="107" width="8.6" height="22.2" fill="#8FB08A"/>
+<text x="91.2" y="122" fill="#E6E2D8" textLength="16.8" lengthAdjust="spacingAndGlyphs" xml:space="preserve">  </text>
+<rect x="108.0" y="118.0" width="8.6" height="11.2" fill="#A8C98F"/>
+<rect x="116.4" y="118.0" width="8.6" height="11.2" fill="#A8C98F"/>
+<text x="124.8" y="122" fill="#E6E2D8" textLength="33.6" lengthAdjust="spacingAndGlyphs" xml:space="preserve">    </text>
+<text x="24.0" y="144" fill="#E6E2D8" textLength="16.8" lengthAdjust="spacingAndGlyphs" xml:space="preserve">  </text>
+<rect x="40.8" y="129" width="8.6" height="11.2" fill="#A8C98F"/>
+<rect x="49.2" y="129" width="8.6" height="11.2" fill="#A8C98F"/>
+<rect x="57.6" y="129" width="8.6" height="22.2" fill="#A8C98F"/>
+<rect x="66.0" y="129" width="8.6" height="22.2" fill="#A8C98F"/>
+<rect x="74.4" y="140.0" width="8.6" height="11.2" fill="#A8C98F"/>
+<rect x="82.8" y="129" width="8.6" height="22.2" fill="#8FB08A"/>
+<rect x="91.2" y="140.0" width="8.6" height="11.2" fill="#A8C98F"/>
+<rect x="99.6" y="129" width="8.6" height="22.2" fill="#A8C98F"/>
+<rect x="108.0" y="129" width="8.6" height="22.2" fill="#A8C98F"/>
+<rect x="116.4" y="129" width="8.6" height="11.2" fill="#A8C98F"/>
+<rect x="124.8" y="129" width="8.6" height="11.2" fill="#A8C98F"/>
+<text x="133.2" y="144" fill="#E6E2D8" textLength="25.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve">   </text>
+<text x="158.4" y="144" fill="#8A877E" textLength="58.8" lengthAdjust="spacingAndGlyphs" xml:space="preserve">project</text>
+<text x="217.2" y="144" fill="#E6E2D8" textLength="252.0" lengthAdjust="spacingAndGlyphs" xml:space="preserve">  ~/Documents/Home/wick · main</text>
+<text x="24.0" y="166" fill="#E6E2D8" textLength="58.8" lengthAdjust="spacingAndGlyphs" xml:space="preserve">       </text>
+<rect x="82.8" y="151" width="8.6" height="22.2" fill="#8FB08A"/>
+<text x="91.2" y="166" fill="#E6E2D8" textLength="67.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve">        </text>
+<text x="158.4" y="166" fill="#8A877E" textLength="58.8" lengthAdjust="spacingAndGlyphs" xml:space="preserve">model  </text>
+<text x="217.2" y="166" fill="#E6E2D8" textLength="512.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">  qwen3-coder-30b-a3b-instruct-dwq-v2 · local server on :1234</text>
+<text x="24.0" y="210" fill="#E6E2D8" textLength="16.8" lengthAdjust="spacingAndGlyphs" xml:space="preserve">  </text>
+<text x="40.8" y="210" fill="#8FB08A" textLength="168.0" lengthAdjust="spacingAndGlyphs" xml:space="preserve">wick -p &quot;task&quot;      </text>
+<text x="208.8" y="210" fill="#E6E2D8" textLength="16.8" lengthAdjust="spacingAndGlyphs" xml:space="preserve">  </text>
+<text x="225.6" y="210" fill="#8A877E" textLength="277.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve">run one task and print the answer</text>
+<text x="24.0" y="232" fill="#E6E2D8" textLength="16.8" lengthAdjust="spacingAndGlyphs" xml:space="preserve">  </text>
+<text x="40.8" y="232" fill="#8FB08A" textLength="184.8" lengthAdjust="spacingAndGlyphs" xml:space="preserve">wick -m provider/model</text>
+<text x="225.6" y="232" fill="#E6E2D8" textLength="16.8" lengthAdjust="spacingAndGlyphs" xml:space="preserve">  </text>
+<text x="242.4" y="232" fill="#8A877E" textLength="310.8" lengthAdjust="spacingAndGlyphs" xml:space="preserve">pick a model, e.g. ollama/qwen3-coder</text>
+<text x="24.0" y="254" fill="#E6E2D8" textLength="16.8" lengthAdjust="spacingAndGlyphs" xml:space="preserve">  </text>
+<text x="40.8" y="254" fill="#8FB08A" textLength="168.0" lengthAdjust="spacingAndGlyphs" xml:space="preserve">wick --help         </text>
+<text x="208.8" y="254" fill="#E6E2D8" textLength="16.8" lengthAdjust="spacingAndGlyphs" xml:space="preserve">  </text>
+<text x="225.6" y="254" fill="#8A877E" textLength="92.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">all options</text>
+<text x="24.0" y="298" fill="#E6E2D8" textLength="16.8" lengthAdjust="spacingAndGlyphs" xml:space="preserve">  </text>
+<text x="40.8" y="298" fill="#8A877E" textLength="336.0" lengthAdjust="spacingAndGlyphs" xml:space="preserve">the interactive mode is next on the list</text>
+</g></svg>

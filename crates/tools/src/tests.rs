@@ -1,0 +1,79 @@
+use serde_json::json;
+
+use super::*;
+
+fn setup() -> (tempfile::TempDir, ToolContext) {
+    let directory = tempfile::tempdir().unwrap();
+    let context = ToolContext::new(
+        directory.path().to_path_buf(),
+        directory.path().join(".spill"),
+    );
+    (directory, context)
+}
+
+#[test]
+fn edit_needs_a_fresh_read() {
+    let (directory, context) = setup();
+    std::fs::write(directory.path().join("a.txt"), "one\ntwo\n").unwrap();
+    let edit = json!({"path": "a.txt", "old": "two", "new": "2"});
+    assert!(
+        run("edit", &edit, &context)
+            .text
+            .contains("read a.txt before")
+    );
+    run("read", &json!({"path": "a.txt"}), &context);
+    std::thread::sleep(std::time::Duration::from_millis(20));
+    std::fs::write(directory.path().join("a.txt"), "one\ntwo\nthree\n").unwrap();
+    assert!(
+        run("edit", &edit, &context)
+            .text
+            .contains("changed since you read it")
+    );
+    run("read", &json!({"path": "a.txt"}), &context);
+    let output = run("edit", &edit, &context);
+    assert!(!output.is_error, "{}", output.text);
+    assert_eq!(
+        std::fs::read_to_string(directory.path().join("a.txt")).unwrap(),
+        "one\n2\nthree\n"
+    );
+}
+
+#[test]
+fn write_creates_and_keeps_crlf() {
+    let (directory, context) = setup();
+    let output = run(
+        "write",
+        &json!({"path": "new/b.txt", "content": "x\n"}),
+        &context,
+    );
+    assert_eq!(output.text, "created new/b.txt (1 lines)");
+    std::fs::write(directory.path().join("c.txt"), "a\r\nb\r\n").unwrap();
+    run("read", &json!({"path": "c.txt"}), &context);
+    run(
+        "write",
+        &json!({"path": "c.txt", "content": "a\nb\nc\n"}),
+        &context,
+    );
+    assert_eq!(
+        std::fs::read_to_string(directory.path().join("c.txt")).unwrap(),
+        "a\r\nb\r\nc\r\n"
+    );
+}
+
+#[test]
+fn grep_and_glob_respect_gitignore() {
+    let (directory, context) = setup();
+    std::fs::create_dir(directory.path().join(".git")).unwrap();
+    std::fs::write(directory.path().join(".gitignore"), "target/\n").unwrap();
+    std::fs::create_dir(directory.path().join("target")).unwrap();
+    std::fs::write(directory.path().join("target/x.rs"), "fn hidden() {}\n").unwrap();
+    std::fs::write(directory.path().join("main.rs"), "fn main() {}\n").unwrap();
+    assert_eq!(
+        run("grep", &json!({"pattern": "fn \\w+"}), &context).text,
+        "main.rs:1:fn main() {}"
+    );
+    assert_eq!(
+        run("glob", &json!({"pattern": "**/*.rs"}), &context).text,
+        "main.rs"
+    );
+}

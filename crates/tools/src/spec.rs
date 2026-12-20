@@ -1,0 +1,97 @@
+use serde_json::{Value, json};
+use wick_wire::ToolSpec;
+
+fn tool(name: &str, description: &str, properties: &Value, required: &[&str]) -> ToolSpec {
+    ToolSpec {
+        name: name.into(),
+        description: description.into(),
+        parameters: json!({
+            "type": "object",
+            "properties": properties,
+            "required": required,
+            "additionalProperties": false,
+        }),
+    }
+}
+
+/// The six core tools, in the fixed order that keeps the prompt prefix stable.
+pub fn specs() -> Vec<ToolSpec> {
+    vec![
+        tool(
+            "read",
+            "Read a text file. Lines are numbered from 1.",
+            &json!({
+                "path": {"type": "string"},
+                "offset": {"type": "integer", "minimum": 1},
+                "limit": {"type": "integer", "minimum": 1},
+            }),
+            &["path"],
+        ),
+        tool(
+            "write",
+            "Create or overwrite a file with the full content.",
+            &json!({"path": {"type": "string"}, "content": {"type": "string"}}),
+            &["path", "content"],
+        ),
+        tool(
+            "edit",
+            "Replace an exact, unique piece of text in a file.",
+            &json!({
+                "path": {"type": "string"},
+                "old": {"type": "string"},
+                "new": {"type": "string"},
+                "all": {"type": "boolean"},
+            }),
+            &["path", "old", "new"],
+        ),
+        tool(
+            "bash",
+            "Run a shell command in the project. Returns the tail of the output.",
+            &json!({
+                "command": {"type": "string"},
+                "timeout": {"type": "integer", "minimum": 1},
+                "cwd": {"type": "string"},
+            }),
+            &["command"],
+        ),
+        tool(
+            "grep",
+            "Search file contents with a regular expression.",
+            &json!({
+                "pattern": {"type": "string"},
+                "path": {"type": "string"},
+                "glob": {"type": "string"},
+                "ignore_case": {"type": "boolean"},
+            }),
+            &["pattern"],
+        ),
+        tool(
+            "glob",
+            "Find files by glob pattern, newest first.",
+            &json!({"pattern": {"type": "string"}, "path": {"type": "string"}}),
+            &["pattern"],
+        ),
+    ]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn six_tools_with_required_fields_declared() {
+        let specs = specs();
+        let names: Vec<_> = specs.iter().map(|spec| spec.name.as_str()).collect();
+        assert_eq!(names, ["read", "write", "edit", "bash", "grep", "glob"]);
+        for spec in &specs {
+            let properties = spec.parameters["properties"].as_object().unwrap();
+            for required in spec.parameters["required"].as_array().unwrap() {
+                assert!(
+                    properties.contains_key(required.as_str().unwrap()),
+                    "{}",
+                    spec.name
+                );
+            }
+        }
+    }
+}

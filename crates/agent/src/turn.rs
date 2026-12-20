@@ -1,0 +1,169 @@
+mod calls;
+mod draft;
+
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
+
+use serde_json::Value;
+use wick_wire::chat::{ChatRequest, request_body};
+use wick_wire::{Client, Endpoint, Message, StopReason, ToolSpec, Usage, WireError};
+
+use crate::bus::{AgentEvent, Answer};
+use crate::permissions::Permissions;
+use crate::session::SessionLog;
+
+use draft::Draft;
+
+const MAX_STEPS: usize = 200;
+const RETRY_DELAYS: [Duration; 3] = [
+    Duration::from_secs(2),
+    Duration::from_secs(4),
+    Duration::from_secs(8),
+];
+const LONGEST_RETRY_WAIT: Duration = Duration::from_secs(60);
+
+/// What the agent needs from whoever drives it: the print mode now, the interface later.
+pub trait Host {
+    fn event(&mut self, event: AgentEvent);
+    fn approve(&mut self, tool: &str, arguments: &Value, summary: &str) -> Answer;
+    fn run_tool(&mut self, name: &str, arguments: &Value) -> ToolReply;
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ToolReply {
+    pub text: String,
+    pub is_error: bool,
+}
+
+#[derive(Debug, Clone)]
+pub struct ModelTarget {
+    pub endpoint: Endpoint,
+    pub model: String,
+    pub max_tokens: Option<u32>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum TurnEnd {
+    Answered { text: String },
+    Cancelled,
+    Failed(WireError),
+    StepLimit,
+}
+
+pub struct Agent {
+    pub client: Client,
+    pub target: ModelTarget,
+    pub system: String,
+    pub tools: Vec<ToolSpec>,
+    pub permissions: Permissions,
+    pub root: PathBuf,
+    pub history: Vec<Message>,
+    pub session: Option<SessionLog>,
+    pub cancel: Arc<AtomicBool>,
+    pub usage: Usage,
+}
+
+impl Agent {
+    pub fn run_turn(&mut self, prompt: &str, host: &mut dyn Host) -> TurnEnd {
+        self.cancel.store(false, Ordering::Relaxed);
+        let started = Instant::now();
+        let mut turn_usage = Usage::default();
+        self.remember(Message::user_text(prompt), None);
+        host.event(AgentEvent::TurnStart);
+        let end = self.steps(host, &mut turn_usage);
+        let elapsed_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
+        host.event(AgentEvent::TurnEnd {
+            usage: turn_usage,
+            elapsed_ms,
+        });
+        end
+    }
+
+    fn steps(&mut self, host: &mut dyn Host, turn_usage: &mut Usage) -> TurnEnd {
+        for _ in 0..MAX_STEPS {
+            let draft = match self.stream_with_retries(host) {
+                Ok(draft) => draft,
+                Err(error) => return TurnEnd::Failed(error),
+            };
+            let reply_usage = draft.usage;
+            turn_usage.add(reply_usage);
+            self.usage.add(reply_usage);
+            let calls = draft.calls.clone();
+            let text = draft.text.clone();
+            let stop = draft.stop;
+            self.remember(draft.into_message(), Some(reply_usage));
+            if stop == StopReason::Cancelled {
+                return TurnEnd::Cancelled;
+            }
+            if calls.is_empty() {
+                return TurnEnd::Answered { text };
+            }
+            let results = calls::run_all(self, host, &calls, stop == StopReason::MaxTokens);
+            self.remember(results, None);
+            if self.cancel.load(Ordering::Relaxed) {
+                return TurnEnd::Cancelled;
+            }
+        }
+        TurnEnd::StepLimit
+    }
+
+    fn stream_with_retries(&self, host: &mut dyn Host) -> Result<Draft, WireError> {
+        let mut attempt = 0;
+        loop {
+            let body = request_body(&ChatRequest {
+                model: &self.target.model,
+                system: &self.system,
+                messages: &self.history,
+                tools: &self.tools,
+                max_tokens: self.target.max_tokens,
+            });
+            let events =
+                self.client
+                    .stream_chat(&self.target.endpoint, body, Arc::clone(&self.cancel));
+            match draft::collect(&events, host) {
+                Err(WireError::Transient {
+                    message,
+                    retry_after_ms,
+                }) if attempt < RETRY_DELAYS.len() => {
+                    let wait = retry_after_ms
+                        .map_or(RETRY_DELAYS[attempt], Duration::from_millis)
+                        .min(LONGEST_RETRY_WAIT);
+                    host.event(AgentEvent::Notice(format!(
+                        "{message}; retry in {}s",
+                        wait.as_secs()
+                    )));
+                    attempt += 1;
+                    if self.wait_or_cancel(wait) {
+                        return Ok(Draft::cancelled());
+                    }
+                }
+                other => return other,
+            }
+        }
+    }
+
+    fn wait_or_cancel(&self, wait: Duration) -> bool {
+        let deadline = Instant::now() + wait;
+        while Instant::now() < deadline {
+            if self.cancel.load(Ordering::Relaxed) {
+                return true;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        false
+    }
+
+    fn remember(&mut self, message: Message, usage: Option<Usage>) {
+        let model =
+            (message.role == wick_wire::Role::Assistant).then_some(self.target.model.as_str());
+        if let Some(session) = &mut self.session {
+            let _ = session.message(&message, usage, model);
+        }
+        self.history.push(message);
+    }
+}
+
+#[cfg(test)]
+mod tests;

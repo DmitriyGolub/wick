@@ -1,0 +1,109 @@
+use std::path::Path;
+
+use serde_json::json;
+
+use super::*;
+
+fn rules(list: &[&str]) -> Vec<String> {
+    list.iter().map(|rule| (*rule).to_owned()).collect()
+}
+
+fn ask_mode() -> Permissions {
+    let deny: Vec<String> = DEFAULT_DENY.iter().map(|rule| (*rule).to_owned()).collect();
+    Permissions::new(Mode::Ask, &rules(&["bash(cargo test*)"]), &[], &deny)
+}
+
+const ROOT: &str = "/work/app";
+
+fn decide(permissions: &Permissions, tool: &str, arguments: &serde_json::Value) -> Decision {
+    permissions.decide(tool, arguments, Path::new(ROOT))
+}
+
+#[test]
+fn deny_beats_everything_even_yolo() {
+    let mut permissions = ask_mode();
+    permissions.mode = Mode::Yolo;
+    assert!(matches!(
+        decide(&permissions, "read", &json!({"path": "config/.env"})),
+        Decision::Deny(_)
+    ));
+}
+
+#[test]
+fn read_only_commands_pass_and_chains_are_judged_by_parts() {
+    let permissions = ask_mode();
+    assert_eq!(
+        decide(&permissions, "bash", &json!({"command": "git status -s"})),
+        Decision::Allow
+    );
+    assert_eq!(
+        decide(
+            &permissions,
+            "bash",
+            &json!({"command": "cargo test && ls"})
+        ),
+        Decision::Allow
+    );
+    assert_eq!(
+        decide(
+            &permissions,
+            "bash",
+            &json!({"command": "ls && rm -rf dist"})
+        ),
+        Decision::Ask
+    );
+    assert_eq!(
+        decide(&permissions, "bash", &json!({"command": "cat a > b"})),
+        Decision::Ask
+    );
+    assert_eq!(
+        decide(&permissions, "bash", &json!({"command": "find . -delete"})),
+        Decision::Ask
+    );
+}
+
+#[test]
+fn modes_set_defaults_for_edits() {
+    let mut permissions = ask_mode();
+    let edit = json!({"path": "src/main.rs"});
+    assert_eq!(decide(&permissions, "edit", &edit), Decision::Ask);
+    permissions.mode = Mode::AutoEdit;
+    assert_eq!(decide(&permissions, "edit", &edit), Decision::Allow);
+    permissions.mode = Mode::Plan;
+    assert!(matches!(
+        decide(&permissions, "edit", &edit),
+        Decision::Deny(_)
+    ));
+}
+
+#[test]
+fn writing_outside_the_project_always_asks() {
+    let mut permissions = ask_mode();
+    permissions.mode = Mode::Yolo;
+    assert_eq!(
+        decide(&permissions, "write", &json!({"path": "/etc/hosts"})),
+        Decision::Ask
+    );
+    assert_eq!(
+        decide(&permissions, "edit", &json!({"path": "../other/x"})),
+        Decision::Ask
+    );
+    assert_eq!(
+        decide(&permissions, "write", &json!({"path": "/work/app/x"})),
+        Decision::Allow
+    );
+}
+
+#[test]
+fn always_remembers_the_command_prefix() {
+    let mut permissions = ask_mode();
+    permissions.allow_always("bash", &json!({"command": "npm run build -- --watch"}));
+    assert_eq!(
+        decide(&permissions, "bash", &json!({"command": "npm run lint"})),
+        Decision::Allow
+    );
+    assert_eq!(
+        decide(&permissions, "bash", &json!({"command": "npm install x"})),
+        Decision::Ask
+    );
+}
