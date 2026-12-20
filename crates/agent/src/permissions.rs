@@ -260,7 +260,7 @@ impl Permissions {
         }
         let reads = matches!(tool, "read" | "grep" | "glob" | "agent" | "skill");
         let network = matches!(tool, "web_fetch" | "web_search");
-        let edits = matches!(tool, "edit" | "write" | "image_generate");
+        let edits = matches!(tool, "edit" | "write" | "image_generate" | "video_generate");
         match self.mode {
             _ if reads => Decision::Allow,
             Mode::Plan if edits => Decision::Deny("plan mode: no changes".into()),
@@ -378,7 +378,7 @@ fn target(tool: &str, arguments: &Value, root: &Path) -> String {
 }
 
 fn writes_outside(tool: &str, arguments: &Value, root: &Path) -> bool {
-    if !matches!(tool, "write" | "edit" | "image_generate") {
+    if !matches!(tool, "write" | "edit" | "image_generate" | "video_generate") {
         return false;
     }
     let raw = arguments["path"].as_str().unwrap_or_default();

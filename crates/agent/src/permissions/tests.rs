@@ -302,28 +302,23 @@ fn saved_keys_are_never_read_and_commands_on_them_ask() {
 }
 
 #[test]
-fn generating_an_image_is_a_write() {
-    let mut permissions = ask_mode();
-    let image = json!({"prompt": "a fox", "path": "art/fox.png"});
-    assert_eq!(
-        decide(&permissions, "image_generate", &image),
-        Decision::Ask
-    );
-    permissions.mode = Mode::AutoEdit;
-    assert_eq!(
-        decide(&permissions, "image_generate", &image),
-        Decision::Allow
-    );
-    let outside = json!({"prompt": "a fox", "path": "../fox.png"});
-    assert_eq!(
-        decide(&permissions, "image_generate", &outside),
-        Decision::Ask
-    );
-    permissions.mode = Mode::Plan;
-    assert!(matches!(
-        decide(&permissions, "image_generate", &image),
-        Decision::Deny(_)
-    ));
+fn generating_media_is_a_write() {
+    for tool in ["image_generate", "video_generate"] {
+        let mut permissions = ask_mode();
+        let media = json!({"prompt": "a fox", "path": "art/fox"});
+        assert_eq!(decide(&permissions, tool, &media), Decision::Ask);
+        permissions.mode = Mode::AutoEdit;
+        assert_eq!(decide(&permissions, tool, &media), Decision::Allow);
+        let outside = json!({"prompt": "a fox", "path": "../fox"});
+        assert_eq!(decide(&permissions, tool, &outside), Decision::Ask);
+        permissions.mode = Mode::Yolo;
+        assert_eq!(decide(&permissions, tool, &media), Decision::Allow);
+        permissions.mode = Mode::Plan;
+        assert!(matches!(
+            decide(&permissions, tool, &media),
+            Decision::Deny(_)
+        ));
+    }
 }
 
 #[test]
