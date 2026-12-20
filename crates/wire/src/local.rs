@@ -74,6 +74,25 @@ impl Client {
         response.body_mut().read_to_string().ok()
     }
 
+    /// The JSON answer to a POST with a JSON body, whatever its status, for APIs such as
+    /// Telegram's that explain errors in the body.
+    pub fn post_json(&self, url: &str, body: &Value, timeout: Duration) -> Result<Value, String> {
+        let mut response = self
+            .agent()
+            .post(url)
+            .config()
+            .timeout_global(Some(timeout))
+            .build()
+            .header("content-type", "application/json")
+            .send(body.to_string())
+            .map_err(|error| error.to_string())?;
+        let text = response
+            .body_mut()
+            .read_to_string()
+            .map_err(|error| error.to_string())?;
+        serde_json::from_str(&text).map_err(|_| format!("HTTP {}: not JSON", response.status()))
+    }
+
     /// The first local server that answers, checked port by port.
     pub fn find_local_server(&self) -> Option<LocalServer> {
         LOCAL_PORTS.iter().find_map(|port| {
