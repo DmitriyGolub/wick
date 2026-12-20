@@ -8,6 +8,9 @@ use super::{Agent, Host, ToolReply};
 use crate::bus::{AgentEvent, Answer};
 use crate::permissions::Decision;
 
+/// How much of an MCP call's arguments the one-line summary shows.
+const SUMMARY_CHARS: usize = 120;
+
 const CUT_BY_LIMIT: &str =
     "your reply was cut at the output token limit; call the tool again with shorter arguments";
 
@@ -120,6 +123,13 @@ pub fn summary(tool: &str, arguments: &Value) -> String {
             .filter_map(Value::as_str)
             .collect::<Vec<_>>()
             .join(", ");
+    }
+    if tool.starts_with("mcp__") {
+        let compact = arguments.to_string();
+        return match compact.char_indices().nth(SUMMARY_CHARS) {
+            Some((end, _)) => format!("{}…", &compact[..end]),
+            None => compact,
+        };
     }
     let key = match tool {
         "bash" => "command",

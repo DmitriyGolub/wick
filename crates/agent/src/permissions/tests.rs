@@ -162,3 +162,89 @@ fn reading_commands_that_write_run_or_touch_secrets_are_asked() {
     assert_eq!(command("cat .envrc.md"), Decision::Ask);
     assert_eq!(command("cat src/env.rs"), Decision::Allow);
 }
+
+#[test]
+fn mcp_tools_ask_in_ask_mode_and_pass_in_yolo() {
+    let mut permissions = ask_mode();
+    let arguments = json!({"query": "x"});
+    assert_eq!(
+        decide(&permissions, "mcp__docs__search", &arguments),
+        Decision::Ask
+    );
+    permissions.mode = Mode::AutoEdit;
+    assert_eq!(
+        decide(&permissions, "mcp__docs__search", &arguments),
+        Decision::Ask
+    );
+    permissions.mode = Mode::Yolo;
+    assert_eq!(
+        decide(&permissions, "mcp__docs__search", &arguments),
+        Decision::Allow
+    );
+}
+
+#[test]
+fn plan_mode_refuses_mcp_tools_unless_marked_read_only() {
+    let mut permissions = Permissions::new(Mode::Plan, &[], &[], &[]);
+    let arguments = json!({});
+    assert!(matches!(
+        decide(&permissions, "mcp__db__drop", &arguments),
+        Decision::Deny(_)
+    ));
+    permissions.set_read_only_tools(["mcp__db__select".to_owned()]);
+    assert_eq!(
+        decide(&permissions, "mcp__db__select", &arguments),
+        Decision::Ask
+    );
+    assert!(matches!(
+        decide(&permissions, "mcp__db__drop", &arguments),
+        Decision::Deny(_)
+    ));
+}
+
+#[test]
+fn mcp_rules_name_a_tool_a_server_or_a_pattern_of_arguments() {
+    let permissions = Permissions::new(
+        Mode::Ask,
+        &rules(&[
+            "mcp__docs",
+            "mcp.github.get_issue",
+            r#"mcp__github__search({"query":"repo:me/*})"#,
+        ]),
+        &[],
+        &rules(&["mcp__shell__*"]),
+    );
+    let any = json!({"a": 1});
+    assert_eq!(
+        decide(&permissions, "mcp__docs__search", &any),
+        Decision::Allow
+    );
+    assert_eq!(
+        decide(&permissions, "mcp__docsearch__find", &any),
+        Decision::Ask
+    );
+    assert_eq!(
+        decide(&permissions, "mcp__github__get_issue", &any),
+        Decision::Allow
+    );
+    assert_eq!(
+        decide(
+            &permissions,
+            "mcp__github__search",
+            &json!({"query": "repo:me/wick bug"})
+        ),
+        Decision::Allow
+    );
+    assert_eq!(
+        decide(
+            &permissions,
+            "mcp__github__search",
+            &json!({"query": "repo:other/x"})
+        ),
+        Decision::Ask
+    );
+    assert!(matches!(
+        decide(&permissions, "mcp__shell__run", &any),
+        Decision::Deny(_)
+    ));
+}
