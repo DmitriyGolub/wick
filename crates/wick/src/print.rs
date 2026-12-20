@@ -48,10 +48,10 @@ impl PrintHost {
         let body = text.trim_end_matches('\n');
         let trailing = text.len() - body.len();
         let mut stdout = std::io::stdout().lock();
-        if !self.in_answer {
+        if !self.in_answer && stdout.is_terminal() {
             let _ = write!(stdout, "{} ", self.out.paint(Color::Leaf, ANSWER_MARK));
-            self.in_answer = true;
         }
+        self.in_answer = true;
         if !body.is_empty() {
             let _ = stdout.write_all("\n".repeat(self.held_newlines).as_bytes());
             let _ = stdout.write_all(body.as_bytes());
