@@ -134,7 +134,7 @@ timeout_secs = 600          # one call, default
 
 A server that doesn't start in time is marked failed and wick goes on without it. `/status` shows every server. Esc stops a running call.
 
-A project's `.mcp.json` runs programs chosen by whoever wrote the repository, so wick reads it only for folders you list in your own config: `[mcp] trusted_projects = ["~/code/app"]`.
+A project's `.mcp.json` runs programs chosen by whoever wrote the repository, so wick reads it only in a folder you trust (see [Trusted folders](#trusted-folders)).
 
 ## Web
 
@@ -176,6 +176,21 @@ wick asks before anything that can change your project. Reading files and comman
 wick reads [Agent Skills](https://agentskills.io/specification): folders with a `SKILL.md`, the same ones Codex, Claude Code and other agents use. It looks in `.agents/skills`, `.wick/skills` and `.claude/skills` of the project, from the current folder up to the repository root, then in `~/.config/wick/skills`, `~/.agents/skills` and `~/.claude/skills`. A project skill wins over a home skill with the same name.
 
 The model sees only names and descriptions. It loads a skill's text with the `skill` tool and reads the files next to it on demand. `/skills` lists what was found, `/name text` starts a skill yourself.
+
+Custom slash commands work as skills you start yourself: Markdown files in `.claude/commands` of the project, `~/.config/wick/commands`, `~/.claude/commands` and `~/.codex/prompts`. `frontend/test.md` becomes `/frontend:test`. In the text, `$ARGUMENTS` is everything after the name and `$1` to `$9` single words. The header is optional and takes `description`, `argument-hint` and `allowed-tools`; a command with a `description` is offered to the model too. A skill wins over a command of the same name.
+
+A skill's `allowed-tools` (`Bash(git tag:*) Read`, in the Claude Code or Agent Skills spelling) lets those calls run without a question from the moment the skill is loaded to the end of the turn. It only answers questions the mode would ask: `deny` rules, plan mode, writes outside the project and commands without the sandbox stay as they are.
+
+### Trusted folders
+
+Project skills, commands and `.mcp.json` come from whoever wrote the repository. The first time wick starts in a project that has any, it asks whether you trust the folder, names what it found and remembers a yes for the whole repository. Until then they are skipped, and `wick -p` skips them with one line on stderr. You can also list folders in your config:
+
+```toml
+[trust]
+projects = ["~/code/app"]   # [mcp] trusted_projects still works too
+```
+
+Hooks never come from a project, trusted or not.
 
 ## Development
 

@@ -1,6 +1,6 @@
 //! A lenient reader for the YAML header of `SKILL.md`: top-level `key: value` pairs, quoted
-//! values, `|` and `>` blocks and plain values over several lines. Nested maps and lists are
-//! skipped. An unquoted value with a colon is taken whole, as the Agent Skills guide advises.
+//! values, `|` and `>` blocks, plain values over several lines and lists of `- item` lines,
+//! which come back one item per line. Nested maps are skipped. An unquoted value with a colon is taken whole, as the Agent Skills guide advises.
 
 use std::collections::HashMap;
 
@@ -49,9 +49,14 @@ fn fields(header: &[&str]) -> HashMap<String, String> {
         let Some((key, value)) = line.split_once(':') else {
             continue;
         };
+        let opens_block = value.trim().is_empty();
         let continuation: Vec<&str> = header[index..]
             .iter()
-            .take_while(|next| is_indented(next) || next.trim().is_empty())
+            .take_while(|next| {
+                is_indented(next)
+                    || next.trim().is_empty()
+                    || (opens_block && next.starts_with("- "))
+            })
             .copied()
             .collect();
         index += continuation.len();
@@ -76,7 +81,7 @@ fn value_of(first: &str, continuation: &[&str]) -> String {
         return quoted;
     }
     if first.is_empty() {
-        return String::new();
+        return list(continuation);
     }
     let mut value = without_comment(first).to_owned();
     for line in continuation.iter().map(|line| line.trim()) {
@@ -86,6 +91,16 @@ fn value_of(first: &str, continuation: &[&str]) -> String {
         }
     }
     value
+}
+
+/// The `- item` lines of a block list, one per line; empty for a nested map.
+fn list(lines: &[&str]) -> String {
+    lines
+        .iter()
+        .filter_map(|line| line.trim().strip_prefix("- "))
+        .map(|item| unquote(item.trim()).unwrap_or_else(|| item.trim().to_owned()))
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 fn literal(lines: &[&str]) -> String {
@@ -167,6 +182,15 @@ mod tests {
         assert_eq!(field(text, "notes"), "one\n  two");
         assert_eq!(field(text, "metadata"), "");
         assert_eq!(field(text, "long"), "starts here and goes on");
+    }
+
+    #[test]
+    fn reads_block_lists_indented_or_not() {
+        let text = "---\nallowed-tools:\n  - Read\n  - \"Bash(git add:*)\"\nflat:\n- one\n- two: x\n\
+                    name: after\n---\n";
+        assert_eq!(field(text, "allowed-tools"), "Read\nBash(git add:*)");
+        assert_eq!(field(text, "flat"), "one\ntwo: x");
+        assert_eq!(field(text, "name"), "after");
     }
 
     #[test]

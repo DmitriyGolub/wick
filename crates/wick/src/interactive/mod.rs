@@ -117,7 +117,7 @@ struct Interface {
 }
 
 pub fn run(options: &Options) -> ExitCode {
-    let (agent, skills, mcp, images) = match crate::run::prepare(options) {
+    let (agent, skills, mcp, images) = match crate::run::prepare(options, true) {
         Ok(prepared) => prepared,
         Err(message) => {
             eprintln!("wick: {message}");

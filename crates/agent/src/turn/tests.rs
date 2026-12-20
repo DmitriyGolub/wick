@@ -518,3 +518,27 @@ fn a_tool_added_between_turns_is_named_as_the_cache_miss() {
         ["cache miss: tool list changed (added mcp__docs__find)"]
     );
 }
+
+#[test]
+fn a_loaded_skill_allows_its_tools_for_the_rest_of_the_turn() {
+    let (address, server) = fake_model(vec![
+        tool_call_reply("skill", "{\"name\":\"release\"}"),
+        tool_call_reply("bash", "{\"command\":\"git tag v1\"}"),
+        text_reply("Tagged."),
+        tool_call_reply("bash", "{\"command\":\"git tag v2\"}"),
+        text_reply("Tagged again."),
+    ]);
+    let mut agent = agent(address, Mode::Ask);
+    agent
+        .permissions
+        .set_skill_rules([("release".to_owned(), vec!["bash(git tag*)".to_owned()])]);
+    let mut host = RecordingHost {
+        approvals: vec![],
+        answer: Answer::Yes,
+    };
+    agent.run_turn("release it", &mut host);
+    assert_eq!(host.approvals, Vec::<String>::new());
+    agent.run_turn("once more", &mut host);
+    assert_eq!(host.approvals, ["git tag v2"]);
+    server.join().unwrap();
+}

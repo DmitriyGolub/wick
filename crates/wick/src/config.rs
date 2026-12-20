@@ -32,6 +32,7 @@ pub struct Config {
     /// `[prices."openai/gpt-5.5"]` with `input`, `output`, `cached_input` and `cache_write`.
     pub prices: BTreeMap<String, crate::pricing::Price>,
     pub web: WebConfig,
+    pub trust: TrustConfig,
 }
 
 /// `[remote]`: the Telegram bot behind `/remote`.
@@ -103,12 +104,19 @@ impl Config {
     }
 }
 
+/// Project folders whose own skills, commands and `.mcp.json` wick may load. The list lives in
+/// the user config, so a cloned repository cannot trust itself.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct TrustConfig {
+    pub projects: Vec<String>,
+}
+
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(default)]
 pub struct McpConfig {
     pub servers: BTreeMap<String, McpServerConfig>,
-    /// Project folders whose `.mcp.json` wick may start. The list lives in the user config, so
-    /// a cloned repository cannot trust itself.
+    /// The older name of `[trust] projects`; both lists are read.
     pub trusted_projects: Vec<String>,
 }
 
@@ -304,7 +312,7 @@ impl Config {
                 let path = file
                     .strip_prefix("~/")
                     .map_or_else(|| PathBuf::from(file), |rest| home.join(rest));
-                if path.is_absolute() {
+                if path.has_root() {
                     Ok(path)
                 } else {
                     Err(format!(

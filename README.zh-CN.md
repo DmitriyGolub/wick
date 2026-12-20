@@ -134,7 +134,7 @@ timeout_secs = 600          # 单次调用，默认值
 
 没有按时启动的服务器会被标记为失败，wick 不等它继续工作。`/status` 列出所有服务器。Esc 中止正在进行的调用。
 
-项目里的 `.mcp.json` 会运行仓库作者选的程序，所以 wick 只在你自己的配置里列出的文件夹中读取它：`[mcp] trusted_projects = ["~/code/app"]`。
+项目里的 `.mcp.json` 会运行仓库作者选的程序，所以 wick 只在你信任的文件夹中读取它。第一次在带有自己的技能或 `.mcp.json` 的项目里启动时，wick 会询问是否信任该文件夹，并为整个仓库记住"是"。`wick -p` 不询问，直接跳过并在 stderr 输出一行。也可以在配置里列出文件夹：`[trust] projects = ["~/code/app"]`，旧的 `[mcp] trusted_projects` 仍然有效。
 
 ## 网页
 

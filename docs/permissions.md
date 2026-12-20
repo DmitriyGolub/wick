@@ -47,7 +47,7 @@ Order:
 
 1. A `deny` rule always wins, in every mode.
 2. Otherwise the last matching rule from `allow` and `ask` decides.
-3. Otherwise the mode decides.
+3. Otherwise the mode decides. If the mode would ask and a skill loaded in this turn lists the call in its `allowed-tools`, the call runs without asking.
 
 ## Command chains
 

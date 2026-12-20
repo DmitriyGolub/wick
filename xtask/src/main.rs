@@ -78,7 +78,7 @@ fn lints(root: &Path) -> Result<(), String> {
 }
 
 fn tests(root: &Path) -> Result<(), String> {
-    cargo(root, &["test", "--workspace", "--quiet"])
+    cargo(root, &["test", "--workspace", "--quiet", "--no-fail-fast"])
 }
 
 fn install_hooks(root: &Path) -> ExitCode {

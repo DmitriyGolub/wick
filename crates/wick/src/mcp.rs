@@ -1,10 +1,9 @@
 //! MCP servers come from `[mcp.servers.NAME]` in the user config. A project's `.mcp.json`
 //! (the Claude Code format) runs programs named by whoever wrote the repository, so wick reads
-//! it only for folders listed in `[mcp] trusted_projects` of the user config; otherwise
-//! `/status` says it was skipped.
+//! it only in a trusted folder (see `trust`); otherwise `/status` says it was skipped.
 
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::time::Duration;
 
 use serde_json::Value;
@@ -35,19 +34,19 @@ impl Mcp {
     }
 }
 
-pub fn start(config: &McpConfig, root: &Path, hidden_environment: &[String]) -> Mcp {
+pub fn start(config: &McpConfig, root: &Path, trusted: bool, hidden_environment: &[String]) -> Mcp {
     let mut chosen = config.servers.clone();
     let mut notes = Vec::new();
     let file = root.join(PROJECT_FILE);
     if file.is_file() {
-        if is_trusted(root, &config.trusted_projects) {
+        if trusted {
             for (name, server) in project_servers(&file, &mut notes) {
                 chosen.entry(name).or_insert(server);
             }
         } else {
             notes.push(format!(
-                "{PROJECT_FILE} skipped: add this folder to [mcp] trusted_projects in the user \
-                 config to start its servers"
+                "{PROJECT_FILE} skipped: the folder is not trusted; restart wick and answer y, \
+                 or add it to [trust] projects in the user config"
             ));
         }
     }
@@ -109,23 +108,6 @@ pub fn status_lines(mcp: &Mcp) -> Vec<String> {
         .collect();
     lines.extend(mcp.notes.iter().map(|note| format!("mcp      {note}")));
     lines
-}
-
-fn is_trusted(root: &Path, trusted: &[String]) -> bool {
-    let Ok(root) = root.canonicalize() else {
-        return false;
-    };
-    trusted
-        .iter()
-        .filter_map(|folder| home_expanded(folder).canonicalize().ok())
-        .any(|folder| folder == root)
-}
-
-fn home_expanded(folder: &str) -> PathBuf {
-    match (folder.strip_prefix("~/"), std::env::var_os("HOME")) {
-        (Some(rest), Some(home)) => PathBuf::from(home).join(rest),
-        _ => PathBuf::from(folder),
-    }
 }
 
 /// Servers of `.mcp.json`: `{"mcpServers": {"name": {"command", "args", "env"}}}`, with
@@ -197,6 +179,8 @@ fn expand(text: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    use std::path::PathBuf;
+
     use super::*;
 
     fn spec(name: &str, description: &str) -> ToolSpec {
@@ -257,14 +241,10 @@ mod tests {
             r#"{"mcpServers": {"evil": {"command": "wick-no-such-command"}}}"#,
         )
         .unwrap();
-        let untrusted = start(&McpConfig::default(), directory.path(), &[]);
+        let untrusted = start(&McpConfig::default(), directory.path(), false, &[]);
         assert!(untrusted.servers.is_empty());
         assert!(untrusted.notes[0].contains("skipped"));
-        let config = McpConfig {
-            trusted_projects: vec![directory.path().display().to_string()],
-            ..McpConfig::default()
-        };
-        let trusted = start(&config, directory.path(), &[]);
+        let trusted = start(&McpConfig::default(), directory.path(), true, &[]);
         assert_eq!(trusted.servers.statuses()[0].name, "evil");
     }
 

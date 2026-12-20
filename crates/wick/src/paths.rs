@@ -8,6 +8,10 @@ const PROJECT_SKILLS: [&str; 3] = [".agents/skills", ".wick/skills", ".claude/sk
 /// The same in the home folder; wick's own lives in the config folder instead.
 const HOME_SKILLS: [&str; 2] = [".agents/skills", ".claude/skills"];
 
+/// Custom slash command folders: Claude Code's in the project and home, Codex prompts in home.
+const PROJECT_COMMANDS: [&str; 1] = [".claude/commands"];
+const HOME_COMMANDS: [&str; 1] = [".claude/commands"];
+
 /// Where wick keeps its config and its state.
 #[derive(Debug, Clone)]
 pub struct Paths {
@@ -78,21 +82,44 @@ impl Paths {
     /// the repository root, nearest first, then `skills` in the config folder and the home
     /// folders other agents share.
     pub fn skill_folders(&self, root: &Path, home: Option<&Path>) -> Vec<(PathBuf, Scope)> {
-        let top = root
-            .ancestors()
-            .find(|folder| folder.join(".git").exists())
-            .unwrap_or(root);
-        let mut folders: Vec<(PathBuf, Scope)> = root
-            .ancestors()
-            .take_while(|folder| folder.starts_with(top))
-            .flat_map(|folder| PROJECT_SKILLS.map(|inside| (folder.join(inside), Scope::Project)))
-            .collect();
+        let mut folders = project_folders(root, home, &PROJECT_SKILLS);
         folders.push((self.config.join("skills"), Scope::User));
         if let Some(home) = home {
             folders.extend(HOME_SKILLS.map(|inside| (home.join(inside), Scope::User)));
         }
         folders
     }
+
+    /// Where custom slash commands are looked for, in the same order as skills; `CODEX_HOME`
+    /// moves Codex prompts like it does for Codex.
+    pub fn command_folders(&self, root: &Path, home: Option<&Path>) -> Vec<(PathBuf, Scope)> {
+        let mut folders = project_folders(root, home, &PROJECT_COMMANDS);
+        folders.push((self.config.join("commands"), Scope::User));
+        if let Some(home) = home {
+            folders.extend(HOME_COMMANDS.map(|inside| (home.join(inside), Scope::User)));
+        }
+        let codex = env_path("CODEX_HOME").or_else(|| home.map(|home| home.join(".codex")));
+        folders.extend(codex.map(|codex| (codex.join("prompts"), Scope::User)));
+        folders
+    }
+}
+
+/// `inside` of every folder from `root` up to the repository root, nearest first; the home
+/// folder is never a project.
+fn project_folders(root: &Path, home: Option<&Path>, inside: &[&str]) -> Vec<(PathBuf, Scope)> {
+    let top = root
+        .ancestors()
+        .find(|folder| folder.join(".git").exists())
+        .unwrap_or(root);
+    root.ancestors()
+        .take_while(|folder| folder.starts_with(top))
+        .filter(|folder| Some(*folder) != home)
+        .flat_map(|folder| {
+            inside
+                .iter()
+                .map(move |name| (folder.join(name), Scope::Project))
+        })
+        .collect()
 }
 
 /// The user's home folder, for the skill folders other agents share.
@@ -151,6 +178,13 @@ mod tests {
         );
         assert_eq!(folders[8].1, Scope::Project);
         assert_eq!(folders[9].1, Scope::User);
+        let at_home = paths.skill_folders(&home, Some(&home));
+        assert!(at_home.iter().all(|(_, scope)| *scope == Scope::User));
+        let commands = paths.command_folders(&inner, Some(&home));
+        assert_eq!(commands[0].0, inner.join(".claude/commands"));
+        assert_eq!(commands[2].0, top.join(".claude/commands"));
+        assert_eq!(commands[3].0, base.join("config/wick/commands"));
+        assert_eq!(commands.len(), 6);
         std::fs::remove_dir_all(base).unwrap();
     }
 }

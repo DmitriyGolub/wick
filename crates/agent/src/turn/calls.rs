@@ -143,6 +143,12 @@ fn run_alone(agent: &mut Agent, host: &mut dyn Host, ready: Ready) -> ToolReply 
 
 /// Ends a call that ran: tells the host, runs the `PostToolUse` hooks and adds their context.
 pub fn finish(agent: &mut Agent, host: &mut dyn Host, ready: Ready, reply: ToolReply) -> ToolReply {
+    if ready.name == "skill"
+        && !reply.is_error
+        && let Some(name) = ready.arguments["name"].as_str()
+    {
+        agent.permissions.activate_skill(name);
+    }
     host.event(AgentEvent::ToolEnd {
         id: ready.id.clone(),
         is_error: reply.is_error,

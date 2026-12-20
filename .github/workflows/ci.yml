@@ -4,6 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
 
 jobs:
   check:
@@ -24,6 +25,34 @@ jobs:
         run: rustup show active-toolchain || rustup toolchain install
       - uses: Swatinem/rust-cache@v2
       - run: cargo xtask check
+
+  sandbox:
+    name: bash sandbox (bubblewrap)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out (the repository uses SHA-256 object ids)
+        run: |
+          git init --object-format=sha256 .
+          git remote add origin "https://github.com/${{ github.repository }}.git"
+          git fetch --depth 1 origin "${{ github.sha }}"
+          git checkout --detach FETCH_HEAD
+      - name: Install bubblewrap and nc
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq bubblewrap netcat-openbsd
+      - name: Let unprivileged user namespaces through AppArmor (Ubuntu 24.04)
+        run: |
+          if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          fi
+          bwrap --ro-bind / / --unshare-net true
+      - name: Install the toolchain from rust-toolchain.toml
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: sandbox
+      - name: Sandbox tests, the ones that need bwrap included
+        run: cargo test --locked --package wick-tools sandbox -- --include-ignored
 
   dependencies:
     runs-on: ubuntu-latest
