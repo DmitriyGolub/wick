@@ -3,7 +3,7 @@
 mod glob;
 mod mcp;
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use serde_json::Value;
@@ -63,6 +63,9 @@ pub struct Permissions {
     ordered: Vec<(Kind, Rule)>,
     /// MCP tools whose server says they only read.
     read_only: BTreeSet<String>,
+    /// `allowed-tools` of every skill by name, and the rules of the skills active this turn.
+    skill_rules: BTreeMap<String, Vec<Rule>>,
+    active_skills: Vec<Rule>,
 }
 
 /// Notes wick adds before a prompt; they start with `[wick: ` and are not shown as prompts.
@@ -147,7 +150,36 @@ impl Permissions {
             deny: parse_all(deny),
             ordered,
             read_only: BTreeSet::new(),
+            skill_rules: BTreeMap::new(),
+            active_skills: Vec::new(),
         }
+    }
+
+    /// The `allowed-tools` rules of each skill, used once the skill is started.
+    pub fn set_skill_rules(&mut self, skills: impl IntoIterator<Item = (String, Vec<String>)>) {
+        self.skill_rules = skills
+            .into_iter()
+            .map(|(name, rules)| (name, rules.iter().filter_map(|rule| parse(rule)).collect()))
+            .collect();
+    }
+
+    /// Until the turn ends, calls the skill's `allowed-tools` match run without a question. They
+    /// only stand in for a question the mode would ask: denials, plan mode, writes outside the
+    /// project and commands without the sandbox stay as they are.
+    pub fn activate_skill(&mut self, name: &str) {
+        if let Some(rules) = self.skill_rules.get(name) {
+            self.active_skills.extend(rules.iter().cloned());
+        }
+    }
+
+    pub fn end_skills(&mut self) {
+        self.active_skills.clear();
+    }
+
+    fn skill_allows(&self, tool: &str, target: &str) -> bool {
+        self.active_skills
+            .iter()
+            .any(|rule| matches(rule, tool, target))
     }
 
     /// Adds `tool(prefix*)` for the rest of the session after the user answered "always".
@@ -190,7 +222,10 @@ impl Permissions {
         if let Some(kind) = self.last_match(tool, &target) {
             return decision(kind);
         }
-        self.by_mode(tool)
+        match self.by_mode(tool) {
+            Decision::Ask if self.skill_allows(tool, &target) => Decision::Allow,
+            other => other,
+        }
     }
 
     /// A call over several files is as strict as its strictest file.
@@ -224,6 +259,7 @@ impl Permissions {
                 Some(kind) => decision(kind),
                 None if self.mode == Mode::Yolo || is_read_only(&part) => Decision::Allow,
                 None if self.mode == Mode::Plan => return Decision::Deny(PLAN_COMMANDS.into()),
+                None if self.skill_allows("bash", &part) => Decision::Allow,
                 None => Decision::Ask,
             };
             if part_decision == Decision::Ask {

@@ -135,6 +135,9 @@ impl Agent {
                 let _ = session.rewind(before);
             }
         }
+        if !self.subagent {
+            self.permissions.end_skills();
+        }
         let elapsed_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
         turn_usage.add(self.usage.since(usage_before).since(turn_usage));
         host.event(AgentEvent::TurnEnd {

@@ -47,7 +47,12 @@ pub fn print_mode(options: &Options) -> ExitCode {
                 });
             }
             match skills.user_note(prompt.trim()) {
-                Some(Ok(note)) => content.push(wick_wire::ContentBlock::Text { text: note }),
+                Some(Ok(note)) => {
+                    if let Some(skill) = skills.started_by(prompt.trim()) {
+                        agent.permissions.activate_skill(&skill.name);
+                    }
+                    content.push(wick_wire::ContentBlock::Text { text: note });
+                }
                 Some(Err(problem)) => {
                     eprintln!("wick: {problem}");
                     return ExitCode::from(EXIT_USAGE);
@@ -124,6 +129,7 @@ pub fn prepare(
         usage: Usage::default(),
         hooks,
     };
+    agent.permissions.set_skill_rules(skills.allowed_tools());
     resume(&mut agent, options.resume.as_ref())?;
     let source = if agent.history.is_empty() {
         "startup"

@@ -85,6 +85,12 @@ fn run_one(agent: &mut Agent, host: &mut dyn Host, call: &PendingCall) -> ToolRe
         summary: summary.clone(),
     });
     let reply = execute(agent, host, &call.name, &arguments, &summary);
+    if call.name == "skill"
+        && !reply.is_error
+        && let Some(name) = arguments["name"].as_str()
+    {
+        agent.permissions.activate_skill(name);
+    }
     host.event(AgentEvent::ToolEnd {
         id: call.id.clone(),
         is_error: reply.is_error,

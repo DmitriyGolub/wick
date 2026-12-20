@@ -1,6 +1,7 @@
 //! Agent Skills (agentskills.io): folders with a `SKILL.md`. Only names and descriptions go into
 //! the system prompt; the body is loaded by the `skill` tool or by the user's `/name`.
 
+mod allowed;
 mod frontmatter;
 
 use std::collections::HashSet;
@@ -38,6 +39,8 @@ pub struct Skill {
     pub model_invocable: bool,
     /// `user-invocable: false` hides the skill from `/name`.
     pub user_invocable: bool,
+    /// `allowed-tools` as wick permission rules, allowed without a question while it is active.
+    pub allowed_tools: Vec<String>,
 }
 
 impl Skill {
@@ -90,6 +93,21 @@ impl Skills {
                 .warnings
                 .push(format!("{} skipped: {problem}", location.display())),
         }
+    }
+
+    /// The skill a line `/name arguments` starts, if the user may start it.
+    pub fn started_by(&self, line: &str) -> Option<&Skill> {
+        let command = line.strip_prefix('/')?;
+        let name = command.split(char::is_whitespace).next().unwrap_or(command);
+        self.find(name).filter(|skill| skill.user_invocable)
+    }
+
+    /// Every skill's `allowed-tools`, for the permissions of the session.
+    pub fn allowed_tools(&self) -> impl Iterator<Item = (String, Vec<String>)> + '_ {
+        self.list
+            .iter()
+            .filter(|skill| !skill.allowed_tools.is_empty())
+            .map(|skill| (skill.name.clone(), skill.allowed_tools.clone()))
     }
 
     pub fn find(&self, name: &str) -> Option<&Skill> {
@@ -155,11 +173,11 @@ impl Skills {
     /// For a line `/name arguments` that names a skill the user may start: the note with its
     /// instructions to send before the line, or why it can't be loaded.
     pub fn user_note(&self, line: &str) -> Option<Result<String, String>> {
-        let command = line.strip_prefix('/')?;
-        let (name, arguments) = command
+        let skill = self.started_by(line)?;
+        let name = &skill.name;
+        let arguments = line
             .split_once(char::is_whitespace)
-            .unwrap_or((command, ""));
-        let skill = self.find(name).filter(|skill| skill.user_invocable)?;
+            .map_or("", |(_, arguments)| arguments);
         Some(activate(skill, arguments.trim()).map(|content| {
             format!("[wick: the user started the skill {name}; follow it]\n{content}\n\n")
         }))
@@ -273,6 +291,7 @@ fn read_skill(location: &Path, scope: Scope) -> Result<(Skill, Vec<String>), Str
         scope,
         model_invocable: field("disable-model-invocation").as_deref() != Some("true"),
         user_invocable: field("user-invocable").as_deref() != Some("false"),
+        allowed_tools: allowed::rules(&field("allowed-tools").unwrap_or_default()),
     };
     Ok((skill, warnings))
 }

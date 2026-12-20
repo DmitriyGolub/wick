@@ -169,3 +169,25 @@ fn user_only_skills_are_refused_to_the_model_and_started_by_slash() {
     assert!(skills.user_note("/quiet").is_none());
     assert!(skills.user_note("/help").is_none());
 }
+
+#[test]
+fn reads_allowed_tools_as_permission_rules() {
+    let directory = tempfile::tempdir().unwrap();
+    write_skill(
+        directory.path(),
+        "release",
+        "description: Cut a release\nallowed-tools: Bash(git tag:*), Read\nuser-invocable: true",
+        "Tag it",
+    );
+    let skills = Skills::discover(&[(directory.path().to_path_buf(), Scope::User)]);
+    let release = skills.started_by("/release v2").unwrap();
+    assert_eq!(release.allowed_tools, ["bash(git tag*)", "read"]);
+    assert_eq!(
+        skills.allowed_tools().collect::<Vec<_>>(),
+        [(
+            "release".to_owned(),
+            vec!["bash(git tag*)".to_owned(), "read".to_owned()]
+        )]
+    );
+    assert!(skills.started_by("/nothing").is_none());
+}

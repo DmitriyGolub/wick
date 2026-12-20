@@ -1,5 +1,7 @@
 //! `/skills` and `/name`: the skills found at the start of the session.
 
+use std::fmt::Write;
+
 use wick_tools::{Scope, Skill};
 
 use super::Interface;
@@ -27,6 +29,13 @@ pub fn start(interface: &mut Interface, line: &str) -> bool {
     match interface.skills.user_note(line) {
         None => false,
         Some(Ok(note)) => {
+            let started = interface
+                .skills
+                .started_by(line)
+                .map(|skill| skill.name.clone());
+            if let (Some(name), Some(session)) = (started, interface.session.as_mut()) {
+                session.agent.permissions.activate_skill(&name);
+            }
             interface.send(line, Some(note));
             true
         }
@@ -48,6 +57,9 @@ fn details(skill: &Skill) -> String {
     }
     if !skill.user_invocable {
         text.push_str(" · only the model");
+    }
+    if !skill.allowed_tools.is_empty() {
+        let _ = write!(text, " · allows {}", skill.allowed_tools.join(", "));
     }
     text
 }

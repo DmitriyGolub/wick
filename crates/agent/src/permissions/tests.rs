@@ -377,3 +377,59 @@ fn domain_rules_allow_and_deny_hosts_and_subdomains() {
     assert_eq!(fetch("https://gist.github.com/a"), Decision::Ask);
     assert!(matches!(fetch("http://evil.example/x"), Decision::Deny(_)));
 }
+
+#[test]
+fn an_active_skill_allows_its_tools_until_the_turn_ends() {
+    let mut permissions = ask_mode();
+    permissions.set_skill_rules([(
+        "release".to_owned(),
+        rules(&["bash(git tag*)", "edit(CHANGELOG.md)", "read(**)"]),
+    )]);
+    let tag = json!({"command": "git tag v1"});
+    let changelog = json!({"path": "CHANGELOG.md"});
+    assert_eq!(decide(&permissions, "bash", &tag), Decision::Ask);
+    permissions.activate_skill("release");
+    assert_eq!(decide(&permissions, "bash", &tag), Decision::Allow);
+    assert_eq!(decide(&permissions, "edit", &changelog), Decision::Allow);
+    assert_eq!(
+        decide(
+            &permissions,
+            "bash",
+            &json!({"command": "git tag v1 && rm -rf x"})
+        ),
+        Decision::Ask
+    );
+    assert_eq!(
+        decide(&permissions, "edit", &json!({"path": "/etc/hosts"})),
+        Decision::Ask
+    );
+    assert_eq!(
+        decide(
+            &permissions,
+            "bash",
+            &json!({"command": "git tag v1", "unsandboxed": true})
+        ),
+        Decision::Ask
+    );
+    assert!(matches!(
+        decide(&permissions, "read", &json!({"path": ".env"})),
+        Decision::Deny(_)
+    ));
+    permissions.end_skills();
+    assert_eq!(decide(&permissions, "bash", &tag), Decision::Ask);
+}
+
+#[test]
+fn an_active_skill_never_widens_plan_mode() {
+    let mut permissions = Permissions::new(Mode::Plan, &[], &[], &[]);
+    permissions.set_skill_rules([("fix".to_owned(), rules(&["edit", "bash(make*)"]))]);
+    permissions.activate_skill("fix");
+    assert!(matches!(
+        decide(&permissions, "edit", &json!({"path": "src/main.rs"})),
+        Decision::Deny(_)
+    ));
+    assert!(matches!(
+        decide(&permissions, "bash", &json!({"command": "make"})),
+        Decision::Deny(_)
+    ));
+}
