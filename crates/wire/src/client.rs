@@ -98,7 +98,7 @@ fn run_chat(
     }
     let response = request
         .send(body.to_string())
-        .map_err(|error| network_error(&error))?;
+        .map_err(|error| network_error(&error, &endpoint.base_url))?;
     let status = response.status().as_u16();
     if status >= 400 {
         let retry_after = retry_after_ms(response.headers());
@@ -142,8 +142,17 @@ fn transient(message: String, retry_after_ms: Option<u64>) -> WireError {
     }
 }
 
-fn network_error(error: &ureq::Error) -> WireError {
-    transient(format!("network: {error}"), None)
+/// A refused connection means nothing listens there: waiting will not help, so it is not
+/// retried, and the message names the address.
+fn network_error(error: &ureq::Error, base_url: &str) -> WireError {
+    let text = error.to_string();
+    if text.to_ascii_lowercase().contains("connection refused") {
+        return permanent(
+            format!("nothing answers at {base_url}"),
+            "start the model server, or pick another model with /model",
+        );
+    }
+    transient(format!("network ({base_url}): {text}"), None)
 }
 
 fn retry_after_ms(headers: &ureq::http::HeaderMap) -> Option<u64> {
