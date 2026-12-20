@@ -62,15 +62,7 @@ fn failed(reason: String) -> Ran {
 }
 
 fn shell(command: &str, project: &Path) -> Command {
-    let mut shell = if cfg!(windows) {
-        let mut shell = Command::new("powershell");
-        shell.args(["-NoProfile", "-Command", command]);
-        shell
-    } else {
-        let mut shell = Command::new("sh");
-        shell.args(["-c", command]);
-        shell
-    };
+    let mut shell = wick_tools::shell(command);
     shell
         .current_dir(project)
         .env("CLAUDE_PROJECT_DIR", project)
@@ -109,29 +101,18 @@ fn wait(child: &mut Child, timeout: Duration, cancel: &AtomicBool) -> Exit {
                     .map_or_else(|| Exit::Failed("killed by a signal".into()), Exit::Code);
             }
             Ok(None) if cancel.load(Ordering::Relaxed) => {
-                kill_group(child);
+                wick_tools::kill_group(child);
                 return Exit::Failed("stopped by the user".into());
             }
             Ok(None) if started.elapsed() < timeout => std::thread::sleep(POLL),
             Ok(None) => {
-                kill_group(child);
+                wick_tools::kill_group(child);
                 return Exit::TimedOut;
             }
             Err(error) => {
-                kill_group(child);
+                wick_tools::kill_group(child);
                 return Exit::Failed(error.to_string());
             }
         }
     }
-}
-
-/// Kills the hook and everything it started, so no pipe stays open behind it.
-fn kill_group(child: &mut Child) {
-    #[cfg(unix)]
-    {
-        let group = format!("-{}", child.id());
-        let _ = Command::new("kill").args(["-KILL", "--", &group]).status();
-    }
-    let _ = child.kill();
-    let _ = child.wait();
 }

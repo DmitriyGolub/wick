@@ -50,7 +50,7 @@ impl Job {
 
     fn stop(&mut self) {
         if self.state() == "running" {
-            crate::bash::kill_group(&mut self.child);
+            crate::kill_group(&mut self.child);
             self.ending = Some("stopped".to_owned());
         }
     }
@@ -72,7 +72,7 @@ impl Jobs {
         let file = File::create(&log)
             .map_err(|error| format!("cannot create {}: {error}", log.display()))?;
         let errors = file.try_clone().map_err(|error| error.to_string())?;
-        crate::remove_secrets(&mut shell);
+        crate::process::remove_secrets(&mut shell);
         shell
             .stdin(Stdio::null())
             .stdout(Stdio::from(file))

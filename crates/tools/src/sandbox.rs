@@ -125,7 +125,7 @@ pub(crate) struct Launch {
 pub(crate) fn launch(script: &str, cwd: &Path, context: &ToolContext, escalated: bool) -> Launch {
     if escalated || context.sandbox.mode == SandboxMode::Off {
         return Launch {
-            command: plain(script),
+            command: crate::shell(script),
             confinement: Confinement::Off,
         };
     }
@@ -137,7 +137,7 @@ pub(crate) fn launch(script: &str, cwd: &Path, context: &ToolContext, escalated:
 fn confined(script: &str, _cwd: &Path, grants: &Grants, network: bool) -> Launch {
     if !Path::new(seatbelt::PROGRAM).exists() {
         return Launch {
-            command: plain(script),
+            command: crate::shell(script),
             confinement: Confinement::Unavailable(format!("{} is missing", seatbelt::PROGRAM)),
         };
     }
@@ -159,7 +159,7 @@ fn confined(script: &str, cwd: &Path, grants: &Grants, network: bool) -> Launch 
             }
         }
         Err(reason) => Launch {
-            command: plain(script),
+            command: crate::shell(script),
             confinement: Confinement::Unavailable(reason),
         },
     }
@@ -168,20 +168,8 @@ fn confined(script: &str, cwd: &Path, grants: &Grants, network: bool) -> Launch 
 #[cfg(not(any(target_os = "macos", target_os = "linux")))]
 fn confined(script: &str, _cwd: &Path, _grants: &Grants, _network: bool) -> Launch {
     Launch {
-        command: plain(script),
+        command: crate::shell(script),
         confinement: Confinement::Unavailable("there is no sandbox for this system yet".into()),
-    }
-}
-
-pub(crate) fn plain(script: &str) -> Command {
-    if cfg!(windows) {
-        let mut shell = Command::new("powershell");
-        shell.args(["-NoProfile", "-Command", script]);
-        shell
-    } else {
-        let mut shell = Command::new("sh");
-        shell.args(["-c", script]);
-        shell
     }
 }
 

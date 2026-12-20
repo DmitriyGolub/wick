@@ -198,7 +198,7 @@ impl Connection {
             }
             std::thread::sleep(POLL);
         }
-        kill_group(&mut child);
+        wick_tools::kill_group(&mut child);
     }
 
     fn send(&self, message: &RpcMessage) -> Result<(), String> {
@@ -292,14 +292,4 @@ fn write_line(writer: &Writer, line: &str) -> Result<(), String> {
         .and_then(|()| pipe.write_all(b"\n"))
         .and_then(|()| pipe.flush())
         .map_err(|error| format!("cannot write to the server: {error}"))
-}
-
-fn kill_group(child: &mut Child) {
-    #[cfg(unix)]
-    {
-        let group = format!("-{}", child.id());
-        let _ = Command::new("kill").args(["-KILL", "--", &group]).status();
-    }
-    let _ = child.kill();
-    let _ = child.wait();
 }

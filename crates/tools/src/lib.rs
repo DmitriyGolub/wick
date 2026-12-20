@@ -11,6 +11,7 @@ mod image;
 mod jobs;
 mod media;
 mod output;
+mod process;
 mod read;
 mod sandbox;
 mod skills;
@@ -20,16 +21,17 @@ mod video;
 mod web;
 mod write;
 
-pub use context::{Limits, ToolContext};
+pub use context::ToolContext;
 pub use glob::project_files;
 pub use image::{NAME as IMAGE_TOOL, spec as image_spec};
 pub use jobs::Jobs;
 pub use media::{Media, approval_note, is_media_tool};
 pub use output::shorten;
+pub use process::{kill_group, shell};
 pub use sandbox::{Sandbox, SandboxMode, blocked_reason};
 pub use skills::{Kind as SkillKind, Scope, Skill, Skills};
 pub use spec::specs;
-pub use undo::{Checkpoints, Plan};
+pub use undo::Checkpoints;
 pub use video::NAME as VIDEO_TOOL;
 pub use web::{Backend, SearchSettings, Web, WebSettings};
 
@@ -67,26 +69,6 @@ pub fn slashed(path: &std::path::Path) -> String {
         text.replace('\\', "/")
     } else {
         text
-    }
-}
-
-const SECRET_SUFFIXES: &[&str] = &[
-    "_API_KEY",
-    "_ACCESS_KEY",
-    "_TOKEN",
-    "_SECRET",
-    "_PASSWORD",
-    "_CREDENTIALS",
-];
-
-/// Keeps wick's own keys away from the programs it starts: shell commands, MCP servers, hooks.
-/// Variables set on `command` after this call still reach it.
-pub fn remove_secrets(command: &mut std::process::Command) {
-    for (name, _) in std::env::vars_os() {
-        let upper = name.to_string_lossy().to_ascii_uppercase();
-        if SECRET_SUFFIXES.iter().any(|suffix| upper.ends_with(suffix)) {
-            command.env_remove(name);
-        }
     }
 }
 

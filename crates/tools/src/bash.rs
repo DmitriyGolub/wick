@@ -101,7 +101,7 @@ enum Ending {
 }
 
 fn shell(mut shell: Command) -> Command {
-    crate::remove_secrets(&mut shell);
+    crate::process::remove_secrets(&mut shell);
     shell
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -154,7 +154,7 @@ fn wait(
             std::thread::sleep(POLL);
             continue;
         };
-        kill_group(child);
+        crate::kill_group(child);
         return ending;
     }
 }
@@ -216,16 +216,6 @@ fn stop_leftovers(child: &Child) -> bool {
         let _ = child;
         false
     }
-}
-
-pub(crate) fn kill_group(child: &mut Child) {
-    #[cfg(unix)]
-    {
-        let group = format!("-{}", child.id());
-        let _ = Command::new("kill").args(["-KILL", "--", &group]).status();
-    }
-    let _ = child.kill();
-    let _ = child.wait();
 }
 
 fn report(output: &str, ending: &Ending, context: &ToolContext) -> ToolOutput {
