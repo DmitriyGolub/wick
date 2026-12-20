@@ -78,6 +78,7 @@ impl Paths {
         let mut folders: Vec<(PathBuf, Scope)> = root
             .ancestors()
             .take_while(|folder| folder.starts_with(top))
+            .filter(|folder| Some(*folder) != home)
             .flat_map(|folder| PROJECT_SKILLS.map(|inside| (folder.join(inside), Scope::Project)))
             .collect();
         folders.push((self.config.join("skills"), Scope::User));
@@ -144,6 +145,8 @@ mod tests {
         );
         assert_eq!(folders[8].1, Scope::Project);
         assert_eq!(folders[9].1, Scope::User);
+        let at_home = paths.skill_folders(&home, Some(&home));
+        assert!(at_home.iter().all(|(_, scope)| *scope == Scope::User));
         std::fs::remove_dir_all(base).unwrap();
     }
 }

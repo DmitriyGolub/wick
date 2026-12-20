@@ -15,10 +15,10 @@ use wick_wire::{Client, Usage, WireError};
 
 use crate::cli::{Options, Resume};
 use crate::config::Config;
-use crate::paths::{Paths, home, project_key};
+use crate::paths::{Paths, project_key};
 use crate::pricing::{Price, Spend};
 use crate::print::PrintHost;
-use crate::{auth, clock, config, images, pricing, providers};
+use crate::{auth, clock, config, images, pricing, providers, trust};
 
 pub type Images = Option<Arc<wick_wire::ImageBackend>>;
 
@@ -30,7 +30,7 @@ pub fn print_mode(options: &Options) -> ExitCode {
     if options.resume == Some(Resume::Choose(None)) {
         return list_for_print();
     }
-    match prepare(options) {
+    match prepare(options, false) {
         Ok((mut agent, skills, mcp, images)) => {
             let cancel = Arc::clone(&agent.cancel);
             watch_ctrl_c(cancel);
@@ -83,8 +83,12 @@ fn price_in_background(agent: &Agent) -> std::thread::JoinHandle<Option<Price>> 
 }
 
 /// The agent for this session, the skills found for it, the MCP servers starting in the
-/// background and where images are made, if anywhere.
-pub fn prepare(options: &Options) -> Result<(Agent, Arc<Skills>, crate::mcp::Mcp, Images), String> {
+/// background and where images are made, if anywhere. `interactive` lets it ask whether to
+/// trust the project's own files.
+pub fn prepare(
+    options: &Options,
+    interactive: bool,
+) -> Result<(Agent, Arc<Skills>, crate::mcp::Mcp, Images), String> {
     let paths = Paths::detect();
     let config = config::load(&paths.config_file())?;
     let client = Client::new();
@@ -95,7 +99,7 @@ pub fn prepare(options: &Options) -> Result<(Agent, Arc<Skills>, crate::mcp::Mcp
     config.effort()?;
     let environment = Environment::detect(root.clone(), clock::today());
     let session = open_session(&root, &target.model)?;
-    let skills = Skills::discover(&paths.skill_folders(&root, home().as_deref()));
+    let (skills, trusted) = trust::skills(&root, &config, &paths, interactive);
     let mut tools = wick_tools::specs();
     tools.extend(Web::new(web_settings(&config)?).specs());
     tools.push(wick_agent::turn::subagent::spec());
@@ -130,6 +134,7 @@ pub fn prepare(options: &Options) -> Result<(Agent, Arc<Skills>, crate::mcp::Mcp
     let mcp = crate::mcp::start(
         &config.mcp,
         &agent.root,
+        trusted,
         &crate::providers::key_variables(&config),
     );
     Ok((agent, Arc::new(skills), mcp, images))

@@ -117,7 +117,7 @@ timeout_secs = 600          # one call, default
 
 A server that doesn't start in time is marked failed and wick goes on without it. `/status` shows every server. Esc stops a running call.
 
-A project's `.mcp.json` runs programs chosen by whoever wrote the repository, so wick reads it only for folders you list in your own config: `[mcp] trusted_projects = ["~/code/app"]`.
+A project's `.mcp.json` runs programs chosen by whoever wrote the repository, so wick reads it only in a folder you trust (see [Trusted folders](#trusted-folders)).
 
 ## Permissions
 
@@ -128,6 +128,17 @@ wick asks before anything that can change your project. Reading files and comman
 wick reads [Agent Skills](https://agentskills.io/specification): folders with a `SKILL.md`, the same ones Codex, Claude Code and other agents use. It looks in `.agents/skills`, `.wick/skills` and `.claude/skills` of the project, from the current folder up to the repository root, then in `~/.config/wick/skills`, `~/.agents/skills` and `~/.claude/skills`. A project skill wins over a home skill with the same name.
 
 The model sees only names and descriptions. It loads a skill's text with the `skill` tool and reads the files next to it on demand. `/skills` lists what was found, `/name text` starts a skill yourself.
+
+### Trusted folders
+
+Project skills and `.mcp.json` come from whoever wrote the repository. The first time wick starts in a project that has any, it asks whether you trust the folder, names what it found and remembers a yes for the whole repository. Until then they are skipped, and `wick -p` skips them with one line on stderr. You can also list folders in your config:
+
+```toml
+[trust]
+projects = ["~/code/app"]   # [mcp] trusted_projects still works too
+```
+
+Hooks never come from a project, trusted or not.
 
 ## Development
 
