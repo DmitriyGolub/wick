@@ -21,10 +21,10 @@ pub fn run(arguments: &Value, context: &ToolContext) -> ToolOutput {
         Err(error) => return ToolOutput::error(error),
     };
     let mut files: Vec<(SystemTime, String)> = WalkBuilder::new(&base)
-        .overrides(filter)
         .build()
         .flatten()
         .filter(|entry| entry.path().is_file())
+        .filter(|entry| filter.matched(entry.path(), false).is_whitelist())
         .map(|entry| {
             let modified = entry
                 .metadata()
