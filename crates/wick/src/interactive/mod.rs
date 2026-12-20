@@ -8,6 +8,7 @@ mod external;
 mod host;
 mod keys;
 mod mode;
+mod remote;
 mod replay;
 mod screen;
 mod skills;
@@ -102,6 +103,7 @@ struct Interface {
     compact_at: Option<f64>,
     keys_paused: Arc<AtomicBool>,
     mcp: crate::mcp::Mcp,
+    remote: Option<crate::remote::Remote>,
     quit: bool,
 }
 
@@ -136,8 +138,12 @@ pub fn run(options: &Options) -> ExitCode {
     } else if options.resume == Some(crate::cli::Resume::Choose(None)) {
         commands::list_sessions(&mut interface);
     }
+    if options.remote {
+        remote::start(&mut interface);
+    }
     interface.redraw();
     interface.event_loop(&receiver);
+    remote::close(&mut interface);
     interface.screen.close();
     terminal::leave();
     interface.mcp.servers.shutdown();
@@ -234,6 +240,7 @@ impl Interface {
             compact_at: None,
             keys_paused: Arc::new(AtomicBool::new(false)),
             mcp,
+            remote: None,
             quit: false,
         }
     }
@@ -280,6 +287,7 @@ impl Interface {
                 reply,
             } => {
                 self.end_answer();
+                self.tell_phone(|remote| remote.ask(&tool, &summary));
                 self.approval = Some(Approval {
                     reply,
                     tool,
@@ -289,6 +297,7 @@ impl Interface {
             }
             Message::TurnDone { session, end } => self.turn_done(session, &end),
             Message::Compacted { session, result } => self.compacted(session, result),
+            Message::Remote(incoming) => remote::handle(self, incoming),
         }
     }
 

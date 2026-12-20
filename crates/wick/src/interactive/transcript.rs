@@ -20,6 +20,7 @@ impl Interface {
         match event {
             AgentEvent::Stream(StreamEvent::TextDelta(text)) => {
                 self.streamed_characters += text.chars().count();
+                self.tell_phone(|remote| remote.text(&text));
                 self.answer_text(&text);
             }
             AgentEvent::Stream(StreamEvent::ThinkingDelta(text)) => {
@@ -34,6 +35,7 @@ impl Interface {
             }
             AgentEvent::ToolStart { name, summary, .. } => {
                 self.end_answer();
+                self.tell_phone(crate::remote::Remote::tool_started);
                 self.separate(Block::Work);
                 self.running_tool = Some((name, summary));
             }
@@ -151,6 +153,7 @@ impl Interface {
                 .as_ref()
                 .map_or_else(String::new, |(_, summary)| summary.clone())
         });
+        self.tell_phone(|remote| remote.tool_done(name, &summary, output, is_error));
         let width = terminal_width();
         let summary = if name == "bash" {
             let ending = output
@@ -202,6 +205,7 @@ impl Interface {
                 Some(format!("{message} · gave up after retries"))
             }
         };
+        self.tell_phone(|remote| remote.turn_end(problem.as_deref()));
         if let Some(problem) = problem {
             if self.finished.last().is_some_and(String::is_empty) {
                 self.finished.pop();

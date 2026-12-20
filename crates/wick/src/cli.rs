@@ -3,6 +3,8 @@ pub const USAGE: &str = "wick: a small coding agent for any model
 Usage: wick [OPTIONS]              a conversation in the terminal
        wick [OPTIONS] -p <PROMPT>  one task, the answer goes to stdout
        wick login <PROVIDER>       save an API key (wick logout <PROVIDER> forgets it)
+       wick remote                 a conversation you can also drive from Telegram
+                                   (wick login telegram saves the bot token first)
        wick update                 install the latest release
 
 Options:
@@ -33,6 +35,8 @@ pub struct Options {
     pub model: Option<String>,
     pub mode: Option<String>,
     pub json: bool,
+    /// Starts remote control as the conversation opens: `wick remote`.
+    pub remote: bool,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -59,6 +63,12 @@ pub fn parse(arguments: &[String]) -> Result<Command, String> {
     }
     if arguments.first().is_some_and(|word| word == "update") && arguments.len() == 1 {
         return Ok(Command::Update);
+    }
+    if arguments.first().is_some_and(|word| word == "remote")
+        && let Ok(Command::Interactive(mut options)) = parse(&arguments[1..])
+    {
+        options.remote = true;
+        return Ok(Command::Interactive(options));
     }
     let mut options = Options::default();
     let mut words = arguments.iter();
@@ -134,6 +144,15 @@ mod tests {
         };
         assert_eq!(options.mode.as_deref(), Some("yolo"));
         assert_eq!(parse(&words("update")), Ok(Command::Update));
+        let Ok(Command::Interactive(options)) = parse(&words("remote -c")) else {
+            panic!()
+        };
+        assert!(options.remote);
+        assert_eq!(options.resume, Some(Resume::Latest));
+        assert!(matches!(
+            parse(&words("remote the old branch")),
+            Ok(Command::Run(_))
+        ));
         assert_eq!(
             parse(&words("login claudehub")),
             Ok(Command::Login("claudehub".into()))

@@ -177,11 +177,15 @@ fn footer(interface: &Interface) -> String {
         Some(window) => format!("{:.0}%", interface.context as f64 * 100.0 / window as f64),
         None => render::thousands(interface.context),
     };
-    let text = format!(
+    let mut text = format!(
         "  {} · ctx {context} · {} tok · {minutes}m · {}",
         interface.model,
         render::thousands(tokens),
         interface.mode
     );
+    if let Some(remote) = super::remote::footer_text(interface) {
+        text.push_str(" · ");
+        text.push_str(&remote);
+    }
     interface.painter.paint(Color::Dim, &text)
 }

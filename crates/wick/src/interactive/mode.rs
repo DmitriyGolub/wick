@@ -30,7 +30,7 @@ impl Interface {
         self.set_mode(next.to_owned());
     }
 
-    fn set_mode(&mut self, mode: String) {
+    pub(super) fn set_mode(&mut self, mode: String) {
         let Some(session) = self.session.as_mut() else {
             self.say("wait for the turn to end");
             return;

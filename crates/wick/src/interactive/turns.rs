@@ -79,9 +79,15 @@ impl Interface {
     }
 
     pub(super) fn answer(&mut self, answer: Answer) {
+        self.answer_from(answer, None);
+    }
+
+    /// Answers the waiting question; `button` is the phone's press when the answer came from it.
+    pub(super) fn answer_from(&mut self, answer: Answer, button: Option<String>) {
         let Some(approval) = self.approval.take() else {
             return;
         };
+        self.tell_phone(|remote| remote.settle(&answer, button));
         if let Answer::No { reason } = &answer {
             let line = render::tool_line(self.painter, &approval.tool, &approval.summary);
             let note = if reason.is_empty() {

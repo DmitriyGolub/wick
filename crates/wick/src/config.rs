@@ -25,6 +25,26 @@ pub struct Config {
     pub hook_files: Vec<String>,
     pub sandbox: SandboxConfig,
     pub mcp: McpConfig,
+    pub remote: RemoteConfig,
+}
+
+/// `[remote]`: the Telegram bot behind `/remote`.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(default)]
+pub struct RemoteConfig {
+    /// Sends tool output to the chat too, not only one line per call.
+    pub full_output: bool,
+    /// The Bot API server, for a self-hosted `telegram-bot-api`.
+    pub api_url: String,
+}
+
+impl Default for RemoteConfig {
+    fn default() -> Self {
+        Self {
+            full_output: false,
+            api_url: crate::remote::API.to_owned(),
+        }
+    }
 }
 
 impl Config {

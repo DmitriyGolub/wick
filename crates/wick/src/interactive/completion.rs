@@ -31,6 +31,10 @@ pub const COMMANDS: &[(&str, &str)] = &[
     ("/plan", "plan without changing anything; again to go back"),
     ("/status", "model, mode, tokens and the session file"),
     ("/skills", "the skills found here and in your home folder"),
+    (
+        "/remote [off]",
+        "drive this session from Telegram; off stops it",
+    ),
     ("/help", "keys and commands"),
     ("/quit", "leave (Ctrl+D also works)"),
 ];
