@@ -101,15 +101,5 @@ fn save_image(encoded: &str, media_type: &str, blobs: &Path) -> Result<BlobRef, 
         "image/webp" => "webp",
         _ => "bin",
     };
-    let name = format!("{:016x}.{extension}", hash(&bytes));
-    std::fs::create_dir_all(blobs)
-        .and_then(|()| std::fs::write(blobs.join(&name), &bytes))
-        .map_err(|error| format!("cannot save it: {error}"))?;
-    Ok(BlobRef(name))
-}
-
-fn hash(bytes: &[u8]) -> u64 {
-    bytes.iter().fold(0xcbf2_9ce4_8422_2325, |state, byte| {
-        (state ^ u64::from(*byte)).wrapping_mul(0x0100_0000_01b3)
-    })
+    BlobRef::store(blobs, &bytes, extension).map_err(|error| format!("cannot save it: {error}"))
 }

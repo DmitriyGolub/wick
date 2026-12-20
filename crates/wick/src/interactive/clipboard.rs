@@ -25,15 +25,11 @@ impl Interface {
             self.say("no image in the clipboard; text pastes with the terminal's own paste");
             return;
         };
-        let blobs = Paths::detect().blobs();
-        let name = format!("{:016x}.png", hash(&bytes));
-        if std::fs::create_dir_all(&blobs).is_err()
-            || std::fs::write(blobs.join(&name), &bytes).is_err()
-        {
+        let Ok(blob) = BlobRef::store(&Paths::detect().blobs(), &bytes, "png") else {
             self.say("cannot save the pasted image");
             return;
-        }
-        self.images.push(BlobRef(name));
+        };
+        self.images.push(blob);
         let label = format!("[Image #{}]", self.images.len());
         self.editor.insert(&label);
     }
@@ -119,11 +115,4 @@ fn quiet(command: &mut Command) -> bool {
         .stderr(Stdio::null())
         .status()
         .is_ok_and(|status| status.success())
-}
-
-/// FNV-1a, enough to name a file by its bytes.
-fn hash(bytes: &[u8]) -> u64 {
-    bytes.iter().fold(0xcbf2_9ce4_8422_2325, |state, byte| {
-        (state ^ u64::from(*byte)).wrapping_mul(0x0100_0000_01b3)
-    })
 }
