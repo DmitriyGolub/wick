@@ -243,11 +243,13 @@ pub fn summary(tool: &str, arguments: &Value) -> String {
             None => compact,
         };
     }
-    if tool == "bash" && arguments["unsandboxed"].as_bool() == Some(true) {
-        return format!(
-            "{}  (without sandbox)",
-            arguments["command"].as_str().unwrap_or_default()
-        );
+    if tool == "bash" {
+        let command = one_line(arguments["command"].as_str().unwrap_or_default());
+        return if arguments["unsandboxed"].as_bool() == Some(true) {
+            format!("{command}  (without sandbox)")
+        } else {
+            command
+        };
     }
     if tool == "web_fetch" {
         let url = arguments["url"].as_str().unwrap_or_default();
@@ -267,7 +269,6 @@ pub fn summary(tool: &str, arguments: &Value) -> String {
         );
     }
     let key = match tool {
-        "bash" => "command",
         "web_search" => "query",
         "grep" | "glob" => "pattern",
         "agent" => "task",
@@ -275,6 +276,16 @@ pub fn summary(tool: &str, arguments: &Value) -> String {
         _ => "path",
     };
     arguments[key].as_str().unwrap_or_default().to_owned()
+}
+
+/// The first line of a command, and how many lines it has when there are more.
+fn one_line(command: &str) -> String {
+    let command = command.trim();
+    let count = command.lines().count();
+    match command.lines().next() {
+        Some(first) if count > 1 => format!("{first} … ({count} lines)"),
+        _ => command.to_owned(),
+    }
 }
 
 #[cfg(test)]
@@ -301,6 +312,10 @@ mod tests {
         assert_eq!(
             summary("bash", &json!({"command": "ls", "unsandboxed": true})),
             "ls  (without sandbox)"
+        );
+        assert_eq!(
+            summary("bash", &json!({"command": "cd x\nmake\nmake test\n"})),
+            "cd x … (3 lines)"
         );
     }
 

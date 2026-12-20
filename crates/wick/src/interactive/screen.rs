@@ -60,9 +60,7 @@ impl Screen {
         self.drawn_width = width;
         self.frame.extend_from_slice(SYNC_BEGIN);
         self.erase(width);
-        for line in finished {
-            let _ = write!(self.frame, "{line}\x1b[0m\r\n");
-        }
+        write_finished(&mut self.frame, finished);
         self.drawn_widths.clear();
         for (index, line) in live.lines.iter().enumerate() {
             let line = fit(line, width);
@@ -120,6 +118,15 @@ impl Screen {
     }
 }
 
+/// Lines for the scrollback, each ended with CR LF: in raw mode a bare LF only moves down, so a
+/// line with a newline inside would step to the right.
+fn write_finished(frame: &mut Vec<u8>, finished: &[String]) {
+    for line in finished.iter().flat_map(|line| line.split('\n')) {
+        let line = line.replace('\r', "");
+        let _ = write!(frame, "{line}\x1b[0m\r\n");
+    }
+}
+
 fn rows_above(widths: &[usize], cursor_row: usize, cursor_column: usize, width: usize) -> usize {
     let width = width.max(1);
     let lines: usize = widths
@@ -158,6 +165,11 @@ pub fn fit(line: &str, width: usize) -> String {
             }
             continue;
         }
+        let character = if character.is_control() {
+            ' '
+        } else {
+            character
+        };
         let character_width = character.width().unwrap_or(0);
         if used + character_width > width.saturating_sub(1) {
             output.push('…');
@@ -204,6 +216,17 @@ mod tests {
         assert_eq!(rows_above(&[79, 79, 10], 2, 5, 80), 2);
         assert_eq!(rows_above(&[79, 79, 10], 2, 5, 40), 4);
         assert_eq!(rows_above(&[0, 79], 1, 50, 40), 2);
+    }
+
+    #[test]
+    fn every_line_ends_with_a_carriage_return() {
+        let mut frame = Vec::new();
+        write_finished(&mut frame, &["one\ntwo\r\n".into(), String::new()]);
+        assert_eq!(
+            String::from_utf8(frame).unwrap(),
+            "one\x1b[0m\r\ntwo\x1b[0m\r\n\x1b[0m\r\n\x1b[0m\r\n"
+        );
+        assert_eq!(fit("a\nb", 10), "a b\x1b[0m");
     }
 
     #[test]
