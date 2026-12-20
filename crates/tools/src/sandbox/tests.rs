@@ -195,3 +195,77 @@ mod macos {
         assert!(!allowed.is_error, "{}", allowed.text);
     }
 }
+
+#[cfg(target_os = "linux")]
+mod linux {
+    use serde_json::json;
+
+    use crate::{ToolContext, run};
+
+    fn outside() -> tempfile::TempDir {
+        tempfile::tempdir_in(std::env::var("HOME").unwrap()).unwrap()
+    }
+
+    fn context(root: &std::path::Path) -> ToolContext {
+        ToolContext::new(root.to_path_buf(), root.join(".spill"))
+    }
+
+    #[test]
+    #[ignore = "needs bubblewrap with user namespaces; the sandbox CI job runs it"]
+    fn bubblewrap_starts_here() {
+        let probe = super::super::bubblewrap::available();
+        assert!(probe.is_ok(), "{probe:?}");
+    }
+
+    #[test]
+    #[ignore = "needs bubblewrap with user namespaces; the sandbox CI job runs it"]
+    fn writes_inside_the_project_and_not_outside() {
+        let project = outside();
+        let elsewhere = outside();
+        let context = context(project.path());
+        let inside = run("bash", &json!({"command": "echo hi > a.txt"}), &context);
+        assert!(!inside.is_error, "{}", inside.text);
+        assert!(project.path().join("a.txt").exists());
+        let target = elsewhere.path().join("b.txt");
+        let command = format!("echo hi > '{}'", target.display());
+        let blocked = run("bash", &json!({"command": command}), &context);
+        assert!(blocked.is_error, "{}", blocked.text);
+        assert!(!target.exists());
+        let approved = run(
+            "bash",
+            &json!({"command": command, "unsandboxed": true}),
+            &context,
+        );
+        assert!(!approved.is_error, "{}", approved.text);
+        assert!(target.exists());
+    }
+
+    #[test]
+    #[ignore = "needs bubblewrap with user namespaces; the sandbox CI job runs it"]
+    fn keeps_git_hooks_closed() {
+        let project = outside();
+        std::fs::create_dir_all(project.path().join(".git/hooks")).unwrap();
+        let output = run(
+            "bash",
+            &json!({"command": "echo boom > .git/hooks/pre-commit"}),
+            &context(project.path()),
+        );
+        assert!(output.is_error, "{}", output.text);
+        assert!(!project.path().join(".git/hooks/pre-commit").exists());
+    }
+
+    #[test]
+    #[ignore = "needs bubblewrap with user namespaces; the sandbox CI job runs it"]
+    fn cuts_the_network_unless_allowed() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let project = outside();
+        let command = format!("nc -z -w 2 127.0.0.1 {port}");
+        let mut context = context(project.path());
+        let blocked = run("bash", &json!({"command": command}), &context);
+        assert!(blocked.is_error, "{}", blocked.text);
+        context.sandbox.network = true;
+        let allowed = run("bash", &json!({"command": command}), &context);
+        assert!(!allowed.is_error, "{}", allowed.text);
+    }
+}
