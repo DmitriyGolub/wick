@@ -4,7 +4,7 @@ use std::time::Instant;
 
 use wick_agent::TurnEnd;
 use wick_agent::bus::AgentEvent;
-use wick_wire::{StreamEvent, WireError};
+use wick_wire::StreamEvent;
 
 use super::host::Session;
 use super::screen::terminal_width;
@@ -158,14 +158,15 @@ impl Interface {
         self.stream.previous = Some(block);
     }
 
-    pub(super) fn tool_done(
-        &mut self,
-        summary: Option<String>,
-        name: &str,
-        output: &str,
-        is_error: bool,
-        change: Option<&super::preview::Body>,
-    ) {
+    pub(super) fn tool_done(&mut self, result: super::host::ToolResult) {
+        let super::host::ToolResult {
+            summary,
+            name,
+            output,
+            is_error,
+            change,
+        } = result;
+        let (name, output, change) = (name.as_str(), output.as_str(), change.as_ref());
         let summary = summary.unwrap_or_else(|| {
             self.turn
                 .running_tool
@@ -233,14 +234,7 @@ impl Interface {
                 Some("stopped before an answer; the prompt is back in the input".to_owned())
             }
             TurnEnd::Cancelled => Some("stopped".to_owned()),
-            TurnEnd::StepLimit => Some("stopped after too many steps".to_owned()),
-            TurnEnd::Blocked { reason } => Some(format!("blocked by a hook: {reason}")),
-            TurnEnd::Failed(WireError::Permanent { message, hint }) => {
-                Some(format!("{message} · {hint}"))
-            }
-            TurnEnd::Failed(WireError::Transient { message, .. }) => {
-                Some(format!("{message} · gave up after retries"))
-            }
+            _ => render::turn_failure(end, str::to_owned),
         };
         self.tell_phone(|remote| remote.turn_end(problem.as_deref()));
         if let Some(problem) = problem {

@@ -229,13 +229,7 @@ impl Interface {
         match message {
             Message::Input(event) => keys::handle(self, &event),
             Message::Agent(event) => self.agent_event(event),
-            Message::ToolDone {
-                summary,
-                name,
-                output,
-                is_error,
-                change,
-            } => self.tool_done(summary, &name, &output, is_error, change.as_ref()),
+            Message::ToolDone(result) => self.tool_done(result),
             Message::Update(text) => self.services.update = Some(text),
             Message::Models(found) => models::answered(self, found),
             Message::Signal(signal) => {

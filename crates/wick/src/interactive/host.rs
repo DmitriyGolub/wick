@@ -16,15 +16,7 @@ use wick_tools::Checkpoints;
 pub enum Message {
     Input(crossterm::event::Event),
     Agent(AgentEvent),
-    ToolDone {
-        /// What the call was about, when the running tool line does not say it.
-        summary: Option<String>,
-        name: String,
-        output: String,
-        is_error: bool,
-        /// The diff an edit or a write made.
-        change: Option<super::preview::Body>,
-    },
+    ToolDone(ToolResult),
     Update(String),
     /// SIGTERM or SIGHUP arrived: leave as on quit, with the signal's exit status.
     Signal(i32),
@@ -54,6 +46,29 @@ pub enum Message {
         result: Result<Compaction, WireError>,
     },
     Remote(crate::remote::Incoming),
+}
+
+/// A tool call that finished, to show in the scrollback.
+pub struct ToolResult {
+    /// What the call was about, when the running tool line does not say it.
+    pub summary: Option<String>,
+    pub name: String,
+    pub output: String,
+    pub is_error: bool,
+    /// The diff an edit or a write made.
+    pub change: Option<super::preview::Body>,
+}
+
+impl ToolResult {
+    fn of(name: &str, summary: Option<&str>, reply: &ToolReply) -> Self {
+        Self {
+            summary: summary.map(str::to_owned),
+            name: name.to_owned(),
+            output: reply.text.clone(),
+            is_error: reply.is_error,
+            change: None,
+        }
+    }
 }
 
 /// The agent and the file stamps it relies on travel together between threads.
@@ -162,13 +177,10 @@ impl Host for ChannelHost<'_> {
             .then(|| super::preview::change(name, arguments, self.tools))
             .flatten();
         let reply = crate::reader::run_tool(name, arguments, self.tools, self.servers);
-        let _ = self.sender.send(Message::ToolDone {
-            summary: None,
-            name: name.to_owned(),
-            output: reply.text.clone(),
-            is_error: reply.is_error,
+        let _ = self.sender.send(Message::ToolDone(ToolResult {
             change: change.filter(|_| !reply.is_error),
-        });
+            ..ToolResult::of(name, None, &reply)
+        }));
         reply
     }
 
@@ -177,23 +189,13 @@ impl Host for ChannelHost<'_> {
     }
 
     fn show_result(&mut self, name: &str, summary: &str, reply: &ToolReply) {
-        let _ = self.sender.send(Message::ToolDone {
-            summary: Some(summary.to_owned()),
-            name: name.to_owned(),
-            output: reply.text.clone(),
-            is_error: reply.is_error,
-            change: None,
-        });
+        let result = ToolResult::of(name, Some(summary), reply);
+        let _ = self.sender.send(Message::ToolDone(result));
     }
 
     fn subagent_done(&mut self, summary: &str, reply: &ToolReply) {
-        let _ = self.sender.send(Message::ToolDone {
-            summary: Some(summary.to_owned()),
-            name: wick_agent::turn::subagent::NAME.to_owned(),
-            output: reply.text.clone(),
-            is_error: reply.is_error,
-            change: None,
-        });
+        let result = ToolResult::of(wick_agent::turn::subagent::NAME, Some(summary), reply);
+        let _ = self.sender.send(Message::ToolDone(result));
     }
 }
 

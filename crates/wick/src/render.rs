@@ -2,7 +2,8 @@
 
 use std::time::Duration;
 
-use wick_wire::Usage;
+use wick_agent::TurnEnd;
+use wick_wire::{Usage, WireError};
 
 use crate::style::{Color, Painter};
 
@@ -220,6 +221,23 @@ pub fn finish_line(painter: Painter, usage: Usage, elapsed_ms: u64) -> String {
     )
 }
 
+/// Why a turn ended without an answer, when it was not stopped; `hint` rewrites the
+/// provider's advice for where it is shown.
+pub fn turn_failure(end: &TurnEnd, hint: impl Fn(&str) -> String) -> Option<String> {
+    match end {
+        TurnEnd::Answered { .. } | TurnEnd::Cancelled => None,
+        TurnEnd::StepLimit => Some("stopped after too many steps".to_owned()),
+        TurnEnd::Blocked { reason } => Some(format!("blocked by a hook: {reason}")),
+        TurnEnd::Failed(WireError::Permanent {
+            message,
+            hint: advice,
+        }) => Some(format!("{message} · {}", hint(advice))),
+        TurnEnd::Failed(WireError::Transient { message, .. }) => {
+            Some(format!("{message} · gave up after retries"))
+        }
+    }
+}
+
 pub fn thousands(count: u64) -> String {
     if count < 1000 {
         return count.to_string();
@@ -288,6 +306,23 @@ mod tests {
         assert_eq!(
             lines,
             ["│ video_generate clips/fox.mp4 · 8.0 s, 1280x720, 3.1 MB, openrouter/google/veo-3.1"]
+        );
+    }
+
+    #[test]
+    fn a_failed_turn_says_why_and_a_stopped_one_is_left_to_the_caller() {
+        let failed = TurnEnd::Failed(WireError::Permanent {
+            message: "no credit".into(),
+            hint: "/model picks another provider".into(),
+        });
+        assert_eq!(
+            turn_failure(&failed, |hint| hint.replace("/model", "-m")).as_deref(),
+            Some("no credit · -m picks another provider")
+        );
+        assert_eq!(turn_failure(&TurnEnd::Cancelled, str::to_owned), None);
+        assert_eq!(
+            turn_failure(&TurnEnd::StepLimit, str::to_owned).as_deref(),
+            Some("stopped after too many steps")
         );
     }
 

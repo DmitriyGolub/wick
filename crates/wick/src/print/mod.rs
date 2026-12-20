@@ -11,7 +11,7 @@ use serde_json::json;
 use wick_agent::session as sessions;
 use wick_agent::{Agent, TurnEnd};
 use wick_tools::Skills;
-use wick_wire::{ContentBlock, Role, WireError};
+use wick_wire::{ContentBlock, Role};
 
 use crate::cli::{Options, Resume};
 use crate::paths::Paths;
@@ -200,25 +200,10 @@ fn report(end: &TurnEnd, agent: &Agent, json: bool, spend: Spend) -> ExitCode {
     let (code, answer, error) = match end {
         TurnEnd::Answered { text } => (0, text.clone(), None),
         TurnEnd::Cancelled => (EXIT_CANCELLED, String::new(), Some("cancelled".to_owned())),
-        TurnEnd::StepLimit => (
+        _ => (
             EXIT_ERROR,
             String::new(),
-            Some("stopped after too many steps".to_owned()),
-        ),
-        TurnEnd::Blocked { reason } => (
-            EXIT_ERROR,
-            String::new(),
-            Some(format!("blocked by a hook: {reason}")),
-        ),
-        TurnEnd::Failed(WireError::Permanent { message, hint }) => (
-            EXIT_ERROR,
-            String::new(),
-            Some(format!("{message} · {}", print_hint(hint))),
-        ),
-        TurnEnd::Failed(WireError::Transient { message, .. }) => (
-            EXIT_ERROR,
-            String::new(),
-            Some(format!("{message} · gave up after retries")),
+            crate::render::turn_failure(end, print_hint),
         ),
     };
     let session = agent
