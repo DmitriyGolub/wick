@@ -84,7 +84,7 @@ pub const COMMANDS: &[Command] = &[
     on_session(
         "/compact",
         "[summary]",
-        "fold older turns, keeping the words; summary lets the model summarize instead",
+        "fold older turns, keeping the words; summary has the model summarize",
         |interface, arguments| compaction::command(interface, arguments.first),
     ),
     on_session(
