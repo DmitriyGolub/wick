@@ -38,6 +38,9 @@ impl Interface {
                 self.end_answer();
                 self.tell_phone(crate::remote::Remote::tool_started);
                 self.separate(Block::Work);
+                if let Ok(mut progress) = self.progress.lock() {
+                    progress.clear();
+                }
                 self.running_tool = Some((name, summary));
             }
             AgentEvent::ToolEnd { .. } => self.running_tool = None,

@@ -1,6 +1,7 @@
 //! `video_generate`: makes a short video with the backend from `[media] video` and saves the
 //! MP4 in the project. The model hears the path, length and size, never the frames.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{RecvTimeoutError, channel};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -105,11 +106,13 @@ struct Job {
     input: Option<InputImage>,
 }
 
-/// Runs the job on its own thread so Esc stops the wait at once; the thread then cancels the
-/// job at the provider where the API allows it.
+/// Runs the job on its own thread so Esc stops the wait at once. The thread keeps its own stop
+/// flag, which outlives this turn's cancel flag, and with it cancels the job at the provider
+/// where the API allows it.
 fn generate(job: Job, context: &ToolContext) -> Result<Video, String> {
     let (sender, receiver) = channel();
-    let cancel = Arc::clone(&context.cancel);
+    let stop = Arc::new(AtomicBool::new(false));
+    let worker_stop = Arc::clone(&stop);
     let progress: Arc<Mutex<String>> = Arc::clone(&context.progress);
     std::thread::spawn(move || {
         let request = VideoRequest {
@@ -119,19 +122,21 @@ fn generate(job: Job, context: &ToolContext) -> Result<Video, String> {
             input: job.input.as_ref(),
         };
         let mut report = |text: &str| {
-            if let Ok(mut shown) = progress.lock() {
+            if let Ok(mut shown) = progress.lock()
+                && !worker_stop.load(Ordering::Relaxed)
+            {
                 text.clone_into(&mut shown);
             }
         };
-        let result = Client::new().generate_video(&job.backend, &request, &cancel, &mut report);
+        let client = Client::new();
+        let result = client.generate_video(&job.backend, &request, &worker_stop, &mut report);
         let _ = sender.send(result);
     });
     loop {
         match receiver.recv_timeout(CANCEL_CHECK) {
             Ok(result) => return result,
-            Err(RecvTimeoutError::Timeout)
-                if context.cancel.load(std::sync::atomic::Ordering::Relaxed) =>
-            {
+            Err(RecvTimeoutError::Timeout) if context.cancel.load(Ordering::Relaxed) => {
+                stop.store(true, Ordering::Relaxed);
                 return Err("cancelled; nothing was saved".into());
             }
             Err(RecvTimeoutError::Timeout) => {}
