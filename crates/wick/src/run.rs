@@ -89,6 +89,11 @@ pub fn prepare(options: &Options) -> Result<(Agent, Arc<Skills>, crate::mcp::Mcp
     let config = config::load(&paths.config_file())?;
     let client = Client::new();
     let target = providers::resolve(options.model.as_deref(), &config, &client)?;
+    client.gate().set_limit(providers::request_limit(
+        config.limits.parallel_requests,
+        &target.endpoint.base_url,
+        None,
+    ));
     let root = std::env::current_dir().map_err(|error| format!("no working folder: {error}"))?;
     let permissions = permissions(options, &config)?;
     config.sandbox()?;

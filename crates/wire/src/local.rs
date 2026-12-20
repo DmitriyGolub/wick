@@ -26,7 +26,8 @@ impl Client {
         Some(model_ids(&body))
     }
 
-    /// What a local server says about a model: its context size and whether it takes images.
+    /// What a local server says about a model: its context size, whether it takes images and
+    /// how many requests it serves at once.
     pub fn model_facts(&self, base_url: &str, model: &str) -> ModelFacts {
         let root = base_url.trim_end_matches('/').trim_end_matches("/v1");
         let timeout = Duration::from_millis(800);
@@ -34,7 +35,11 @@ impl Client {
             return ModelFacts {
                 window: info["loaded_context_length"].as_u64(),
                 sees_images: info["type"].as_str().map(|kind| kind == "vlm"),
+                slots: None,
             };
+        }
+        if let Some(props) = self.get_json(&format!("{root}/props"), None, timeout) {
+            return llama_facts(&props);
         }
         let window = self
             .get_json(&format!("{root}/api/ps"), None, timeout)
@@ -48,6 +53,7 @@ impl Client {
         ModelFacts {
             window,
             sees_images: None,
+            slots: None,
         }
     }
 
@@ -103,6 +109,20 @@ impl Client {
     }
 }
 
+/// llama-server's `/props`: `total_slots` is its `--parallel`, and the window is per slot.
+fn llama_facts(props: &Value) -> ModelFacts {
+    let settings = &props["default_generation_settings"];
+    ModelFacts {
+        window: settings["n_ctx"]
+            .as_u64()
+            .or_else(|| props["n_ctx"].as_u64()),
+        sees_images: props["modalities"]["vision"].as_bool(),
+        slots: props["total_slots"]
+            .as_u64()
+            .and_then(|slots| usize::try_from(slots).ok()),
+    }
+}
+
 fn model_ids(body: &Value) -> Vec<String> {
     body["data"]
         .as_array()
@@ -123,6 +143,19 @@ mod tests {
         let body = json!({"object": "list", "data": [{"id": "qwen3-coder"}, {"id": "nomic-embed-text"}, {"id": "gemma"}]});
         assert_eq!(model_ids(&body), ["qwen3-coder", "gemma"]);
     }
+
+    #[test]
+    fn reads_slots_and_window_from_llama_server_props() {
+        let props = json!({"total_slots": 4, "default_generation_settings": {"n_ctx": 8192}, "modalities": {"vision": false}});
+        assert_eq!(
+            llama_facts(&props),
+            ModelFacts {
+                window: Some(8192),
+                sees_images: Some(false),
+                slots: Some(4)
+            }
+        );
+    }
 }
 
 /// Facts about a model; `None` where the server does not say.
@@ -130,4 +163,6 @@ mod tests {
 pub struct ModelFacts {
     pub window: Option<u64>,
     pub sees_images: Option<bool>,
+    /// Requests the server runs at once; llama-server says, LM Studio and Ollama do not.
+    pub slots: Option<usize>,
 }

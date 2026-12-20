@@ -31,6 +31,7 @@ pub fn status(interface: &mut Interface) {
         ),
         format!("cost     {}", cost_line(interface)),
         format!("session  {session}"),
+        format!("requests {}", requests_line(interface)),
     ];
     let lines = lines
         .into_iter()
@@ -39,6 +40,14 @@ pub fn status(interface: &mut Interface) {
         .chain([String::new()]);
     for line in lines {
         interface.say(&line);
+    }
+}
+
+fn requests_line(interface: &Interface) -> String {
+    match interface.requests.limit() {
+        Some(1) => "one model request at a time, subagents included".to_owned(),
+        Some(limit) => format!("up to {limit} model requests at once"),
+        None => "no limit on model requests at once".to_owned(),
     }
 }
 

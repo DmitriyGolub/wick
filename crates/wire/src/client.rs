@@ -13,6 +13,7 @@ use ureq::tls::{RootCerts, TlsConfig, TlsProvider};
 
 use crate::chat::ChunkDecoder;
 use crate::errors::{network_error, retry_after_ms, status_error, transient};
+use crate::gate::RequestGate;
 use crate::sse::read_events;
 use crate::{StopReason, StreamEvent, WireError};
 
@@ -28,6 +29,7 @@ pub struct Endpoint {
 #[derive(Clone)]
 pub struct Client {
     agent: Agent,
+    gate: RequestGate,
 }
 
 impl Client {
@@ -44,7 +46,15 @@ impl Client {
             .user_agent(concat!("wick/", env!("CARGO_PKG_VERSION")))
             .build()
             .new_agent();
-        Self { agent }
+        Self {
+            agent,
+            gate: RequestGate::default(),
+        }
+    }
+
+    /// The limit on model requests at once, shared by every clone of this client.
+    pub fn gate(&self) -> &RequestGate {
+        &self.gate
     }
 
     /// Starts a Chat Completions request. Events arrive on the returned channel and always
@@ -58,7 +68,14 @@ impl Client {
         let (sender, receiver) = channel();
         let agent = self.agent.clone();
         let endpoint = endpoint.clone();
+        let gate = self.gate.clone();
         std::thread::spawn(move || {
+            let Some(_permit) = gate.enter(&cancel) else {
+                let _ = sender.send(StreamEvent::Done {
+                    stop: StopReason::Cancelled,
+                });
+                return;
+            };
             let last = match run_chat(&agent, &endpoint, &body, &cancel, &sender) {
                 Ok(()) => return,
                 Err(error) => StreamEvent::Error(error),

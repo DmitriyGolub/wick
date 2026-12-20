@@ -138,6 +138,12 @@ pub fn is_known(provider: &str, config: &Config) -> bool {
     config.providers.contains_key(provider) || BUILT_IN.iter().any(|(name, _, _)| *name == provider)
 }
 
+/// How many model requests may run at once: the config's cap, else a local server's slots, one
+/// while it has not said, else no limit.
+pub fn request_limit(cap: Option<usize>, base_url: &str, slots: Option<usize>) -> Option<usize> {
+    cap.or_else(|| is_local(base_url).then(|| slots.unwrap_or(1)))
+}
+
 pub fn is_local(base_url: &str) -> bool {
     ["//127.0.0.1", "//localhost", "//[::1]"]
         .iter()
@@ -235,6 +241,21 @@ fn no_model_hint() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn local_servers_get_their_slots_and_the_cloud_no_limit() {
+        let local = "http://127.0.0.1:8080/v1";
+        assert_eq!(request_limit(None, local, None), Some(1));
+        assert_eq!(request_limit(None, local, Some(4)), Some(4));
+        assert_eq!(
+            request_limit(None, "https://api.example.com/v1", Some(4)),
+            None
+        );
+        assert_eq!(
+            request_limit(Some(2), "https://api.example.com/v1", None),
+            Some(2)
+        );
+    }
 
     #[test]
     fn config_overrides_built_in_provider_url() {
