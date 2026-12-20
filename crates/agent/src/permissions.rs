@@ -89,6 +89,22 @@ const READ_ONLY_COMMANDS: &[&str] = &[
     "git branch",
 ];
 
+/// Flags that turn a reading command into one that writes files or runs other programs.
+const UNSAFE_FLAGS: &[&str] = &[
+    "--pre",
+    "--output",
+    "--ext-diff",
+    "-exec",
+    "-execdir",
+    "-ok",
+    "-okdir",
+    "-delete",
+    "-fprint",
+    "-fprint0",
+    "-fprintf",
+    "-fls",
+];
+
 pub const DEFAULT_DENY: &[&str] = &[
     "read(**/.env*)",
     "read(**/*.pem)",
@@ -311,13 +327,39 @@ pub fn split_command(command: &str) -> Option<Vec<String>> {
     (!parts.is_empty()).then_some(parts)
 }
 
+/// A command that only reads: on the list, with no flag that writes or runs something, and no
+/// secret file among its words.
 fn is_read_only(command: &str) -> bool {
-    READ_ONLY_COMMANDS
+    let listed = READ_ONLY_COMMANDS
         .iter()
         .any(|safe| command == *safe || command.starts_with(&format!("{safe} ")))
-        || (command.starts_with("find ")
-            && !command.contains("-exec")
-            && !command.contains("-delete"))
+        || command.starts_with("find ");
+    let words: Vec<&str> = command
+        .split_whitespace()
+        .map(|word| word.trim_matches(['\'', '"']))
+        .collect();
+    listed
+        && !words.iter().any(|word| {
+            UNSAFE_FLAGS
+                .iter()
+                .any(|flag| word == flag || word.starts_with(&format!("{flag}=")))
+                || (words.first() == Some(&"git")
+                    && words.get(1) == Some(&"branch")
+                    && word.starts_with('-'))
+                || is_secret_path(word)
+        })
+}
+
+/// The files `DEFAULT_DENY` keeps from `read`, seen as a word of a command.
+fn is_secret_path(word: &str) -> bool {
+    let name = word.rsplit('/').next().unwrap_or(word);
+    name.starts_with(".env")
+        || name.starts_with("id_")
+        || Path::new(name).extension().is_some_and(|extension| {
+            extension.eq_ignore_ascii_case("pem") || extension.eq_ignore_ascii_case("key")
+        })
+        || word.contains(".ssh/")
+        || word.contains(".aws/")
 }
 
 fn always_pattern(tool: &str, arguments: &Value) -> Option<String> {

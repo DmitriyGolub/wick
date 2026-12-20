@@ -141,3 +141,24 @@ fn plan_mode_reads_and_runs_read_only_commands_but_never_asks() {
         Decision::Deny(_)
     ));
 }
+
+#[test]
+fn reading_commands_that_write_run_or_touch_secrets_are_asked() {
+    let permissions = ask_mode();
+    let command = |text: &str| decide(&permissions, "bash", &json!({ "command": text }));
+    for asked in [
+        "cat .env",
+        "cat ~/.ssh/id_rsa",
+        "head config/server.pem",
+        "git branch -D feature",
+        "git branch --delete feature",
+        "rg --pre=./run.sh text",
+        "git diff --output=patch.txt",
+        "find . -name x -fprint out.txt",
+    ] {
+        assert_eq!(command(asked), Decision::Ask, "{asked}");
+    }
+    assert_eq!(command("git branch"), Decision::Allow);
+    assert_eq!(command("cat .envrc.md"), Decision::Ask);
+    assert_eq!(command("cat src/env.rs"), Decision::Allow);
+}
