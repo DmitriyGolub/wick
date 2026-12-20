@@ -89,6 +89,11 @@ pub fn prepare(options: &Options) -> Result<(Agent, Arc<Skills>, crate::mcp::Mcp
     let config = config::load(&paths.config_file())?;
     let client = Client::new();
     let target = providers::resolve(options.model.as_deref(), &config, &client)?;
+    client.gate().set_limit(providers::request_limit(
+        config.limits.parallel_requests,
+        &target.endpoint.base_url,
+        None,
+    ));
     let root = std::env::current_dir().map_err(|error| format!("no working folder: {error}"))?;
     let permissions = permissions(options, &config)?;
     config.sandbox()?;
@@ -113,6 +118,7 @@ pub fn prepare(options: &Options) -> Result<(Agent, Arc<Skills>, crate::mcp::Mcp
         blobs: paths.blobs(),
         sees_images: true,
         subagent: false,
+        cache: wick_agent::cache::CacheDoctor::default(),
         root,
         history: Vec::new(),
         session: Some(session),
@@ -219,6 +225,7 @@ fn web_settings(config: &Config) -> Result<WebSettings, String> {
 pub fn restart(agent: &mut Agent) {
     agent.history.clear();
     agent.usage = Usage::default();
+    agent.cache.forget();
     agent.session = open_session(&agent.root, &agent.target.model).ok();
     agent.start_session("clear");
 }

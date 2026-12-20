@@ -238,3 +238,32 @@ fn changing_the_effort_keeps_the_messages_byte_for_byte() {
     assert_eq!(low["messages"].to_string(), high["messages"].to_string());
     assert_eq!(low["messages"].to_string(), unset["messages"].to_string());
 }
+
+#[test]
+fn llama_timings_fill_what_usage_leaves_out() {
+    let mut decoder = ChunkDecoder::default();
+    let chunk = serde_json::json!({
+        "choices": [],
+        "usage": {"prompt_tokens": 900, "completion_tokens": 5},
+        "timings": {"cache_n": 850, "prompt_n": 50, "predicted_n": 5}
+    });
+    assert_eq!(
+        decoder.decode(&chunk),
+        [StreamEvent::Usage(Usage {
+            input: 50,
+            output: 5,
+            cache_read: 850,
+            ..Usage::default()
+        })]
+    );
+    let alone = serde_json::json!({"choices": [], "timings": {"cache_n": 10, "prompt_n": 4, "predicted_n": 2}});
+    assert_eq!(
+        decoder.decode(&alone),
+        [StreamEvent::Usage(Usage {
+            input: 4,
+            output: 2,
+            cache_read: 10,
+            ..Usage::default()
+        })]
+    );
+}

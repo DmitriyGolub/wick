@@ -5,6 +5,7 @@ use std::time::Duration;
 use wick_wire::{ContentBlock, Message, Role, StopReason, StreamEvent, Usage, WireError};
 
 use super::Host;
+use super::parallel::Speculation;
 use crate::bus::AgentEvent;
 
 const CANCEL_CHECK: Duration = Duration::from_millis(50);
@@ -68,6 +69,7 @@ pub fn collect(
     events: &Receiver<StreamEvent>,
     host: &mut dyn Host,
     cancel: &AtomicBool,
+    mut early: Option<&mut Speculation>,
 ) -> Result<Draft, WireError> {
     let mut draft = Draft::default();
     loop {
@@ -91,6 +93,9 @@ pub fn collect(
             StreamEvent::ToolCallDelta { id, arguments } => {
                 if let Some(call) = draft.calls.iter_mut().find(|call| call.id == *id) {
                     call.arguments.push_str(arguments);
+                    if let Some(early) = early.as_deref_mut() {
+                        early.offer(call);
+                    }
                 }
             }
             StreamEvent::ToolCallEnd { .. } => {}

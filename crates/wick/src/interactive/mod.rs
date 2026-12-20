@@ -105,6 +105,7 @@ struct Interface {
     sees_images: Option<bool>,
     compact_at: Option<f64>,
     keys_paused: Arc<AtomicBool>,
+    requests: wick_wire::RequestGate,
     mcp: crate::mcp::Mcp,
     remote: Option<crate::remote::Remote>,
     quit: bool,
@@ -193,7 +194,9 @@ impl Interface {
         images: crate::run::Images,
         sender: Sender<Message>,
     ) -> Self {
-        let tools = crate::run::tool_context(&agent, images).with_skills(Arc::clone(&skills));
+        let tools =
+            Arc::new(crate::run::tool_context(&agent, images).with_skills(Arc::clone(&skills)));
+        let requests = agent.client.gate().clone();
         Self {
             screen: Screen::new(),
             painter: Painter::for_stdout(),
@@ -245,6 +248,7 @@ impl Interface {
             sees_images: None,
             compact_at: None,
             keys_paused: Arc::new(AtomicBool::new(false)),
+            requests,
             mcp,
             remote: None,
             quit: false,

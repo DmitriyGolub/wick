@@ -12,7 +12,6 @@ pub const SUMMARY_HEADER: &str = "Summary of the conversation so far:";
 /// The assistant reply that follows the summary.
 pub const CONTINUE: &str = "Understood. I will continue from this summary.";
 const CHARACTERS_PER_TOKEN: usize = 4;
-const SUMMARY_OUTPUT_CHARS: usize = 2000;
 const MASK_SMALLEST_CHARS: usize = 400;
 const MASKED_PREFIX: &str = "[output cleared to save context:";
 
@@ -48,9 +47,12 @@ impl Agent {
             .store(false, std::sync::atomic::Ordering::Relaxed);
         let before = estimate(&self.history);
         let cut = cut_point(&self.history, keep_tokens);
-        let mut request: Vec<Message> = self.history[..cut].iter().map(clip_outputs).collect();
+        let mut request = self.history[..cut].to_vec();
         request.push(Message::user_text(ASK_FOR_SUMMARY));
-        let draft = self.stream_with_retries(&mut Silent, &request, &[])?;
+        let body = self.request(&request, &self.tools);
+        self.cache
+            .expect("a summary of the older turns was asked for");
+        let draft = self.send_checked(&mut Silent, &body, None)?;
         self.usage.add(draft.usage);
         if draft.stop == StopReason::Cancelled {
             return Err(WireError::Permanent {
@@ -79,6 +81,7 @@ impl Agent {
             let _ = session.compaction(&kept, before);
         }
         self.history = kept;
+        self.cache.expect("the conversation was summarized");
         self.start_session("compact");
         Ok(Compaction {
             before,
@@ -128,6 +131,7 @@ impl Agent {
             return Masked::default();
         }
         self.history = cleared;
+        self.cache.expect("old tool outputs were cleared");
         masked
     }
 }
@@ -199,26 +203,6 @@ fn is_prompt(message: &Message) -> bool {
         && message.content.iter().any(|block| {
             matches!(block, ContentBlock::Text { text } if !crate::permissions::is_wick_note(text))
         })
-}
-
-/// Long tool outputs are shortened for the summarizer; the summary needs what they showed, not
-/// every line.
-fn clip_outputs(message: &Message) -> Message {
-    let mut message = message.clone();
-    for block in &mut message.content {
-        if let ContentBlock::ToolResult { content, .. } = block {
-            for part in content.iter_mut() {
-                if let ContentBlock::Text { text } = part
-                    && text.len() > SUMMARY_OUTPUT_CHARS
-                {
-                    let end = text.floor_char_boundary(SUMMARY_OUTPUT_CHARS);
-                    text.truncate(end);
-                    text.push_str("\n… cut for the summary");
-                }
-            }
-        }
-    }
-    message
 }
 
 /// A rough token count of messages: their JSON size divided by four.

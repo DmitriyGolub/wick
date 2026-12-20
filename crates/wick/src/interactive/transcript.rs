@@ -45,6 +45,10 @@ impl Interface {
                 self.end_answer();
                 self.finished.push(render::notice_line(self.painter, &text));
             }
+            AgentEvent::CacheMiss(text) => {
+                self.end_answer();
+                self.finished.push(render::cache_line(self.painter, &text));
+            }
             AgentEvent::TurnEnd { usage, elapsed_ms } => {
                 self.end_answer();
                 self.separate(Block::Work);

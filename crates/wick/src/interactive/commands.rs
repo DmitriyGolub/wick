@@ -296,6 +296,7 @@ fn model(interface: &mut Interface, wanted: Option<&str>) {
     } else {
         Err(String::new())
     };
+    session.agent.cache.expect("the model was switched");
     match target {
         Ok(mut target) => {
             target.effort = session.agent.target.effort;
@@ -409,8 +410,12 @@ pub fn detect_window(interface: &mut Interface) {
     interface.price = None;
     let target = session.agent.target.clone();
     let pricer = (client.clone(), sender.clone());
+    let cap = config.limits.parallel_requests;
     std::thread::spawn(move || {
-        let _ = sender.send(host::Message::Model(client.model_facts(&base_url, &model)));
+        let facts = client.model_facts(&base_url, &model);
+        let limit = crate::providers::request_limit(cap, &base_url, facts.slots);
+        client.gate().set_limit(limit);
+        let _ = sender.send(host::Message::Model(facts));
     });
     std::thread::spawn(move || {
         let (client, sender) = pricer;

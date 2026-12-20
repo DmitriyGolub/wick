@@ -9,7 +9,8 @@ use std::time::Duration;
 
 use serde_json::Value;
 use wick_agent::Agent;
-use wick_plugins::mcp::{ServerConfig, Servers};
+use wick_plugins::mcp::{PREFIX, ServerConfig, Servers};
+use wick_wire::ToolSpec;
 
 use crate::config::{McpConfig, McpServerConfig};
 use crate::paths::Paths;
@@ -75,18 +76,28 @@ pub fn start(config: &McpConfig, root: &Path, hidden_environment: &[String]) -> 
     }
 }
 
-const MCP_PREFIX: &str = "mcp__";
-
-/// The agent's own tools and then the tools of every server that is ready by now. The list
-/// changes only when a server becomes ready, so the start of the prompt stays cached otherwise.
+/// The agent's own tools stay first and in place; the tools of every server that is ready by now
+/// follow. A server that becomes ready adds its tools at the end, so the start of the prompt
+/// stays cached.
 pub fn offer_tools(agent: &mut Agent, servers: &Servers) {
-    agent
-        .tools
-        .retain(|tool| !tool.name.starts_with(MCP_PREFIX));
-    agent.tools.extend(servers.tool_specs());
+    merge_tools(&mut agent.tools, servers.tool_specs());
     agent
         .permissions
         .set_read_only_tools(servers.read_only_tools());
+}
+
+/// MCP tools no longer offered go, changed ones are updated where they are, new ones are added
+/// at the end.
+fn merge_tools(tools: &mut Vec<ToolSpec>, offered: Vec<ToolSpec>) {
+    tools.retain(|tool| {
+        !tool.name.starts_with(PREFIX) || offered.iter().any(|spec| spec.name == tool.name)
+    });
+    for spec in offered {
+        match tools.iter_mut().find(|tool| tool.name == spec.name) {
+            Some(tool) => *tool = spec,
+            None => tools.push(spec),
+        }
+    }
 }
 
 pub fn status_lines(mcp: &Mcp) -> Vec<String> {
@@ -188,6 +199,28 @@ fn expand(text: &str) -> String {
 mod tests {
     use super::*;
 
+    fn spec(name: &str, description: &str) -> ToolSpec {
+        ToolSpec {
+            name: name.into(),
+            description: description.into(),
+            parameters: Value::Null,
+        }
+    }
+
+    #[test]
+    fn server_tools_join_at_the_end_and_own_tools_stay() {
+        let mut tools = vec![spec("read", ""), spec("agent", ""), spec("mcp__b__x", "")];
+        merge_tools(
+            &mut tools,
+            vec![spec("mcp__a__y", ""), spec("mcp__b__x", "newer")],
+        );
+        let names: Vec<&str> = tools.iter().map(|tool| tool.name.as_str()).collect();
+        assert_eq!(names, ["read", "agent", "mcp__b__x", "mcp__a__y"]);
+        assert_eq!(tools[2].description, "newer");
+        merge_tools(&mut tools, Vec::new());
+        assert_eq!(tools.len(), 2);
+    }
+
     #[test]
     fn fills_variables_with_defaults() {
         assert_eq!(expand("${WICK_SURELY_UNSET:-fallback}/x"), "fallback/x");
@@ -247,7 +280,7 @@ mod tests {
             timeout: Duration::from_secs(1),
         });
         let stale = wick_wire::ToolSpec {
-            name: format!("{MCP_PREFIX}gone__tool"),
+            name: format!("{PREFIX}gone__tool"),
             ..image.clone()
         };
         let mut agent = Agent {
@@ -282,6 +315,7 @@ mod tests {
             usage: wick_wire::Usage::default(),
             hooks: wick_agent::hooks::HookState::default(),
             subagent: false,
+            cache: wick_agent::cache::CacheDoctor::default(),
         };
         offer_tools(&mut agent, &Servers::start_with(Vec::new(), PathBuf::new()));
         let names: Vec<&str> = agent.tools.iter().map(|tool| tool.name.as_str()).collect();

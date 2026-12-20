@@ -46,6 +46,7 @@ impl Agent {
             let _ = session.compaction(&kept, before);
         }
         self.history = kept;
+        self.cache.expect("the conversation was folded");
         Some(Compaction {
             before,
             after: estimate(&self.history),

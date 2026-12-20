@@ -110,6 +110,7 @@ pub(super) fn agent(address: String, mode: Mode) -> Agent {
         blobs: PathBuf::from("/work/blobs"),
         sees_images: true,
         subagent: false,
+        cache: crate::cache::CacheDoctor::default(),
         history: vec![],
         session: None,
         cancel: Arc::new(AtomicBool::new(false)),
@@ -228,7 +229,7 @@ fn a_reply_with_only_thinking_gets_a_nudge_instead_of_ending_the_turn() {
 }
 
 #[test]
-fn compaction_replaces_history_with_the_summary_and_sends_no_tools() {
+fn compaction_replaces_history_with_the_summary_and_keeps_the_tool_list() {
     let (address, server) = fake_model(vec![text_reply("Goal: fix calc. Done: removed + 1.")]);
     let mut agent = agent(address, Mode::Ask);
     agent.tools = vec![wick_wire::ToolSpec {
@@ -248,11 +249,7 @@ fn compaction_replaces_history_with_the_summary_and_sends_no_tools() {
     };
     assert!(text.ends_with("Goal: fix calc. Done: removed + 1."));
     let requests = server.join().unwrap();
-    assert!(
-        requests[0]
-            .get("tools")
-            .is_none_or(|tools| tools.as_array().is_some_and(Vec::is_empty))
-    );
+    assert_eq!(requests[0]["tools"][0]["function"]["name"], "read");
 }
 
 #[test]
@@ -386,7 +383,7 @@ fn compaction_keeps_the_newest_turns_word_for_word() {
     assert_eq!(agent.history[2], Message::user_text("new request"));
     let requests = server.join().unwrap();
     let sent = requests[0]["messages"].to_string();
-    assert!(sent.contains("cut for the summary") && !sent.contains("new request"));
+    assert!(sent.contains(&"y".repeat(4000)) && !sent.contains("new request"));
 }
 
 #[test]
@@ -482,5 +479,42 @@ fn a_subagent_starts_from_the_parents_prompt_and_only_its_answer_comes_back() {
     assert_eq!(
         back.last().unwrap()["content"],
         "Parsing is in src/parse.rs:12."
+    );
+}
+
+struct NoticeHost(Vec<String>);
+
+impl Host for NoticeHost {
+    fn event(&mut self, event: AgentEvent) {
+        if let AgentEvent::CacheMiss(line) = event {
+            self.0.push(line);
+        }
+    }
+
+    fn approve(&mut self, _tool: &str, _arguments: &Value, _summary: &str) -> Answer {
+        Answer::Yes
+    }
+
+    fn run_tool(&mut self, _name: &str, _arguments: &Value) -> ToolReply {
+        ToolReply::text("", false)
+    }
+}
+
+#[test]
+fn a_tool_added_between_turns_is_named_as_the_cache_miss() {
+    let (address, server) = fake_model(vec![text_reply("one"), text_reply("two")]);
+    let mut agent = agent(address, Mode::Ask);
+    let mut host = NoticeHost(Vec::new());
+    agent.run_turn("first", &mut host);
+    agent.tools.push(wick_wire::ToolSpec {
+        name: "mcp__docs__find".into(),
+        description: String::new(),
+        parameters: json!({}),
+    });
+    agent.run_turn("second", &mut host);
+    server.join().unwrap();
+    assert_eq!(
+        host.0,
+        ["cache miss: tool list changed (added mcp__docs__find)"]
     );
 }

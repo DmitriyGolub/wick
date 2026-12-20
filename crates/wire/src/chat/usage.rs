@@ -39,6 +39,22 @@ pub fn usage_from(usage: &Value) -> Usage {
     }
 }
 
+/// llama.cpp's `timings` fill in what `usage` leaves out: `cache_n` prompt tokens came from the
+/// cache, `prompt_n` were read anew and `predicted_n` were written.
+pub fn with_timings(mut usage: Usage, timings: &Value) -> Usage {
+    if usage.cache_read == 0
+        && let (Some(cached), Some(read)) =
+            (timings["cache_n"].as_u64(), timings["prompt_n"].as_u64())
+    {
+        usage.cache_read = cached;
+        usage.input = read;
+    }
+    if usage.output == 0 {
+        usage.output = count(&timings["predicted_n"]);
+    }
+    usage
+}
+
 /// `usage.cost` in dollars, as `OpenRouter` and some proxies report it.
 #[expect(
     clippy::cast_possible_truncation,

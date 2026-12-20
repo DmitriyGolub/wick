@@ -3,6 +3,7 @@ pub mod compact;
 mod draft;
 pub mod fold;
 mod hooked;
+mod parallel;
 pub mod subagent;
 
 use std::path::PathBuf;
@@ -15,6 +16,7 @@ use wick_wire::chat::{ChatRequest, request_body};
 use wick_wire::{Client, ContentBlock, Endpoint, Message, StopReason, ToolSpec, Usage, WireError};
 
 use crate::bus::{AgentEvent, Answer};
+use crate::cache::CacheDoctor;
 use crate::hooks::HookState;
 use crate::permissions::Permissions;
 use crate::session::SessionLog;
@@ -41,6 +43,20 @@ pub trait Host {
     /// A subagent finished; `run_tool` is not called for it, so a host that shows tool results
     /// shows this one here.
     fn subagent_done(&mut self, _summary: &str, _reply: &ToolReply) {}
+
+    /// Runs tools that only read from other threads, so several run at once and one can start
+    /// while the reply still streams. `None` runs every tool through `run_tool`, one by one.
+    fn reader(&self) -> Option<Arc<dyn ToolRunner>> {
+        None
+    }
+
+    /// A tool ran through `reader`; a host that shows tool results shows this one here.
+    fn show_result(&mut self, _name: &str, _summary: &str, _reply: &ToolReply) {}
+}
+
+/// Runs a tool that only reads; safe to call from several threads at once.
+pub trait ToolRunner: Send + Sync {
+    fn run(&self, name: &str, arguments: &Value) -> ToolReply;
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -105,6 +121,7 @@ pub struct Agent {
     pub hooks: HookState,
     /// True for an agent started by the `agent` tool; it cannot start another.
     pub subagent: bool,
+    pub cache: CacheDoctor,
 }
 
 impl Agent {
@@ -148,7 +165,9 @@ impl Agent {
         let mut nudges = 0;
         let mut continued = 0;
         for _ in 0..MAX_STEPS {
-            let draft = match self.stream_with_retries(host, &self.history, &self.tools) {
+            let body = self.request(&self.history, &self.tools);
+            let mut early = self.speculation(host);
+            let draft = match self.send_checked(host, &body, early.as_mut()) {
                 Ok(draft) => draft,
                 Err(error) => return TurnEnd::Failed(error),
             };
@@ -178,7 +197,9 @@ impl Agent {
                 }
             }
             continued = 0;
-            let results = calls::run_all(self, host, &calls, stop == StopReason::MaxTokens);
+            let early = early.map(parallel::Speculation::into_started);
+            let cut = stop == StopReason::MaxTokens;
+            let results = calls::run_all(self, host, &calls, cut, early.unwrap_or_default());
             self.remember(results, None);
             self.show_hook_notices(host);
             if self.cancel.load(Ordering::Relaxed) {
@@ -191,31 +212,54 @@ impl Agent {
         TurnEnd::StepLimit
     }
 
+    fn request(&self, messages: &[Message], tools: &[ToolSpec]) -> Value {
+        request_body(&ChatRequest {
+            model: &self.target.model,
+            system: &self.system,
+            messages,
+            tools,
+            max_tokens: self.target.max_tokens,
+            blobs: self.sees_images.then_some(self.blobs.as_path()),
+            cache_breakpoints: self.target.cache_breakpoints,
+            effort: self
+                .target
+                .effort
+                .map(|effort| (effort, self.target.reasoning_field)),
+        })
+    }
+
+    /// Sends `body` with the cache doctor watching: it compares the request with the last one
+    /// and the reply's cached tokens with what could have been reused.
+    fn send_checked(
+        &mut self,
+        host: &mut dyn Host,
+        body: &Value,
+        early: Option<&mut parallel::Speculation>,
+    ) -> Result<Draft, WireError> {
+        if let Some(line) = self.cache.before_request(body) {
+            host.event(AgentEvent::CacheMiss(line));
+        }
+        let draft = self.stream_with_retries(host, body, early)?;
+        if let Some(line) = self.cache.after_reply(draft.usage) {
+            host.event(AgentEvent::CacheMiss(line));
+        }
+        Ok(draft)
+    }
+
     fn stream_with_retries(
         &self,
         host: &mut dyn Host,
-        messages: &[Message],
-        tools: &[ToolSpec],
+        body: &Value,
+        mut early: Option<&mut parallel::Speculation>,
     ) -> Result<Draft, WireError> {
         let mut attempt = 0;
         loop {
-            let body = request_body(&ChatRequest {
-                model: &self.target.model,
-                system: &self.system,
-                messages,
-                tools,
-                max_tokens: self.target.max_tokens,
-                blobs: self.sees_images.then_some(self.blobs.as_path()),
-                cache_breakpoints: self.target.cache_breakpoints,
-                effort: self
-                    .target
-                    .effort
-                    .map(|effort| (effort, self.target.reasoning_field)),
-            });
-            let events =
-                self.client
-                    .stream_chat(&self.target.endpoint, body, Arc::clone(&self.cancel));
-            match draft::collect(&events, host, &self.cancel) {
+            let events = self.client.stream_chat(
+                &self.target.endpoint,
+                body.clone(),
+                Arc::clone(&self.cancel),
+            );
+            match draft::collect(&events, host, &self.cancel, early.as_deref_mut()) {
                 Err(WireError::Transient {
                     message,
                     retry_after_ms,

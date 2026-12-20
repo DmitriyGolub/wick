@@ -178,6 +178,9 @@ pub struct LimitConfig {
     pub compact_at: Option<f64>,
     /// Sessions older than this many days are removed; 0 keeps them all.
     pub keep_sessions_days: u32,
+    /// Model requests at once, subagents included. Unset: the slots a local server reports, one
+    /// when it does not say, and no limit for a cloud provider.
+    pub parallel_requests: Option<usize>,
 }
 
 impl Default for LimitConfig {
@@ -189,6 +192,7 @@ impl Default for LimitConfig {
             context_window: None,
             compact_at: None,
             keep_sessions_days: 30,
+            parallel_requests: None,
         }
     }
 }

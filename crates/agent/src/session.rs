@@ -214,6 +214,7 @@ pub fn resume(agent: &mut Agent, saved: &Saved) -> std::io::Result<()> {
         let _ = std::fs::remove_file(&empty.path);
     }
     agent.history = messages;
+    agent.cache.forget();
     Ok(())
 }
 

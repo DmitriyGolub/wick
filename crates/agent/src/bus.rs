@@ -28,6 +28,8 @@ pub enum AgentEvent {
         after: u64,
     },
     Notice(String),
+    /// The cache doctor found why the server could not reuse its prompt cache.
+    CacheMiss(String),
     TurnEnd {
         usage: Usage,
         elapsed_ms: u64,

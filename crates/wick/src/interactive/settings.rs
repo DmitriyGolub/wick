@@ -10,6 +10,14 @@ pub fn status(interface: &mut Interface) {
         .as_ref()
         .and_then(|session| session.agent.session.as_ref())
         .map_or_else(|| "busy".to_owned(), |log| log.path.display().to_string());
+    let cache = interface.session.as_ref().map_or_else(
+        || vec!["busy".to_owned()],
+        |session| session.agent.cache.status(interface.usage),
+    );
+    let cache = cache.into_iter().enumerate().map(|(index, line)| {
+        let label = if index == 0 { "cache" } else { "" };
+        format!("{label:<9}{line}")
+    });
     let lines = [
         format!("model    {}", interface.model),
         format!("mode     {}", interface.mode),
@@ -23,13 +31,23 @@ pub fn status(interface: &mut Interface) {
         ),
         format!("cost     {}", cost_line(interface)),
         format!("session  {session}"),
+        format!("requests {}", requests_line(interface)),
     ];
     let lines = lines
         .into_iter()
+        .chain(cache)
         .chain(crate::mcp::status_lines(&interface.mcp))
         .chain([String::new()]);
     for line in lines {
         interface.say(&line);
+    }
+}
+
+fn requests_line(interface: &Interface) -> String {
+    match interface.requests.limit() {
+        Some(1) => "one model request at a time, subagents included".to_owned(),
+        Some(limit) => format!("up to {limit} model requests at once"),
+        None => "no limit on model requests at once".to_owned(),
     }
 }
 
