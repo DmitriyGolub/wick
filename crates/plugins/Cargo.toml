@@ -8,7 +8,7 @@ license.workspace = true
 [dependencies]
 wick-agent.workspace = true
 wick-protocol.workspace = true
-regex = "1.13.2"
+regex = { version = "1.13.2", default-features = false, features = ["std", "perf", "unicode-case", "unicode-gencat", "unicode-perl", "unicode-script"] }
 serde.workspace = true
 wick-tools.workspace = true
 wick-wire.workspace = true

@@ -9,7 +9,7 @@ license.workspace = true
 wick-wire.workspace = true
 serde_json.workspace = true
 ignore = "0.4.35"
-regex = "1.13.2"
+regex = { version = "1.13.2", default-features = false, features = ["std", "perf", "unicode-case", "unicode-gencat", "unicode-perl", "unicode-script"] }
 ureq = { version = "3.6.0", default-features = false, features = ["rustls-no-provider", "platform-verifier", "gzip"] }
 
 [lints]
