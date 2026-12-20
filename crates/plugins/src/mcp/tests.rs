@@ -25,7 +25,14 @@ struct Started {
 fn start(kind: Kind, startup_millis: u64, call_millis: u64) -> Started {
     let directory = tempfile::tempdir().unwrap();
     let (connection, seen) = fake::connect(kind);
-    let connect: Connect = Box::new(move || Ok(connection));
+    let connection = std::sync::Mutex::new(Some(connection));
+    let connect: Connect = Arc::new(move || {
+        connection
+            .lock()
+            .unwrap()
+            .take()
+            .ok_or_else(|| "the fake server is gone".to_owned())
+    });
     let servers = Servers::start_with(
         vec![(config("fake", startup_millis, call_millis), connect)],
         directory.path().join("blobs"),

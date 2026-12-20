@@ -46,7 +46,10 @@ pub struct ServerStatus {
 }
 
 /// Opens the connection to one server; a process normally, a pipe pair in tests.
-pub type Connect = Box<dyn FnOnce() -> Result<Connection, String> + Send>;
+pub type Connect = Arc<dyn Fn() -> Result<Connection, String> + Send + Sync>;
+
+/// How many times a server that stopped is started again when a tool of it is called.
+const MOST_RESTARTS: u32 = 3;
 
 #[derive(Clone)]
 pub struct Servers {
@@ -61,6 +64,8 @@ struct Shared {
 
 struct Server {
     config: ServerConfig,
+    connect: Connect,
+    restarts: u32,
     state: State,
 }
 
@@ -84,7 +89,7 @@ impl Servers {
             .map(|config| {
                 let for_process = config.clone();
                 let root = root.to_path_buf();
-                let connect: Connect = Box::new(move || Connection::spawn(&for_process, &root));
+                let connect: Connect = Arc::new(move || Connection::spawn(&for_process, &root));
                 (config, connect)
             })
             .collect();
@@ -102,26 +107,35 @@ impl Servers {
         for (config, connect) in entries {
             servers.lock().push(Server {
                 config: config.clone(),
+                connect: Arc::clone(&connect),
+                restarts: 0,
                 state: State::Starting,
             });
             let shared = Arc::clone(&servers.shared);
-            std::thread::spawn(move || {
-                let state = match launch(&config, connect) {
-                    Ok(live) => State::Ready(Arc::new(live)),
-                    Err(reason) => State::Failed(reason),
-                };
-                if let Ok(mut servers) = shared.servers.lock() {
-                    if let Some(server) = servers
-                        .iter_mut()
-                        .find(|server| server.config.name == config.name)
-                    {
-                        server.state = state;
-                    }
-                    shared.settled.notify_all();
-                }
-            });
+            std::thread::spawn(move || settle(&shared, &config, &connect));
         }
         servers
+    }
+
+    /// Starts again a server of `exposed` whose process stopped, as the spec suggests, a few
+    /// times per session; the call waits for it.
+    fn revive(&self, exposed: &str) {
+        let (config, connect) = {
+            let mut servers = self.lock();
+            let Some(server) = servers.iter_mut().find(|server| {
+                exposed.starts_with(&exposed_name(&server.config.name, ""))
+                    && matches!(&server.state, State::Ready(live) if !live.connection.is_open())
+            }) else {
+                return;
+            };
+            if server.restarts >= MOST_RESTARTS {
+                return;
+            }
+            server.restarts += 1;
+            server.state = State::Starting;
+            (server.config.clone(), Arc::clone(&server.connect))
+        };
+        settle(&self.shared, &config, &connect);
     }
 
     pub fn is_empty(&self) -> bool {
@@ -186,6 +200,7 @@ impl Servers {
     /// Runs a tool by the name the model used. The call ends at the server's timeout or when
     /// `context.cancel` is set; either way the server is told to stop.
     pub fn call(&self, exposed: &str, arguments: &Value, context: &ToolContext) -> ToolReply {
+        self.revive(exposed);
         let (live, tool, timeout) = match self.find(exposed) {
             Ok(found) => found,
             Err(reason) => return ToolReply::text(reason, true),
@@ -270,7 +285,23 @@ impl Servers {
     }
 }
 
-fn launch(config: &ServerConfig, connect: Connect) -> Result<Live, String> {
+fn settle(shared: &Shared, config: &ServerConfig, connect: &Connect) {
+    let state = match launch(config, connect) {
+        Ok(live) => State::Ready(Arc::new(live)),
+        Err(reason) => State::Failed(reason),
+    };
+    if let Ok(mut servers) = shared.servers.lock() {
+        if let Some(server) = servers
+            .iter_mut()
+            .find(|server| server.config.name == config.name)
+        {
+            server.state = state;
+        }
+        shared.settled.notify_all();
+    }
+}
+
+fn launch(config: &ServerConfig, connect: &Connect) -> Result<Live, String> {
     let deadline = Instant::now() + config.startup_timeout;
     let connection = connect()?;
     let started = handshake::negotiate(&connection, deadline)
