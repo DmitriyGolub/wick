@@ -256,13 +256,13 @@ pub fn confirm(interface: &mut Interface, accepted: bool) {
 /// Folds older turns at once, without the model; true when something was folded.
 fn fold(interface: &mut Interface) -> bool {
     let keep = keep_tokens(interface);
-    let Some(folded) = interface
-        .session
-        .as_mut()
-        .and_then(|session| session.agent.fold(keep))
-    else {
+    let Some(session) = interface.session.as_mut() else {
         return false;
     };
+    let Some(folded) = session.agent.fold(keep) else {
+        return false;
+    };
+    session.checkpoints.clear();
     interface.context = interface
         .context
         .saturating_sub(folded.before.saturating_sub(folded.after));

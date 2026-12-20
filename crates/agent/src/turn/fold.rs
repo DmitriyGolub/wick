@@ -39,6 +39,9 @@ impl Agent {
             },
         ];
         kept.extend_from_slice(&self.history[cut..]);
+        if estimate(&kept) >= before {
+            return None;
+        }
         if let Some(session) = &mut self.session {
             let _ = session.compaction(&kept, before);
         }

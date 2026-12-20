@@ -90,7 +90,12 @@ fn grants_resolve_links_and_skip_missing_paths() {
     assert_eq!(open.writable[0], real_root);
     assert!(spill.is_dir());
     assert!(open.writable.iter().all(|path| path.is_absolute()));
-    assert_eq!(open.protected, [real_root.join(".git/hooks")]);
+    if cfg!(target_os = "macos") {
+        assert_eq!(open.protected[0], real_root.join(".git/hooks"));
+        assert!(open.protected.contains(&real_root.join(".mcp.json")));
+    } else {
+        assert_eq!(open.protected, [real_root.join(".git/hooks")]);
+    }
     assert_eq!(
         grants(SandboxMode::ReadOnly, &root, &spill),
         Grants::default()
@@ -167,6 +172,13 @@ mod macos {
         );
         assert!(output.is_error, "{}", output.text);
         assert!(!project.path().join(".git/hooks/pre-commit").exists());
+        let output = run(
+            "bash",
+            &json!({"command": "echo '{}' > .mcp.json"}),
+            &context(project.path()),
+        );
+        assert!(output.is_error, "{}", output.text);
+        assert!(!project.path().join(".mcp.json").exists());
     }
 
     #[test]

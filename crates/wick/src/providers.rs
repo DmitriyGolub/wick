@@ -122,7 +122,8 @@ pub fn reachable(config: &Config) -> Vec<(String, String, Option<String>)> {
         .map(|(name, _, _)| (*name).to_owned())
         .collect();
     names.extend(config.providers.keys().cloned());
-    names.dedup();
+    let mut seen = std::collections::BTreeSet::new();
+    names.retain(|name| seen.insert(name.clone()));
     names
         .into_iter()
         .filter_map(|name| {

@@ -22,9 +22,18 @@ const BLOCKED_SIGNS: &[&str] = &[
     "nodename nor servname",
 ];
 
-/// Folders inside the project that stay closed even when the project is open for writing:
-/// a hook or a config line written here would later run outside the sandbox.
-const PROTECTED: &[&str] = &[".git/hooks", ".git/config"];
+/// Paths inside the project that stay closed even when the project is open for writing: a
+/// hook, a config line, an MCP server or a skill written here would later run outside the
+/// sandbox.
+const PROTECTED: &[&str] = &[
+    ".git/hooks",
+    ".git/config",
+    ".mcp.json",
+    ".wick",
+    ".agents",
+    ".claude",
+    ".codex",
+];
 
 static NOTICE_GIVEN: AtomicBool = AtomicBool::new(false);
 
@@ -186,13 +195,29 @@ fn grants(mode: SandboxMode, root: &Path, spill: &Path) -> Grants {
     candidates.push(temporary);
     Grants {
         writable: existing(&candidates),
-        protected: existing(
-            &PROTECTED
-                .iter()
-                .map(|name| root.join(name))
-                .collect::<Vec<_>>(),
-        ),
+        protected: protected(root),
     }
+}
+
+/// Seatbelt closes a path that does not exist yet, so nothing can create it; bubblewrap can
+/// only bind what exists.
+fn protected(root: &Path) -> Vec<PathBuf> {
+    if !cfg!(target_os = "macos") {
+        let paths: Vec<PathBuf> = PROTECTED.iter().map(|name| root.join(name)).collect();
+        return existing(&paths);
+    }
+    let Ok(real_root) = root.canonicalize() else {
+        return Vec::new();
+    };
+    PROTECTED
+        .iter()
+        .map(|name| {
+            real_root
+                .join(name)
+                .canonicalize()
+                .unwrap_or_else(|_| real_root.join(name))
+        })
+        .collect()
 }
 
 /// On macOS `TMPDIR` is `/var/folders/…/T`, and compilers keep caches in the `C` next to it.

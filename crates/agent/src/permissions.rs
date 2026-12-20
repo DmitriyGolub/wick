@@ -124,6 +124,9 @@ pub const DEFAULT_DENY: &[&str] = &[
     "read(**/*.pem)",
     "read(**/id_*)",
     "read(**/*.key)",
+    "read(**/auth.json)",
+    "read(**/.credentials.json)",
+    "read(**/.netrc)",
 ];
 
 impl Permissions {
@@ -398,6 +401,7 @@ fn is_secret_path(word: &str) -> bool {
     let name = word.rsplit('/').next().unwrap_or(word);
     name.starts_with(".env")
         || name.starts_with("id_")
+        || matches!(name, "auth.json" | ".credentials.json" | ".netrc")
         || Path::new(name).extension().is_some_and(|extension| {
             extension.eq_ignore_ascii_case("pem") || extension.eq_ignore_ascii_case("key")
         })

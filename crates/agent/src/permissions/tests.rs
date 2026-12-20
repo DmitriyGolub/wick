@@ -274,3 +274,29 @@ fn mcp_rules_name_a_tool_a_server_or_a_pattern_of_arguments() {
         Decision::Deny(_)
     ));
 }
+
+#[test]
+fn saved_keys_are_never_read_and_commands_on_them_ask() {
+    let permissions = ask_mode();
+    for path in [
+        "/home/me/.config/wick/auth.json",
+        "/home/me/.codex/auth.json",
+        "/home/me/.claude/.credentials.json",
+    ] {
+        assert!(
+            matches!(
+                decide(&permissions, "read", &json!({"path": path})),
+                Decision::Deny(_)
+            ),
+            "{path}"
+        );
+        assert_eq!(
+            decide(
+                &permissions,
+                "bash",
+                &json!({"command": format!("cat {path}")})
+            ),
+            Decision::Ask
+        );
+    }
+}
