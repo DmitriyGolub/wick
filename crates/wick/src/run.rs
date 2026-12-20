@@ -32,7 +32,18 @@ pub fn print_mode(options: &Options) -> ExitCode {
                 .with_cancel(Arc::clone(&agent.cancel));
             let mut host = PrintHost::new(tools, options.json);
             let prompt = options.prompt.clone().unwrap_or_default();
-            let end = agent.run_turn(&prompt, &mut host);
+            let mut content = Vec::new();
+            if agent.permissions.mode == wick_agent::permissions::Mode::Plan {
+                content.push(wick_wire::ContentBlock::Text {
+                    text: wick_agent::permissions::PLAN_ON.into(),
+                });
+            }
+            content.push(wick_wire::ContentBlock::Text { text: prompt });
+            let message = wick_wire::Message {
+                role: wick_wire::Role::User,
+                content,
+            };
+            let end = agent.run_turn_with(message, &mut host);
             report(&end, &agent, options.json)
         }
         Err(message) => {

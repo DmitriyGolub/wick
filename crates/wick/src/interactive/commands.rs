@@ -9,14 +9,15 @@ use crate::render;
 use crate::style::Color;
 use wick_agent::session::{self as sessions, LISTED};
 
-const HELP: [&str; 13] = [
+const HELP: [&str; 14] = [
     "Enter sends · Shift+Enter or Ctrl+J new line · ↑ ↓ history · Ctrl+G opens $EDITOR",
-    "Esc stops the turn · Ctrl+C clears the input, then quits",
+    "Esc stops the turn · Ctrl+C clears the input, then quits · Shift+Tab switches the mode",
     "/new           start a new conversation",
     "/resume [N]    list earlier conversations here, or continue number N",
     "/undo [N]      take back the last turn, or N turns: messages and file changes",
     "/compact       replace the conversation with a summary to free the context",
     "/model [NAME]  list the server's models, or switch to NAME or a number",
+    "/plan          plan without changing anything; again to go back",
     "/status        model, mode, tokens and the session file",
     "/help          this list",
     "/quit          leave (Ctrl+D also works)",
@@ -39,7 +40,7 @@ pub fn run(interface: &mut Interface, line: &str) {
     let mut words = line.split_whitespace();
     let name = words.next().unwrap_or_default();
     let argument = words.next();
-    let needs_session = ["/new", "/resume", "/undo", "/compact", "/model"];
+    let needs_session = ["/new", "/resume", "/undo", "/compact", "/model", "/plan"];
     if needs_session.contains(&name) && interface.session.is_none() {
         interface.say("wait for the turn to end");
         return;
@@ -53,6 +54,7 @@ pub fn run(interface: &mut Interface, line: &str) {
         "/undo" => propose_undo(interface, argument),
         "/compact" => compact(interface),
         "/model" => model(interface, argument),
+        "/plan" => interface.toggle_plan(),
         other => interface.say(&format!("unknown command {other}; /help lists them")),
     }
 }

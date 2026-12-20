@@ -50,9 +50,14 @@ impl Interface {
         self.turn_tokens = 0;
         self.streamed_characters = 0;
         self.running_tool = None;
-        let mut content = vec![ContentBlock::Text {
+        let mut content: Vec<ContentBlock> = self
+            .mode_note(&session.agent.history)
+            .map(|note| ContentBlock::Text { text: note.into() })
+            .into_iter()
+            .collect();
+        content.push(ContentBlock::Text {
             text: prompt.to_owned(),
-        }];
+        });
         content.extend(self.take_images(prompt));
         let message = Message {
             role: Role::User,

@@ -4,6 +4,8 @@ use wick_agent::summary;
 use wick_agent::turn::compact::{CONTINUE, SUMMARY_HEADER};
 use wick_wire::{ContentBlock, Role, WireError};
 
+use wick_agent::permissions::is_wick_note;
+
 use super::host::Session;
 use super::{Block, Interface, screen};
 use crate::render;
@@ -28,6 +30,7 @@ impl Interface {
                         self.show_summary(text);
                     }
                     (Role::Assistant, ContentBlock::Text { text }) if text == CONTINUE => {}
+                    (Role::User, ContentBlock::Text { text }) if is_wick_note(text) => {}
                     (Role::User, ContentBlock::Text { text }) => {
                         self.end_answer();
                         self.echo_prompt(text);
@@ -70,6 +73,9 @@ impl Interface {
                 self.finished.push(format!("    {piece}"));
             }
         }
+        for piece in self.markdown.finish(self.painter, width) {
+            self.finished.push(format!("    {piece}"));
+        }
         self.markdown.reset();
     }
 
@@ -77,7 +83,9 @@ impl Interface {
     pub(super) fn prompt_at(&self, index: usize) -> Option<String> {
         let message = self.session.as_ref()?.agent.history.get(index)?;
         message.content.iter().find_map(|block| match block {
-            ContentBlock::Text { text } if message.role == Role::User => Some(text.clone()),
+            ContentBlock::Text { text } if message.role == Role::User && !is_wick_note(text) => {
+                Some(text.clone())
+            }
             _ => None,
         })
     }

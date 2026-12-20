@@ -6,6 +6,7 @@ mod editor;
 mod external;
 mod host;
 mod keys;
+mod mode;
 mod replay;
 mod screen;
 mod status;
@@ -68,6 +69,7 @@ struct Interface {
     sender: Sender<Message>,
     model: String,
     mode: String,
+    mode_before_plan: String,
     finished: Vec<String>,
     partial: String,
     in_answer: bool,
@@ -182,6 +184,7 @@ impl Interface {
             cancel: Arc::clone(&agent.cancel),
             model: agent.target.model.clone(),
             mode: options.mode.clone().unwrap_or_else(|| "ask".into()),
+            mode_before_plan: String::new(),
             session: Some(Box::new(Session {
                 checkpoints: wick_tools::Checkpoints::new(
                     crate::paths::Paths::detect().snapshots(&agent.root),

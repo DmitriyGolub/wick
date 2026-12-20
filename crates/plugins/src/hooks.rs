@@ -30,7 +30,7 @@ pub fn decide(
             replaced_input: None,
         },
         _ => HookDecision::Deny {
-            reason: format!("hook failed or timed output: {}", stderr.trim()),
+            reason: format!("hook failed or timed out: {}", stderr.trim()),
         },
     }
 }

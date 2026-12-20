@@ -176,7 +176,9 @@ fn describe(path: &Path) -> Option<Saved> {
         .filter(|message| message.role == Role::User)
         .flat_map(|message| &message.content)
         .find_map(|block| match block {
-            ContentBlock::Text { text } => Some(text.lines().next().unwrap_or_default().to_owned()),
+            ContentBlock::Text { text } if !crate::permissions::is_wick_note(text) => {
+                Some(text.lines().next().unwrap_or_default().to_owned())
+            }
             _ => None,
         })
         .unwrap_or_default();

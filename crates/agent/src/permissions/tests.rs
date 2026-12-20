@@ -123,3 +123,21 @@ fn reading_several_files_is_denied_when_one_is_secret() {
         Decision::Allow
     );
 }
+
+#[test]
+fn plan_mode_reads_and_runs_read_only_commands_but_never_asks() {
+    let mut permissions = ask_mode();
+    permissions.mode = Mode::Plan;
+    let command = |text: &str| decide(&permissions, "bash", &json!({ "command": text }));
+    assert_eq!(command("git log --oneline -5"), Decision::Allow);
+    assert_eq!(
+        command("find . -name '*.rs' 2>/dev/null | head -30"),
+        Decision::Allow
+    );
+    assert!(matches!(command("cargo build"), Decision::Deny(_)));
+    assert!(matches!(command("echo hi > notes.txt"), Decision::Deny(_)));
+    assert!(matches!(
+        decide(&permissions, "edit", &json!({"path": "src/main.rs"})),
+        Decision::Deny(_)
+    ));
+}

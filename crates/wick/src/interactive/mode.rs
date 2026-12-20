@@ -1,0 +1,88 @@
+//! Permission modes in the conversation: `/plan` and Shift+Tab switch them, and the model is
+//! told when plan mode starts or ends, in the prompt itself, so the cached prefix stays as it was.
+
+use wick_agent::permissions::{Mode, PLAN_OFF, PLAN_ON};
+use wick_wire::{ContentBlock, Message, Role};
+
+use super::Interface;
+
+const CYCLE: [&str; 3] = ["ask", "auto-edit", "plan"];
+
+impl Interface {
+    /// `/plan`: into plan mode, or back to the mode used before it.
+    pub(super) fn toggle_plan(&mut self) {
+        let next = if self.mode == "plan" {
+            std::mem::take(&mut self.mode_before_plan)
+        } else {
+            self.mode.clone_into(&mut self.mode_before_plan);
+            "plan".to_owned()
+        };
+        self.set_mode(if next.is_empty() { "ask".into() } else { next });
+    }
+
+    /// Shift+Tab: ask → auto-edit → plan → ask.
+    pub(super) fn cycle_mode(&mut self) {
+        let position = CYCLE.iter().position(|mode| *mode == self.mode);
+        let next = position.map_or(CYCLE[0], |index| CYCLE[(index + 1) % CYCLE.len()]);
+        if next == "plan" {
+            self.mode.clone_into(&mut self.mode_before_plan);
+        }
+        self.set_mode(next.to_owned());
+    }
+
+    fn set_mode(&mut self, mode: String) {
+        let Some(session) = self.session.as_mut() else {
+            self.say("wait for the turn to end");
+            return;
+        };
+        let Some(parsed) = Mode::parse(&mode) else {
+            return;
+        };
+        session.agent.permissions.mode = parsed;
+        self.mode = mode;
+        if parsed == Mode::Plan {
+            self.say(
+                "plan mode: wick reads and plans, changes nothing · /plan or Shift+Tab leaves it",
+            );
+        } else {
+            self.say(&format!("mode is now {}", self.mode));
+        }
+    }
+
+    /// The note to put before the prompt when the model does not yet know the current mode.
+    pub(super) fn mode_note(&self, history: &[Message]) -> Option<&'static str> {
+        let planning = self.mode == "plan";
+        (planning != plan_told(history)).then_some(if planning { PLAN_ON } else { PLAN_OFF })
+    }
+}
+
+/// Whether the last mode note in the history turned plan mode on.
+fn plan_told(history: &[Message]) -> bool {
+    history
+        .iter()
+        .rev()
+        .filter(|message| message.role == Role::User)
+        .flat_map(|message| message.content.iter().rev())
+        .find_map(|block| match block {
+            ContentBlock::Text { text } if text == PLAN_ON => Some(true),
+            ContentBlock::Text { text } if text == PLAN_OFF => Some(false),
+            _ => None,
+        })
+        .unwrap_or(false)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_last_note_decides_what_the_model_was_told() {
+        let note = |text: &str| Message {
+            role: Role::User,
+            content: vec![ContentBlock::Text { text: text.into() }],
+        };
+        assert!(!plan_told(&[]));
+        assert!(plan_told(&[note(PLAN_ON), note("plan it")]));
+        assert!(!plan_told(&[note(PLAN_ON), note(PLAN_OFF)]));
+    }
+}

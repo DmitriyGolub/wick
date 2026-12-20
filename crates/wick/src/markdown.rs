@@ -1,5 +1,5 @@
-//! The model's markdown, line by line, as terminal text: headings, bold, inline code, lists and
-//! code blocks. No syntax colors, and the markers themselves are not shown.
+//! The model's markdown, line by line, as terminal text: headings, bold, inline code, lists,
+//! tables and code blocks. No syntax colors, and the markers themselves are not shown.
 
 use unicode_width::UnicodeWidthChar;
 
@@ -7,6 +7,7 @@ use crate::style::{Color, Painter};
 
 const CODE_GUTTER: &str = "▏ ";
 const BULLET: &str = "• ";
+const COLUMN_GAP: &str = "  ";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Look {
@@ -16,15 +17,41 @@ enum Look {
     Heading,
 }
 
-/// Remembers whether the next line is inside a fenced code block.
+/// Remembers whether the next line is inside a fenced code block, and the rows of a table
+/// that is still arriving.
 #[derive(Debug, Default)]
 pub struct Markdown {
     in_code: bool,
+    table: Vec<Vec<String>>,
 }
 
 impl Markdown {
-    /// One source line as screen lines no wider than `width`. A fence line gives none.
+    /// One source line as screen lines no wider than `width`. A fence line gives none; table
+    /// rows give none until the table ends, then the whole table.
     pub fn line(&mut self, painter: Painter, line: &str, width: usize) -> Vec<String> {
+        if !self.in_code
+            && let Some(cells) = table_row(line)
+        {
+            if !is_separator(&cells) {
+                self.table.push(cells);
+            }
+            return Vec::new();
+        }
+        let mut lines = self.finish(painter, width);
+        lines.extend(self.text_line(painter, line, width));
+        lines
+    }
+
+    /// A table still held back, drawn now; nothing when there is none.
+    pub fn finish(&mut self, painter: Painter, width: usize) -> Vec<String> {
+        let rows = std::mem::take(&mut self.table);
+        if rows.is_empty() {
+            return Vec::new();
+        }
+        draw_table(painter, &rows, width)
+    }
+
+    fn text_line(&mut self, painter: Painter, line: &str, width: usize) -> Vec<String> {
         if line.trim_start().starts_with("```") {
             self.in_code = !self.in_code;
             return Vec::new();
@@ -62,7 +89,93 @@ impl Markdown {
 
     pub fn reset(&mut self) {
         self.in_code = false;
+        self.table.clear();
     }
+}
+
+fn table_row(line: &str) -> Option<Vec<String>> {
+    let inner = line.trim().strip_prefix('|')?;
+    let inner = inner.strip_suffix('|').unwrap_or(inner);
+    Some(
+        inner
+            .split('|')
+            .map(|cell| cell.trim().to_owned())
+            .collect(),
+    )
+}
+
+fn is_separator(cells: &[String]) -> bool {
+    cells.iter().all(|cell| {
+        !cell.is_empty()
+            && cell
+                .chars()
+                .all(|character| matches!(character, '-' | ':' | ' '))
+    })
+}
+
+/// Columns lined up, the header bold over a rule. A table too wide for the screen becomes one
+/// list item per row, `header: value` pairs, so nothing is cut.
+fn draw_table(painter: Painter, rows: &[Vec<String>], width: usize) -> Vec<String> {
+    let columns = rows.iter().map(Vec::len).max().unwrap_or(0);
+    let cell_width = |cell: &str| text_width(&plain_spans(cell));
+    let widths: Vec<usize> = (0..columns)
+        .map(|column| {
+            rows.iter()
+                .filter_map(|row| row.get(column))
+                .map(|cell| cell_width(cell))
+                .max()
+                .unwrap_or(0)
+        })
+        .collect();
+    let total = widths.iter().sum::<usize>() + COLUMN_GAP.len() * columns.saturating_sub(1);
+    if total > width {
+        return table_as_list(painter, rows, width);
+    }
+    let mut lines = Vec::new();
+    for (index, row) in rows.iter().enumerate() {
+        let look = if index == 0 { Look::Bold } else { Look::Plain };
+        let cells: Vec<String> = widths
+            .iter()
+            .enumerate()
+            .map(|(column, size)| {
+                let cell = row.get(column).map_or("", String::as_str);
+                let padding = " ".repeat(size - cell_width(cell));
+                format!("{}{padding}", paint_spans(painter, &spans(cell, look)))
+            })
+            .collect();
+        lines.push(cells.join(COLUMN_GAP).trim_end().to_owned());
+        if index == 0 && rows.len() > 1 {
+            lines.push(painter.paint(Color::Stem, &"─".repeat(total)));
+        }
+    }
+    lines
+}
+
+fn table_as_list(painter: Painter, rows: &[Vec<String>], width: usize) -> Vec<String> {
+    let Some((header, body)) = rows.split_first() else {
+        return Vec::new();
+    };
+    let mut lines = Vec::new();
+    for row in body {
+        let pairs: Vec<String> = row
+            .iter()
+            .enumerate()
+            .map(|(column, cell)| match header.get(column) {
+                Some(name) if !name.is_empty() => format!("**{name}:** {cell}"),
+                _ => cell.clone(),
+            })
+            .collect();
+        let item = format!("- {}", pairs.join(" · "));
+        lines.extend(Markdown::default().text_line(painter, &item, width));
+    }
+    lines
+}
+
+fn plain_spans(text: &str) -> String {
+    spans(text, Look::Plain)
+        .into_iter()
+        .map(|(text, _)| text)
+        .collect()
 }
 
 /// Plain text cut into lines of at most `width` columns at spaces, for text that is not markdown.
@@ -187,6 +300,51 @@ fn text_width(text: &str) -> usize {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_table_is_drawn_when_it_ends() {
+        let painter = crate::style::Painter::plain();
+        let mut markdown = super::Markdown::default();
+        let mut lines = Vec::new();
+        for line in [
+            "| File | Change |",
+            "|---|---|",
+            "| `view.rs` | footer |",
+            "done",
+        ] {
+            lines.extend(markdown.line(painter, line, 60));
+        }
+        assert_eq!(
+            lines,
+            [
+                "File     Change",
+                "───────────────",
+                "view.rs  footer",
+                "done"
+            ]
+        );
+    }
+
+    #[test]
+    fn a_table_too_wide_becomes_a_list() {
+        let painter = crate::style::Painter::plain();
+        let mut markdown = super::Markdown::default();
+        markdown.line(painter, "| File | Change |", 20);
+        markdown.line(
+            painter,
+            "| view.rs | adds the mode arrow to the footer |",
+            20,
+        );
+        assert_eq!(
+            markdown.finish(painter, 20),
+            [
+                "• File: view.rs ·",
+                "  Change: adds the",
+                "  mode arrow to the",
+                "  footer"
+            ]
+        );
+    }
+
     use super::*;
 
     fn plain(lines: &[&str], width: usize) -> Vec<String> {

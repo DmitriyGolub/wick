@@ -52,6 +52,23 @@ pub struct Permissions {
     ordered: Vec<(Kind, Rule)>,
 }
 
+/// Notes wick adds before a prompt; they start with `[wick: ` and are not shown as prompts.
+pub const PLAN_ON: &str = "[wick: plan mode is on. Do not change anything: edits, writes and \
+commands that change state are refused. Read files and run read-only commands to learn what you \
+need, then answer with a plan: the steps in order, the files and functions each step touches, \
+how to check the result, and open questions or risks.]";
+
+pub const PLAN_OFF: &str = "[wick: plan mode is off. You may change files and run commands again \
+as the permission mode allows.]";
+
+pub fn is_wick_note(text: &str) -> bool {
+    text.starts_with("[wick: ")
+}
+
+const PLAN_COMMANDS: &str = "plan mode: only read-only commands such as ls, cat, grep, git log; describe the rest in the plan";
+/// Redirects that only hide or merge error output, so they do not make a command unsafe.
+const HARMLESS_REDIRECTS: &[&str] = &["2>/dev/null", "2>&1"];
+
 const READ_ONLY_COMMANDS: &[&str] = &[
     "ls",
     "cat",
@@ -147,10 +164,10 @@ impl Permissions {
 
     fn decide_command(&self, command: &str) -> Decision {
         let Some(parts) = split_command(command) else {
-            return if self.mode == Mode::Yolo {
-                Decision::Allow
-            } else {
-                Decision::Ask
+            return match self.mode {
+                Mode::Yolo => Decision::Allow,
+                Mode::Plan => Decision::Deny(PLAN_COMMANDS.into()),
+                _ => Decision::Ask,
             };
         };
         let mut result = Decision::Allow;
@@ -160,10 +177,8 @@ impl Permissions {
             }
             let part_decision = match self.last_match("bash", &part) {
                 Some(kind) => decision(kind),
-                None if self.mode == Mode::Plan => {
-                    return Decision::Deny("plan mode: no commands".into());
-                }
                 None if self.mode == Mode::Yolo || is_read_only(&part) => Decision::Allow,
+                None if self.mode == Mode::Plan => return Decision::Deny(PLAN_COMMANDS.into()),
                 None => Decision::Ask,
             };
             if part_decision == Decision::Ask {
@@ -275,6 +290,11 @@ fn writes_outside(tool: &str, arguments: &Value, root: &Path) -> bool {
 
 /// Splits `a && b | c` into simple commands. `None` when the command can't be judged by parts.
 pub fn split_command(command: &str) -> Option<Vec<String>> {
+    let command = HARMLESS_REDIRECTS
+        .iter()
+        .fold(command.to_owned(), |command, redirect| {
+            command.replace(redirect, "")
+        });
     if command.contains("$(")
         || command.contains('`')
         || command.contains('>')

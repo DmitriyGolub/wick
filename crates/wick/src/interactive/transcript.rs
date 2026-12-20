@@ -101,8 +101,19 @@ impl Interface {
 
     /// Wraps a line under its mark; blank lines wait until more text shows they are inside.
     fn answer_line(&mut self, line: &str) {
+        let width = terminal_width().saturating_sub(ANSWER_INDENT);
         if line.trim().is_empty() {
+            let table = self.markdown.finish(self.painter, width);
+            self.push_answer(table);
             self.held_blanks += usize::from(self.in_answer);
+            return;
+        }
+        let pieces = self.markdown.line(self.painter, line, width);
+        self.push_answer(pieces);
+    }
+
+    fn push_answer(&mut self, pieces: Vec<String>) {
+        if pieces.is_empty() {
             return;
         }
         for _ in 0..std::mem::take(&mut self.held_blanks) {
@@ -111,8 +122,7 @@ impl Interface {
         if !self.in_answer {
             self.separate(Block::Answer);
         }
-        let width = terminal_width().saturating_sub(ANSWER_INDENT);
-        for piece in self.markdown.line(self.painter, line, width) {
+        for piece in pieces {
             let piece = self.answer_prefix() + &piece;
             self.finished.push(piece);
         }
@@ -162,6 +172,7 @@ impl Interface {
         self.end_thinking();
         let rest = std::mem::take(&mut self.partial);
         self.answer_line(rest.trim_end());
+        self.answer_line("");
         self.held_blanks = 0;
         self.markdown.reset();
         self.in_answer = false;

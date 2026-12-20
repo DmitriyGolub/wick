@@ -89,6 +89,7 @@ fn edit(interface: &mut Interface, key: &KeyEvent) {
         KeyCode::Enter if shift || alt => editor.insert("\n"),
         KeyCode::Char('j') if control => editor.insert("\n"),
         KeyCode::Enter => interface.submit(),
+        KeyCode::BackTab => interface.cycle_mode(),
         KeyCode::Esc if interface.turn_started.is_some() => interface.interrupt(),
         KeyCode::Char('c') if control => control_c(interface),
         KeyCode::Char('d') if control && editor.is_empty() && interface.turn_started.is_none() => {

@@ -143,7 +143,7 @@ fn report(output: &str, ending: &Ending, context: &ToolContext) -> ToolOutput {
         Ending::Exited(Some(code)) => (format!("exit {code}"), true),
         Ending::Exited(None) => ("killed by a signal".to_owned(), true),
         Ending::TimedOut(after) => (
-            format!("timed output after {}s, killed (exit 124)", after.as_secs()),
+            format!("timed out after {}s, killed (exit 124)", after.as_secs()),
             true,
         ),
         Ending::Cancelled => ("cancelled by the user".to_owned(), true),
@@ -198,7 +198,7 @@ mod tests {
             &json!({"command": "sleep 30 & sleep 30", "timeout": 1}),
             &test_context(directory.path()),
         );
-        assert!(output.text.contains("timed output"), "{}", output.text);
+        assert!(output.text.contains("timed out"), "{}", output.text);
         assert!(started.elapsed() < Duration::from_secs(5));
     }
 
