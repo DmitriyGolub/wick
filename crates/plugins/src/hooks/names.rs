@@ -8,6 +8,8 @@
 //! | `bash` | `Bash` | `timeout` seconds → milliseconds |
 //! | `grep` | `Grep` | `ignore_case` → `-i` |
 //! | `glob` | `Glob` | none |
+//! | `web_fetch` | `WebFetch` | `query` → `prompt` |
+//! | `web_search` | `WebSearch` | none |
 //!
 //! Paths reach hooks absolute. Fields without a Claude Code twin, such as `cwd`, pass unchanged.
 
@@ -25,6 +27,8 @@ pub fn claude_name(tool: &str) -> &str {
         "bash" => "Bash",
         "grep" => "Grep",
         "glob" => "Glob",
+        "web_fetch" => "WebFetch",
+        "web_search" => "WebSearch",
         other => other,
     }
 }
@@ -39,6 +43,7 @@ fn renames(tool: &str) -> &'static [(&'static str, &'static str)] {
             ("all", "replace_all"),
         ],
         "grep" => &[("ignore_case", "-i")],
+        "web_fetch" => &[("query", "prompt")],
         _ => &[],
     }
 }

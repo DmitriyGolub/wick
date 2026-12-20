@@ -87,6 +87,12 @@ fn tool_inputs_take_claude_code_names_and_come_back() {
         names::claude_inputs("read", &read, root),
         [json!({"file_path": "/work/a"}), json!({"file_path": "/b"})]
     );
+    let fetch = json!({"url": "https://a.example", "query": "cache"});
+    assert_eq!(names::claude_name("web_fetch"), "WebFetch");
+    assert_eq!(
+        names::claude_inputs("web_fetch", &fetch, root),
+        [json!({"url": "https://a.example", "prompt": "cache"})]
+    );
 }
 
 #[test]

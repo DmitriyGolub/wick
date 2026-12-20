@@ -93,6 +93,10 @@ pub fn login(provider: &str) -> ExitCode {
             eprintln!("saved; /remote in wick pairs your phone with the bot");
             ExitCode::SUCCESS
         }
+        Ok(()) if wick_tools::Backend::parse(provider).is_some() => {
+            eprintln!("saved; web_search can use it: search = \"{provider}\" under [web] picks it");
+            ExitCode::SUCCESS
+        }
         Ok(()) => {
             eprintln!("saved; try wick -m {provider}/MODEL or /model in wick");
             ExitCode::SUCCESS

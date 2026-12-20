@@ -10,14 +10,14 @@ use wick_agent::session::{self as sessions, SessionLog};
 use wick_agent::{Agent, TurnEnd};
 use wick_plugins::hooks::HookRunner;
 use wick_plugins::hooks::settings::read_file;
-use wick_tools::{Skills, ToolContext};
+use wick_tools::{Skills, ToolContext, Web, WebSettings};
 use wick_wire::{Client, Usage, WireError};
 
 use crate::cli::{Options, Resume};
 use crate::config::Config;
 use crate::paths::{Paths, home, project_key};
 use crate::print::PrintHost;
-use crate::{clock, config, images, providers};
+use crate::{auth, clock, config, images, providers};
 
 pub type Images = Option<Arc<wick_wire::ImageBackend>>;
 
@@ -82,6 +82,7 @@ pub fn prepare(options: &Options) -> Result<(Agent, Arc<Skills>, crate::mcp::Mcp
     let session = open_session(&root, &target.model)?;
     let skills = Skills::discover(&paths.skill_folders(&root, home().as_deref()));
     let mut tools = wick_tools::specs();
+    tools.extend(Web::new(web_settings(&config)?).specs());
     tools.push(wick_agent::turn::subagent::spec());
     tools.extend(skills.spec());
     let images = images::backend(&config, &client)?.map(Arc::new);
@@ -179,13 +180,24 @@ fn open_session(root: &std::path::Path, model: &str) -> Result<SessionLog, Strin
 /// a broken one.
 pub fn tool_context(agent: &Agent, images: Images) -> ToolContext {
     let paths = Paths::detect();
-    let sandbox = config::load(&paths.config_file())
-        .and_then(|config| config.sandbox())
-        .unwrap_or_default();
+    let config = config::load(&paths.config_file()).unwrap_or_default();
+    let web = web_settings(&config).unwrap_or_default();
     ToolContext::new(agent.root.clone(), paths.spill())
         .with_cancel(Arc::clone(&agent.cancel))
-        .with_sandbox(sandbox)
+        .with_sandbox(config.sandbox().unwrap_or_default())
         .with_images(images, agent.blobs.clone())
+        .with_web(Arc::new(Web::new(web)))
+}
+
+/// `[web]` with the search key from the environment, or saved with `wick login`.
+fn web_settings(config: &Config) -> Result<WebSettings, String> {
+    config.web(|backend| {
+        backend
+            .key_variable()
+            .and_then(|variable| std::env::var(variable).ok())
+            .filter(|key| !key.is_empty())
+            .or_else(|| auth::key(backend.name()))
+    })
 }
 
 /// Forgets the conversation and starts a new session file, keeping model and rules.
