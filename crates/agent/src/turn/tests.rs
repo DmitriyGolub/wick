@@ -396,11 +396,19 @@ fn a_subagent_starts_from_the_parents_prompt_and_only_its_answer_comes_back() {
     ]);
     let mut agent = agent(address, Mode::Plan);
     agent.tools = vec![super::subagent::spec()];
+    let folder = std::env::temp_dir().join(format!("wick-subagent-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&folder);
+    agent.session = Some(SessionLog::create(&folder, "parent", json!({})).unwrap());
     let mut host = RecordingHost {
         approvals: vec![],
         answer: Answer::Yes,
     };
     let end = agent.run_turn("explain parsing", &mut host);
+    let child_log = std::fs::read_to_string(folder.join("parent").join("agent-1.jsonl")).unwrap();
+    assert!(
+        child_log.contains("find where parsing happens") && child_log.contains("src/parse.rs:12")
+    );
+    std::fs::remove_dir_all(&folder).unwrap();
     assert_eq!(
         end,
         TurnEnd::Answered {

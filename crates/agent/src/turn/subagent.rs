@@ -13,6 +13,7 @@ use wick_wire::{ContentBlock, Message, Role, StreamEvent, ToolSpec};
 
 use super::{Agent, Host, ToolReply, TurnEnd};
 use crate::bus::{AgentEvent, Answer};
+use crate::session::SessionLog;
 
 pub const NAME: &str = "agent";
 /// The answer handed back is cut to this many characters, start and end kept.
@@ -57,6 +58,7 @@ impl Agent {
         } else {
             Vec::new()
         };
+        let session = self.subagent_log(task, &history);
         let mut child = Agent {
             client: self.client.clone(),
             target: self.target.clone(),
@@ -67,7 +69,7 @@ impl Agent {
             blobs: self.blobs.clone(),
             sees_images: self.sees_images,
             history,
-            session: None,
+            session,
             cancel: Arc::clone(&self.cancel),
             usage: wick_wire::Usage::default(),
             hooks: crate::hooks::HookState {
@@ -99,6 +101,28 @@ impl Agent {
                 | wick_wire::WireError::Transient { message, .. },
             ) => refused(&format!("the subagent failed: {message}")),
         }
+    }
+}
+
+impl Agent {
+    /// The subagent's own session file, in a folder named after the parent's session, so its
+    /// steps can be read later but `/resume` does not list it. Forked history goes in first as
+    /// one compaction, so message counts match the parent's.
+    fn subagent_log(&self, task: &str, history: &[Message]) -> Option<SessionLog> {
+        let parent = self.session.as_ref()?;
+        let folder = parent.path.with_extension("");
+        let number = std::fs::read_dir(&folder).map_or(0, Iterator::count) + 1;
+        let header = json!({
+            "subagent_of": parent.path.file_stem()?.to_string_lossy(),
+            "task": task,
+            "cwd": self.root,
+            "model": self.target.model,
+        });
+        let mut log = SessionLog::create(&folder, &format!("agent-{number}"), header).ok()?;
+        if !history.is_empty() {
+            log.compaction(history, 0).ok()?;
+        }
+        Some(log)
     }
 }
 

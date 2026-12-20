@@ -49,7 +49,7 @@ fn run(paths: &Paths, keep_sessions_days: u32, now: SystemTime) {
 fn remove_unused_images(paths: &Paths, now: SystemTime) {
     let mut mentioned = String::new();
     for project in folders(&paths.state.join("sessions")) {
-        for file in files(&project) {
+        for file in files_within(&project) {
             mentioned.push_str(&std::fs::read_to_string(file).unwrap_or_default());
         }
     }
@@ -62,12 +62,25 @@ fn remove_unused_images(paths: &Paths, now: SystemTime) {
     }
 }
 
+/// Also goes into the subagents' folders next to the sessions, and drops them once empty.
 fn remove_older(folder: &Path, now: SystemTime, limit: u32) {
     for file in files(folder) {
         if age(&file, now).is_some_and(|age| age > days(limit)) {
             let _ = std::fs::remove_file(file);
         }
     }
+    for inner in folders(folder) {
+        remove_older(&inner, now, limit);
+        let _ = std::fs::remove_dir(&inner);
+    }
+}
+
+fn files_within(folder: &Path) -> Vec<PathBuf> {
+    let mut found = files(folder);
+    for inner in folders(folder) {
+        found.extend(files_within(&inner));
+    }
+    found
 }
 
 fn entries(folder: &Path, want_folders: bool) -> Vec<PathBuf> {
