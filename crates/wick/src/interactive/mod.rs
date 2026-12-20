@@ -74,7 +74,7 @@ struct Interface {
     turns: usize,
     turn_tokens: u64,
     streamed_characters: usize,
-    running_tool: Option<String>,
+    running_tool: Option<(String, String)>,
     approval: Option<Approval>,
     usage: Usage,
     context: u64,
@@ -184,10 +184,11 @@ impl Interface {
         match message {
             Message::Input(event) => keys::handle(self, &event),
             Message::Agent(event) => self.agent_event(event),
-            Message::Edited(output) => {
-                let lines = render::diff_lines(self.painter, &output);
-                self.finished.extend(lines);
-            }
+            Message::ToolDone {
+                name,
+                output,
+                is_error,
+            } => self.tool_done(&name, &output, is_error),
             Message::Update(text) => self.update = Some(text),
             Message::Approve {
                 tool,
@@ -212,13 +213,7 @@ impl Interface {
         if prompt.is_empty() {
             return;
         }
-        let width = screen::terminal_width().saturating_sub(2);
-        let flat = prompt.replace('\n', " ↵ ");
-        for (index, piece) in crate::markdown::wrap_plain(&flat, width).iter().enumerate() {
-            let mark = if index == 0 { "›" } else { " " };
-            let line = format!("{} {piece}", self.painter.paint(Color::Dim, mark));
-            self.finished.push(line);
-        }
+        self.echo_prompt(prompt);
         self.previous = Some(Block::Prompt);
         if prompt.starts_with('/') {
             view::command(self, prompt);
@@ -234,6 +229,27 @@ impl Interface {
         self.streamed_characters = 0;
         self.running_tool = None;
         host::start_turn(session, prompt.to_owned(), self.sender.clone());
+    }
+
+    /// The prompt on a shaded band, so each request stands out in the scrollback.
+    fn echo_prompt(&mut self, prompt: &str) {
+        let width = screen::terminal_width().saturating_sub(1);
+        let flat = prompt.replace('\n', " ↵ ");
+        let band = |text: String| {
+            let padding = width.saturating_sub(screen::visible_width(&text));
+            self.painter
+                .on(Color::Shade, &format!("{text}{}", " ".repeat(padding)))
+        };
+        let mut lines = vec![band(String::new())];
+        for (index, piece) in crate::markdown::wrap_plain(&flat, width.saturating_sub(3))
+            .into_iter()
+            .enumerate()
+        {
+            let mark = if index == 0 { "› " } else { "  " };
+            lines.push(band(format!("{mark}{piece}")));
+        }
+        lines.push(band(String::new()));
+        self.finished.extend(lines);
     }
 
     fn answer(&mut self, answer: Answer) {

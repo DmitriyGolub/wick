@@ -56,7 +56,7 @@ pub fn working_lines(interface: &Interface) -> Option<String> {
 }
 
 fn doing(interface: &Interface) -> String {
-    if let Some(tool) = &interface.running_tool {
+    if let Some((tool, _)) = &interface.running_tool {
         format!("running {tool}")
     } else if interface.thinking.is_some() {
         "thinking".into()

@@ -34,17 +34,10 @@ impl Interface {
             }
             AgentEvent::ToolStart { name, summary, .. } => {
                 self.end_answer();
-                self.running_tool = Some(name.clone());
                 self.separate(Block::Work);
-                self.finished
-                    .push(render::tool_line(self.painter, &name, &summary));
+                self.running_tool = Some((name, summary));
             }
-            AgentEvent::ToolEnd { is_error, .. } => {
-                self.running_tool = None;
-                if is_error {
-                    self.finished.push(render::failed_line(self.painter));
-                }
-            }
+            AgentEvent::ToolEnd { .. } => self.running_tool = None,
             AgentEvent::Notice(text) => {
                 self.end_answer();
                 self.finished.push(render::notice_line(self.painter, &text));
@@ -81,9 +74,11 @@ impl Interface {
     pub(super) fn end_thinking(&mut self) {
         if let Some(thinking) = self.thinking.take() {
             let seconds = thinking.started.elapsed().as_secs();
-            self.separate(Block::Work);
-            self.finished
-                .push(render::thought_line(self.painter, seconds));
+            if seconds > 0 {
+                self.separate(Block::Work);
+                self.finished
+                    .push(render::thought_line(self.painter, seconds));
+            }
         }
     }
 
@@ -125,10 +120,24 @@ impl Interface {
 
     /// A blank line between the answer and the work around it, as in a chat.
     pub(super) fn separate(&mut self, block: Block) {
-        if self.previous.is_some_and(|previous| previous != block) {
+        if self
+            .previous
+            .is_some_and(|previous| previous != block && previous != Block::Prompt)
+        {
             self.finished.push(String::new());
         }
         self.previous = Some(block);
+    }
+
+    pub(super) fn tool_done(&mut self, name: &str, output: &str, is_error: bool) {
+        let summary = self
+            .running_tool
+            .as_ref()
+            .map_or_else(String::new, |(_, summary)| summary.clone());
+        let width = terminal_width();
+        let lines = render::tool_result_lines(self.painter, name, &summary, output, is_error);
+        self.finished
+            .extend(lines.iter().map(|line| super::screen::fit(line, width)));
     }
 
     pub(super) fn answer_prefix(&mut self) -> String {

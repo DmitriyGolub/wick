@@ -45,6 +45,9 @@ pub fn live(interface: &Interface) -> Live {
         };
         lines.push(prefix + &interface.partial);
     }
+    if let Some((name, summary)) = &interface.running_tool {
+        lines.push(render::tool_line(painter, name, summary));
+    }
     if let Some(status) = status_line(interface) {
         lines.extend(status.split('\n').map(str::to_owned));
     }

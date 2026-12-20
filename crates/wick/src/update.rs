@@ -10,6 +10,9 @@ use wick_wire::Client;
 use crate::paths::Paths;
 
 const RELEASES: &str = "https://api.github.com/repos/DmitriyGolub/wick/releases?per_page=10";
+const BREW_FORMULA: &str =
+    "https://raw.githubusercontent.com/DmitriyGolub/homebrew-tap/main/Formula/wick.rb";
+const BREW_UPGRADE: &str = "brew upgrade wick";
 const CHECK_EVERY: Duration = Duration::from_hours(24);
 const TIMEOUT: Duration = Duration::from_secs(5);
 const INSTALL_SH: &str =
@@ -39,10 +42,7 @@ pub fn check_in_background(found: impl FnOnce(String) + Send + 'static) {
         return;
     }
     std::thread::spawn(move || {
-        let Some(latest) = Client::new()
-            .get_json(RELEASES, None, TIMEOUT)
-            .and_then(|releases| newest(&releases))
-        else {
+        let Some(latest) = latest_available() else {
             return;
         };
         if let Some(parent) = file.parent() {
@@ -56,6 +56,22 @@ pub fn check_in_background(found: impl FnOnce(String) + Send + 'static) {
             found(text);
         }
     });
+}
+
+/// What the user can install now: the tap's formula for brew, since it lags behind releases.
+fn latest_available() -> Option<String> {
+    let client = Client::new();
+    if upgrade_command() == BREW_UPGRADE {
+        return formula_version(&client.get_text(BREW_FORMULA, None, TIMEOUT)?);
+    }
+    newest(&client.get_json(RELEASES, None, TIMEOUT)?)
+}
+
+fn formula_version(formula: &str) -> Option<String> {
+    formula.lines().find_map(|line| {
+        let value = line.trim().strip_prefix("version ")?;
+        Some(value.trim_matches('"').to_owned())
+    })
 }
 
 /// The highest published version; GitHub's `latest` endpoint skips pre-releases, so the list is read.
@@ -112,7 +128,7 @@ fn upgrade_command() -> &'static str {
         .unwrap_or_default();
     let binary = binary.to_string_lossy();
     if binary.contains("/Cellar/") || binary.contains("/homebrew/") {
-        "brew upgrade wick"
+        BREW_UPGRADE
     } else if cfg!(windows) {
         INSTALL_PS1
     } else {
@@ -160,6 +176,12 @@ mod tests {
         assert!(is_newer("0.1.0", "0.0.9"));
         assert!(!is_newer("0.0.1-a", "0.0.1-a"));
         assert!(!is_newer("0.0.1-a", "0.0.1"));
+    }
+
+    #[test]
+    fn reads_the_version_from_the_formula() {
+        let formula = "class Wick < Formula\n  desc \"x\"\n  version \"0.0.2\"\n";
+        assert_eq!(formula_version(formula).as_deref(), Some("0.0.2"));
     }
 
     #[test]

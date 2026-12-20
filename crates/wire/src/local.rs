@@ -28,6 +28,11 @@ impl Client {
 
     /// A JSON document from a plain GET, or nothing on any error or a status other than 200.
     pub fn get_json(&self, url: &str, api_key: Option<&str>, timeout: Duration) -> Option<Value> {
+        serde_json::from_str(&self.get_text(url, api_key, timeout)?).ok()
+    }
+
+    /// The body of a plain GET, or nothing on any error or a status other than 200.
+    pub fn get_text(&self, url: &str, api_key: Option<&str>, timeout: Duration) -> Option<String> {
         let mut request = self
             .agent()
             .get(url)
@@ -41,8 +46,7 @@ impl Client {
         if response.status().as_u16() != 200 {
             return None;
         }
-        let text = response.body_mut().read_to_string().ok()?;
-        serde_json::from_str(&text).ok()
+        response.body_mut().read_to_string().ok()
     }
 
     /// The first local server that answers, checked port by port.

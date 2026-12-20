@@ -71,6 +71,89 @@ pub fn diff_lines(painter: Painter, output: &str) -> Vec<String> {
     lines
 }
 
+const PREVIEW_HEAD: usize = 2;
+const PREVIEW_TAIL: usize = 3;
+const PREVIEW_WIDTH: usize = 100;
+const ERROR_WIDTH: usize = 80;
+
+/// A finished call: the call itself with how it ended, then a short look at what it gave.
+pub fn tool_result_lines(
+    painter: Painter,
+    name: &str,
+    summary: &str,
+    output: &str,
+    is_error: bool,
+) -> Vec<String> {
+    let call = tool_line(painter, name, summary);
+    if name == "bash" {
+        let (body, ending) = output.rsplit_once('\n').unwrap_or(("", output));
+        let color = if is_error { Color::Rose } else { Color::Moss };
+        let mut lines = vec![format!(
+            "{call} {}",
+            painter.paint(color, &format!("· {ending}"))
+        )];
+        lines.extend(preview(painter, body));
+        return lines;
+    }
+    if is_error {
+        let reason: String = output
+            .lines()
+            .next()
+            .unwrap_or("failed")
+            .chars()
+            .take(ERROR_WIDTH)
+            .collect();
+        return vec![format!(
+            "{call} {}",
+            painter.paint(Color::Rose, &format!("· {reason}"))
+        )];
+    }
+    let mut lines = vec![call];
+    if name == "edit" {
+        lines.extend(diff_lines(painter, output));
+    }
+    lines
+}
+
+/// The first and last lines of a command's output under a branch, the middle counted.
+fn preview(painter: Painter, body: &str) -> Vec<String> {
+    let lines: Vec<&str> = body.trim_end().lines().collect();
+    let shown: Vec<String> = if lines.is_empty() {
+        vec!["(no output)".to_owned()]
+    } else if lines.len() <= PREVIEW_HEAD + PREVIEW_TAIL {
+        lines.iter().map(|line| (*line).to_owned()).collect()
+    } else {
+        let hidden = lines.len() - PREVIEW_HEAD - PREVIEW_TAIL;
+        let mut shown: Vec<String> = lines[..PREVIEW_HEAD]
+            .iter()
+            .map(|line| (*line).to_owned())
+            .collect();
+        shown.push(format!("… +{hidden} lines"));
+        shown.extend(
+            lines[lines.len() - PREVIEW_TAIL..]
+                .iter()
+                .map(|line| (*line).to_owned()),
+        );
+        shown
+    };
+    shown
+        .iter()
+        .enumerate()
+        .map(|(index, line)| {
+            let branch = if index == 0 { "╰╴ " } else { "   " };
+            let line: String = line.chars().take(PREVIEW_WIDTH).collect();
+            stem(
+                painter,
+                &format!(
+                    "{}{}",
+                    painter.paint(Color::Stem, branch),
+                    painter.paint(Color::Dim, &line)
+                ),
+            )
+        })
+        .collect()
+}
+
 pub fn thought_line(painter: Painter, seconds: u64) -> String {
     painter.italic(Color::Dim, &format!("{THOUGHT_MARK} thought {seconds}s"))
 }
@@ -100,6 +183,22 @@ pub fn thousands(count: u64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn command_shows_its_ending_and_a_short_preview() {
+        let output = (1..=8)
+            .map(|number| number.to_string())
+            .collect::<Vec<_>>()
+            .join("\n")
+            + "\nexit 0";
+        let lines = tool_result_lines(Painter::plain(), "bash", "seq 8", &output, false);
+        assert_eq!(lines[0], "│ bash  seq 8 · exit 0");
+        assert_eq!(lines[1], "│ ╰╴ 1");
+        assert_eq!(lines[3], "│    … +3 lines");
+        assert_eq!(lines.last().unwrap(), "│    8");
+        let quiet = tool_result_lines(Painter::plain(), "bash", "true", "exit 0", false);
+        assert_eq!(quiet[1], "│ ╰╴ (no output)");
+    }
 
     #[test]
     fn counts_read_short() {

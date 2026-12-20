@@ -11,6 +11,7 @@ pub enum Color {
     Rose,
     Added,
     Removed,
+    Shade,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -134,6 +135,7 @@ fn rgb(color: Color) -> (u8, u8, u8) {
         Color::Flame => (0xD9, 0x82, 0x3B),
         Color::Rose | Color::Removed => (0xE8, 0x94, 0x9B),
         Color::Added => (0x7F, 0xD0, 0xC4),
+        Color::Shade => (0x2A, 0x30, 0x2B),
     }
 }
 
@@ -147,6 +149,7 @@ fn palette_256(color: Color) -> u8 {
         Color::Flame => 172,
         Color::Rose | Color::Removed => 210,
         Color::Added => 116,
+        Color::Shade => 236,
     }
 }
 
@@ -154,6 +157,7 @@ fn background_rgb(color: Color) -> (u8, u8, u8) {
     match color {
         Color::Added => (0x16, 0x30, 0x2B),
         Color::Removed => (0x2E, 0x20, 0x23),
+        Color::Shade => (0x26, 0x2B, 0x27),
         _ => (0x14, 0x18, 0x15),
     }
 }
@@ -162,6 +166,7 @@ fn background_256(color: Color) -> u8 {
     match color {
         Color::Added => 23,
         Color::Removed => 52,
+        Color::Shade => 236,
         _ => 234,
     }
 }

@@ -11,7 +11,11 @@ use wick_tools::ToolContext;
 pub enum Message {
     Input(crossterm::event::Event),
     Agent(AgentEvent),
-    Edited(String),
+    ToolDone {
+        name: String,
+        output: String,
+        is_error: bool,
+    },
     Update(String),
     Approve {
         tool: String,
@@ -59,9 +63,11 @@ impl Host for ChannelHost<'_> {
 
     fn run_tool(&mut self, name: &str, arguments: &Value) -> ToolReply {
         let output = wick_tools::run(name, arguments, self.tools);
-        if name == "edit" && !output.is_error {
-            let _ = self.sender.send(Message::Edited(output.text.clone()));
-        }
+        let _ = self.sender.send(Message::ToolDone {
+            name: name.to_owned(),
+            output: output.text.clone(),
+            is_error: output.is_error,
+        });
         ToolReply {
             text: output.text,
             is_error: output.is_error,
