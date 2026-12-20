@@ -2,6 +2,7 @@ mod calls;
 pub mod compact;
 mod draft;
 pub mod fold;
+pub mod subagent;
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -34,6 +35,10 @@ pub trait Host {
     fn event(&mut self, event: AgentEvent);
     fn approve(&mut self, tool: &str, arguments: &Value, summary: &str) -> Answer;
     fn run_tool(&mut self, name: &str, arguments: &Value) -> ToolReply;
+
+    /// A subagent finished; `run_tool` is not called for it, so a host that shows tool results
+    /// shows this one here.
+    fn subagent_done(&mut self, _summary: &str, _reply: &ToolReply) {}
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -72,6 +77,8 @@ pub struct Agent {
     pub session: Option<SessionLog>,
     pub cancel: Arc<AtomicBool>,
     pub usage: Usage,
+    /// True for an agent started by the `agent` tool; it cannot start another.
+    pub subagent: bool,
 }
 
 impl Agent {

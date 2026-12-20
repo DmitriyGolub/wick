@@ -139,11 +139,18 @@ impl Interface {
         self.previous = Some(block);
     }
 
-    pub(super) fn tool_done(&mut self, name: &str, output: &str, is_error: bool) {
-        let summary = self
-            .running_tool
-            .as_ref()
-            .map_or_else(String::new, |(_, summary)| summary.clone());
+    pub(super) fn tool_done(
+        &mut self,
+        summary: Option<String>,
+        name: &str,
+        output: &str,
+        is_error: bool,
+    ) {
+        let summary = summary.unwrap_or_else(|| {
+            self.running_tool
+                .as_ref()
+                .map_or_else(String::new, |(_, summary)| summary.clone())
+        });
         let width = terminal_width();
         let summary = if name == "bash" {
             let ending = output

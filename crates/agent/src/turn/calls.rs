@@ -75,9 +75,15 @@ fn run_one(agent: &mut Agent, host: &mut dyn Host, call: &PendingCall) -> ToolRe
     host.event(AgentEvent::ToolStart {
         id: call.id.clone(),
         name: call.name.clone(),
-        summary,
+        summary: summary.clone(),
     });
-    let reply = host.run_tool(&call.name, &arguments);
+    let reply = if call.name == super::subagent::NAME {
+        let reply = agent.run_subagent(host, &arguments);
+        host.subagent_done(&summary, &reply);
+        reply
+    } else {
+        host.run_tool(&call.name, &arguments)
+    };
     host.event(AgentEvent::ToolEnd {
         id: call.id.clone(),
         is_error: reply.is_error,
@@ -134,6 +140,7 @@ pub fn summary(tool: &str, arguments: &Value) -> String {
     let key = match tool {
         "bash" => "command",
         "grep" | "glob" => "pattern",
+        "agent" => "task",
         _ => "path",
     };
     arguments[key].as_str().unwrap_or_default().to_owned()

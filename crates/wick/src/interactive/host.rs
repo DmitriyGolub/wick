@@ -15,6 +15,8 @@ pub enum Message {
     Input(crossterm::event::Event),
     Agent(AgentEvent),
     ToolDone {
+        /// What the call was about, when the running tool line does not say it.
+        summary: Option<String>,
         name: String,
         output: String,
         is_error: bool,
@@ -79,6 +81,7 @@ impl Host for ChannelHost<'_> {
         }
         let output = wick_tools::run(name, arguments, self.tools);
         let _ = self.sender.send(Message::ToolDone {
+            summary: None,
             name: name.to_owned(),
             output: output.text.clone(),
             is_error: output.is_error,
@@ -87,6 +90,15 @@ impl Host for ChannelHost<'_> {
             text: output.text,
             is_error: output.is_error,
         }
+    }
+
+    fn subagent_done(&mut self, summary: &str, reply: &ToolReply) {
+        let _ = self.sender.send(Message::ToolDone {
+            summary: Some(summary.to_owned()),
+            name: wick_agent::turn::subagent::NAME.to_owned(),
+            output: reply.text.clone(),
+            is_error: reply.is_error,
+        });
     }
 }
 

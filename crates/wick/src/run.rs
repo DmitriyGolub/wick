@@ -65,11 +65,16 @@ pub fn prepare(options: &Options) -> Result<Agent, String> {
     let mut agent = Agent {
         client,
         system: system_prompt(&environment, &project_rules(&root)),
-        tools: wick_tools::specs(),
+        tools: {
+            let mut tools = wick_tools::specs();
+            tools.push(wick_agent::turn::subagent::spec());
+            tools
+        },
         target,
         permissions,
         blobs: paths.blobs(),
         sees_images: true,
+        subagent: false,
         root,
         history: Vec::new(),
         session: Some(session),

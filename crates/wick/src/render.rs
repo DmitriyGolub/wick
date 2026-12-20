@@ -109,6 +109,9 @@ pub fn tool_result_lines(
         )];
     }
     let mut lines = vec![call];
+    if name == "agent" {
+        lines.extend(preview(painter, output));
+    }
     if name == "edit" {
         lines.extend(diff_lines(painter, output));
     }

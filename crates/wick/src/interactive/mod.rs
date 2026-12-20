@@ -242,10 +242,11 @@ impl Interface {
             Message::Input(event) => keys::handle(self, &event),
             Message::Agent(event) => self.agent_event(event),
             Message::ToolDone {
+                summary,
                 name,
                 output,
                 is_error,
-            } => self.tool_done(&name, &output, is_error),
+            } => self.tool_done(summary, &name, &output, is_error),
             Message::Update(text) => self.update = Some(text),
             Message::Model(facts) => {
                 self.window = self.window.or(facts.window);

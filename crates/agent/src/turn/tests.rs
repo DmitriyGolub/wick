@@ -97,6 +97,7 @@ fn agent(address: String, mode: Mode) -> Agent {
         root: PathBuf::from("/work"),
         blobs: PathBuf::from("/work/blobs"),
         sees_images: true,
+        subagent: false,
         history: vec![],
         session: None,
         cancel: Arc::new(AtomicBool::new(false)),
@@ -365,4 +366,56 @@ fn folding_keeps_words_drops_outputs_and_folds_again_without_loss() {
     };
     assert!(text.contains("User: use tabs, never spaces") && text.contains("User: now fix b.rs"));
     assert_eq!(text.matches(super::fold::FOLD_HEADER).count(), 1);
+}
+
+#[test]
+fn a_subagent_starts_from_the_parents_prompt_and_only_its_answer_comes_back() {
+    let (address, server) = fake_model(vec![
+        tool_call_reply("agent", "{\"task\":\"find where parsing happens\"}"),
+        tool_call_reply("agent", "{\"task\":\"go deeper\"}"),
+        text_reply("Parsing is in src/parse.rs:12."),
+        text_reply("Done: src/parse.rs:12."),
+    ]);
+    let mut agent = agent(address, Mode::Plan);
+    agent.tools = vec![super::subagent::spec()];
+    let mut host = RecordingHost {
+        approvals: vec![],
+        answer: Answer::Yes,
+    };
+    let end = agent.run_turn("explain parsing", &mut host);
+    assert_eq!(
+        end,
+        TurnEnd::Answered {
+            text: "Done: src/parse.rs:12.".into()
+        }
+    );
+    let requests = server.join().unwrap();
+    let parent = requests[0]["messages"].as_array().unwrap();
+    let child = requests[1]["messages"].as_array().unwrap();
+    assert_eq!(child[..parent.len()], parent[..]);
+    assert_eq!(requests[1]["tools"], requests[0]["tools"]);
+    assert!(
+        child.last().unwrap()["content"]
+            .as_str()
+            .unwrap()
+            .ends_with("find where parsing happens")
+    );
+    let refused = requests[2]["messages"]
+        .as_array()
+        .unwrap()
+        .last()
+        .unwrap()
+        .clone();
+    assert!(
+        refused["content"]
+            .as_str()
+            .unwrap()
+            .contains("cannot start another")
+    );
+    let back = requests[3]["messages"].as_array().unwrap();
+    assert_eq!(back.len(), parent.len() + 2);
+    assert_eq!(
+        back.last().unwrap()["content"],
+        "Parsing is in src/parse.rs:12."
+    );
 }
