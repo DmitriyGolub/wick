@@ -2,7 +2,7 @@ use std::collections::BTreeSet;
 use std::path::Path;
 use std::process::Command;
 
-const LIMIT: usize = 110;
+const LIMIT: usize = 90;
 const TARGETS: &[&str] = &[
     "aarch64-apple-darwin",
     "x86_64-unknown-linux-musl",
