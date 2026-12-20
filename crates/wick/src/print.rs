@@ -1,5 +1,4 @@
 use std::io::{BufRead, IsTerminal, Write};
-use std::time::Duration;
 
 use serde_json::Value;
 use wick_agent::bus::{AgentEvent, Answer};
@@ -7,11 +6,8 @@ use wick_agent::{Host, ToolReply};
 use wick_tools::ToolContext;
 use wick_wire::{StreamEvent, Usage};
 
+use crate::render::{self, ANSWER_MARK, WAITING_MARK};
 use crate::style::{Color, Painter};
-
-const ANSWER_MARK: &str = "⢿";
-const STEM: &str = "│ ";
-const DIFF_LINES_SHOWN: usize = 12;
 
 /// Print mode: the answer streams to stdout, tool activity and questions go to stderr.
 pub struct PrintHost {
@@ -72,59 +68,13 @@ impl PrintHost {
         self.in_answer = false;
     }
 
-    fn stem_line(&self, text: &str) {
-        eprintln!("{}{text}", self.err.paint(Color::Stem, STEM));
-    }
-
     fn tool_line(&self, name: &str, summary: &str) {
-        let name = self.err.paint(Color::Moss, &format!("{name:<5}"));
-        self.stem_line(&format!("{name} {summary}"));
-    }
-
-    fn diff_lines(&self, output: &str) {
-        let changed: Vec<&str> = output
-            .lines()
-            .skip(1)
-            .filter(|line| line.contains(" -") || line.contains(" +"))
-            .collect();
-        for line in changed.iter().take(DIFF_LINES_SHOWN) {
-            let added = line
-                .trim_start()
-                .split_once(' ')
-                .is_some_and(|(_, rest)| rest.starts_with('+'));
-            let (color, text) = if added {
-                (Color::Added, *line)
-            } else {
-                (Color::Removed, *line)
-            };
-            self.stem_line(
-                &self
-                    .err
-                    .on(color, &self.err.paint(color, &format!("{text:<72}"))),
-            );
-        }
-        if changed.len() > DIFF_LINES_SHOWN {
-            self.stem_line(&self.err.paint(
-                Color::Dim,
-                &format!("… {} more lines", changed.len() - DIFF_LINES_SHOWN),
-            ));
-        }
+        eprintln!("{}", render::tool_line(self.err, name, summary));
     }
 
     fn finish(&mut self, usage: Usage, elapsed_ms: u64) {
         self.end_answer();
-        let seconds = Duration::from_millis(elapsed_ms).as_secs();
-        let text = format!(
-            "{} in · {} out · cache {:.0}% · {seconds}s",
-            thousands(usage.input + usage.cache_read),
-            thousands(usage.output),
-            usage.cache_hit_rate() * 100.0
-        );
-        eprintln!(
-            "{} {}",
-            self.err.paint(Color::Moss, "⠿"),
-            self.err.paint(Color::Dim, &text)
-        );
+        eprintln!("{}", render::finish_line(self.err, usage, elapsed_ms));
     }
 }
 
@@ -140,15 +90,11 @@ impl Host for PrintHost {
                 self.tool_line(&name, &summary);
             }
             AgentEvent::ToolEnd { is_error: true, .. } => {
-                self.stem_line(&self.err.paint(Color::Rose, "⡇ failed"));
+                eprintln!("{}", render::failed_line(self.err));
             }
             AgentEvent::Notice(text) => {
                 self.end_answer();
-                eprintln!(
-                    "{} {}",
-                    self.err.paint(Color::Amber, "⣿"),
-                    self.err.paint(Color::Amber, &text)
-                );
+                eprintln!("{}", render::notice_line(self.err, &text));
             }
             AgentEvent::TurnEnd { usage, elapsed_ms } => self.finish(usage, elapsed_ms),
             _ => {}
@@ -168,7 +114,7 @@ impl Host for PrintHost {
             .paint(Color::Dim, "y yes · a always · n no, say why");
         eprint!(
             "{} {}   {keys}  ",
-            self.err.paint(Color::Amber, "⣿"),
+            self.err.paint(Color::Amber, WAITING_MARK),
             self.err.paint(Color::Amber, "run this?")
         );
         let mut line = String::new();
@@ -185,18 +131,13 @@ impl Host for PrintHost {
     fn run_tool(&mut self, name: &str, arguments: &Value) -> ToolReply {
         let output = wick_tools::run(name, arguments, &self.tools);
         if !self.quiet && name == "edit" && !output.is_error {
-            self.diff_lines(&output.text);
+            for line in render::diff_lines(self.err, &output.text) {
+                eprintln!("{line}");
+            }
         }
         ToolReply {
             text: output.text,
             is_error: output.is_error,
         }
     }
-}
-
-fn thousands(count: u64) -> String {
-    if count < 1000 {
-        return count.to_string();
-    }
-    format!("{:.1}k", count as f64 / 1000.0)
 }

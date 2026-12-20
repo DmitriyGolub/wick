@@ -1,6 +1,7 @@
 pub const USAGE: &str = "wick: a small coding agent for any model
 
-Usage: wick [OPTIONS] -p <PROMPT>
+Usage: wick [OPTIONS]              a conversation in the terminal
+       wick [OPTIONS] -p <PROMPT>  one task, the answer goes to stdout
 
 Options:
   -p, --print <PROMPT>   run one prompt without the interface and print the answer
@@ -25,7 +26,7 @@ pub struct Options {
 #[derive(Debug, PartialEq, Eq)]
 pub enum Command {
     Run(Options),
-    Welcome,
+    Interactive(Options),
     Help,
     Version,
 }
@@ -55,7 +56,7 @@ pub fn parse(arguments: &[String]) -> Result<Command, String> {
         }
     }
     if options.prompt.is_none() {
-        return Ok(Command::Welcome);
+        return Ok(Command::Interactive(options));
     }
     Ok(Command::Run(options))
 }
@@ -77,7 +78,7 @@ mod tests {
         assert_eq!(options.prompt.as_deref(), Some("fix"));
         assert!(options.json);
         assert!(parse(&words("--nope")).is_err());
-        assert_eq!(parse(&[]), Ok(Command::Welcome));
+        assert_eq!(parse(&[]), Ok(Command::Interactive(Options::default())));
         let Ok(Command::Run(options)) = parse(&words("--no-ask -p x")) else {
             panic!()
         };

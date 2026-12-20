@@ -41,7 +41,7 @@ pub fn print_mode(options: &Options) -> ExitCode {
     }
 }
 
-fn prepare(options: &Options) -> Result<Agent, String> {
+pub fn prepare(options: &Options) -> Result<Agent, String> {
     let paths = Paths::detect();
     let config = config::load(&paths.config_file())?;
     let client = Client::new();
@@ -49,12 +49,7 @@ fn prepare(options: &Options) -> Result<Agent, String> {
     let root = std::env::current_dir().map_err(|error| format!("no working folder: {error}"))?;
     let permissions = permissions(options, &config)?;
     let environment = environment(root.clone());
-    let session = SessionLog::create(
-        &paths.sessions(&project_key(&root)),
-        &clock::session_id(),
-        json!({"cwd": root, "wick": env!("CARGO_PKG_VERSION"), "model": target.model}),
-    )
-    .map_err(|error| format!("cannot create the session file: {error}"))?;
+    let session = open_session(&root, &target.model)?;
     Ok(Agent {
         client,
         system: system_prompt(&environment, &project_rules(&root)),
@@ -67,6 +62,22 @@ fn prepare(options: &Options) -> Result<Agent, String> {
         cancel: Arc::new(AtomicBool::new(false)),
         usage: Usage::default(),
     })
+}
+
+fn open_session(root: &std::path::Path, model: &str) -> Result<SessionLog, String> {
+    SessionLog::create(
+        &Paths::detect().sessions(&project_key(root)),
+        &clock::session_id(),
+        json!({"cwd": root, "wick": env!("CARGO_PKG_VERSION"), "model": model}),
+    )
+    .map_err(|error| format!("cannot create the session file: {error}"))
+}
+
+/// Forgets the conversation and starts a new session file, keeping model and rules.
+pub fn restart(agent: &mut Agent) {
+    agent.history.clear();
+    agent.usage = Usage::default();
+    agent.session = open_session(&agent.root, &agent.target.model).ok();
 }
 
 fn permissions(options: &Options, config: &Config) -> Result<Permissions, String> {

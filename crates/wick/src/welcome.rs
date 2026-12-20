@@ -21,7 +21,7 @@ const MASCOT: [&str; 10] = [
 ];
 
 /// The start screen for `wick` without a prompt: mascot, where it is, which model it would use.
-pub fn show() {
+pub fn show(interactive: bool) {
     let painter = Painter::for_stdout();
     let root = std::env::current_dir().unwrap_or_default();
     let facts = [
@@ -52,17 +52,23 @@ pub fn show() {
             painter.paint(Color::Dim, what)
         );
     };
-    hint("wick -p \"task\"", "run one task and print the answer");
-    hint(
-        "wick -m provider/model",
-        "pick a model, e.g. ollama/qwen3-coder",
-    );
-    hint("wick --help", "all options");
-    println!();
-    println!(
-        "  {}",
-        painter.paint(Color::Dim, "the interactive mode is next on the list")
-    );
+    if interactive {
+        hint(
+            "type a task, Enter",
+            "wick reads, edits and runs commands, asking first",
+        );
+        hint(
+            "/help",
+            "keys and commands · esc stops a turn · ctrl+d quits",
+        );
+    } else {
+        hint("wick -p \"task\"", "run one task and print the answer");
+        hint(
+            "wick -m provider/model",
+            "pick a model, e.g. ollama/qwen3-coder",
+        );
+        hint("wick --help", "all options");
+    }
     println!();
 }
 

@@ -12,10 +12,12 @@ name = "wick"
 path = "src/main.rs"
 
 [dependencies]
+crossterm = "0.29.0"
 ctrlc = "3.5.4"
 serde.workspace = true
 serde_json.workspace = true
 toml = "1.2.3"
+unicode-width = "0.2.3"
 wick-agent.workspace = true
 wick-tools.workspace = true
 wick-wire.workspace = true

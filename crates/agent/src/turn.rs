@@ -17,6 +17,8 @@ use crate::session::SessionLog;
 use draft::Draft;
 
 const MAX_STEPS: usize = 200;
+const MAX_NUDGES: usize = 2;
+const NUDGE: &str = "Your last reply had no answer and no tool call. Continue: call the tool you planned, or give the answer.";
 const RETRY_DELAYS: [Duration; 3] = [
     Duration::from_secs(2),
     Duration::from_secs(4),
@@ -82,6 +84,7 @@ impl Agent {
     }
 
     fn steps(&mut self, host: &mut dyn Host, turn_usage: &mut Usage) -> TurnEnd {
+        let mut nudges = 0;
         for _ in 0..MAX_STEPS {
             let draft = match self.stream_with_retries(host) {
                 Ok(draft) => draft,
@@ -96,6 +99,11 @@ impl Agent {
             self.remember(draft.into_message(), Some(reply_usage));
             if stop == StopReason::Cancelled {
                 return TurnEnd::Cancelled;
+            }
+            if calls.is_empty() && text.trim().is_empty() && nudges < MAX_NUDGES {
+                nudges += 1;
+                self.remember(Message::user_text(NUDGE), None);
+                continue;
             }
             if calls.is_empty() {
                 return TurnEnd::Answered { text };

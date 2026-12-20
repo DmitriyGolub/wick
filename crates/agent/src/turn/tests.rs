@@ -175,3 +175,38 @@ fn declined_command_goes_back_to_the_model_with_the_reason() {
     );
     server.join().unwrap();
 }
+
+#[test]
+fn a_reply_with_only_thinking_gets_a_nudge_instead_of_ending_the_turn() {
+    let thinking_only = sse(&[
+        json!({"choices": [{"delta": {"reasoning_content": "I should read calc.py."}}]}),
+        json!({"choices": [{"delta": {}, "finish_reason": "stop"}]}),
+    ]);
+    let (address, server) = fake_model(vec![thinking_only, text_reply("Fixed.")]);
+    let mut agent = agent(address, Mode::Ask);
+    let mut host = RecordingHost {
+        approvals: vec![],
+        answer: Answer::Yes,
+    };
+    let end = agent.run_turn("fix it", &mut host);
+    assert_eq!(
+        end,
+        TurnEnd::Answered {
+            text: "Fixed.".into()
+        }
+    );
+    let requests = server.join().unwrap();
+    let last = requests[1]["messages"]
+        .as_array()
+        .unwrap()
+        .last()
+        .unwrap()
+        .clone();
+    assert_eq!(last["role"], "user");
+    assert!(
+        last["content"]
+            .as_str()
+            .unwrap()
+            .starts_with("Your last reply")
+    );
+}
