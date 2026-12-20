@@ -8,7 +8,7 @@ use super::Interface;
 
 /// Lists every skill with where it lives, then what went wrong while looking for them.
 pub fn list(interface: &mut Interface) {
-    let skills = std::sync::Arc::clone(&interface.skills);
+    let skills = std::sync::Arc::clone(&interface.services.skills);
     if skills.list.is_empty() {
         interface.say(
             "no skills; put folders with a SKILL.md in .agents/skills here or in ~/.agents/skills, \
@@ -33,10 +33,11 @@ pub fn list(interface: &mut Interface) {
 
 /// Starts the skill a line `/name arguments` names; false when no such skill can be started.
 pub fn start(interface: &mut Interface, line: &str) -> bool {
-    match interface.skills.user_note(line) {
+    match interface.services.skills.user_note(line) {
         None => false,
         Some(Ok(note)) => {
             let started = interface
+                .services
                 .skills
                 .started_by(line)
                 .map(|skill| skill.name.clone());

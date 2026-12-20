@@ -89,15 +89,15 @@ impl Interface {
     /// What the list shows now: empty unless the input is one `/word` and the list is open.
     pub(super) fn choices(&self) -> Vec<Choice> {
         let typed = self.editor.text();
-        if self.completion_closed_at.as_deref() == Some(typed.as_str()) {
+        if self.completion.closed_at.as_deref() == Some(typed.as_str()) {
             return Vec::new();
         }
         if let Some(query) = self.editor.word_before_cursor().strip_prefix('@') {
-            return mentions(&self.mention_files, query);
+            return mentions(&self.completion.files, query);
         }
         if !typed.starts_with('/')
             || typed.contains(char::is_whitespace)
-            || self.completion_closed_at.as_deref() == Some(typed.as_str())
+            || self.completion.closed_at.as_deref() == Some(typed.as_str())
         {
             return Vec::new();
         }
@@ -106,6 +106,7 @@ impl Interface {
             hint: (*hint).to_owned(),
         });
         let skills = self
+            .services
             .skills
             .list
             .iter()
@@ -135,16 +136,16 @@ impl Interface {
         if choices.is_empty() {
             return false;
         }
-        let selected = self.completion_index.min(choices.len() - 1);
+        let selected = self.completion.index.min(choices.len() - 1);
         match key.code {
             KeyCode::Up => {
-                self.completion_index = selected.checked_sub(1).unwrap_or(choices.len() - 1);
+                self.completion.index = selected.checked_sub(1).unwrap_or(choices.len() - 1);
             }
-            KeyCode::Down => self.completion_index = (selected + 1) % choices.len(),
+            KeyCode::Down => self.completion.index = (selected + 1) % choices.len(),
             KeyCode::Tab | KeyCode::Enter if choices[selected].name.starts_with('@') => {
                 let path = format!("{} ", choices[selected].name);
                 self.editor.replace_word_before_cursor(&path);
-                self.completion_index = 0;
+                self.completion.index = 0;
             }
             KeyCode::Tab => self.take_choice(&choices[selected].name, " "),
             KeyCode::Enter => {
@@ -153,7 +154,7 @@ impl Interface {
                 }
                 self.submit();
             }
-            KeyCode::Esc => self.completion_closed_at = Some(self.editor.text()),
+            KeyCode::Esc => self.completion.closed_at = Some(self.editor.text()),
             _ => return false,
         }
         true
@@ -162,21 +163,21 @@ impl Interface {
     /// Reads the project's files when an `@` word starts, for the list to match against.
     pub(super) fn refresh_mentions(&mut self) {
         let word = self.editor.word_before_cursor();
-        if word == "@" || (word.starts_with('@') && self.mention_files.is_empty()) {
+        if word == "@" || (word.starts_with('@') && self.completion.files.is_empty()) {
             let root = self
                 .session
                 .as_ref()
                 .map(|session| session.agent.root.clone())
                 .or_else(|| std::env::current_dir().ok())
                 .unwrap_or_default();
-            self.mention_files = wick_tools::project_files(&root, MENTION_FILES);
+            self.completion.files = wick_tools::project_files(&root, MENTION_FILES);
         }
     }
 
     fn take_choice(&mut self, name: &str, after: &str) {
         self.editor.clear();
         self.editor.insert(&format!("{name}{after}"));
-        self.completion_index = 0;
+        self.completion.index = 0;
     }
 }
 

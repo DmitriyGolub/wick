@@ -29,7 +29,7 @@ type Listing = (String, Vec<ModelEntry>);
 pub fn command(interface: &mut Interface, wanted: Option<&str>) {
     let chosen = wanted
         .and_then(|wanted| wanted.parse::<usize>().ok())
-        .and_then(|number| interface.model_choices.get(number.wrapping_sub(1)).cloned());
+        .and_then(|number| interface.model.choices.get(number.wrapping_sub(1)).cloned());
     if let Some(name) = chosen {
         switch(interface, &name);
         return;
@@ -216,7 +216,7 @@ pub fn answered(interface: &mut Interface, found: Found) {
     for line in &found.lines {
         interface.say(line);
     }
-    interface.model_choices = found.choices;
+    interface.model.choices = found.choices;
 }
 
 /// Switches to `provider/model`; a provider wick has no settings for keeps the current server.
@@ -246,8 +246,8 @@ fn switch(interface: &mut Interface, name: &str) {
     }
     let target = &session.agent.target;
     remember(&config, &target.endpoint.provider, &target.model);
-    interface.model.clone_from(&session.agent.target.model);
-    interface.say(&format!("model is now {}", interface.model));
+    interface.model.name.clone_from(&session.agent.target.model);
+    interface.say(&format!("model is now {}", interface.model.name));
     detect_window(interface);
 }
 
@@ -262,16 +262,16 @@ fn remember(config: &Config, provider: &str, model: &str) {
 /// takes images; the server is asked in the background.
 pub fn detect_window(interface: &mut Interface) {
     let config = crate::config::load_or_default();
-    interface.compact_at = config.limits.compact_at;
-    interface.sees_images = None;
+    interface.model.compact_at = config.limits.compact_at;
+    interface.model.sees_images = None;
     let Some(session) = interface.session.as_ref() else {
         return;
     };
     let target = session.agent.target.clone();
-    interface.window = crate::providers::context_window(&config, &target, None);
+    interface.model.window = crate::providers::context_window(&config, &target, None);
     let client = session.agent.client.clone();
     let sender = interface.sender.clone();
-    interface.price = None;
+    interface.meter.price = None;
     let asker = (
         client.clone(),
         sender.clone(),

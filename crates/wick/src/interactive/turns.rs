@@ -37,7 +37,7 @@ impl Interface {
     pub(super) fn start(&mut self, prompt: &str) {
         self.hints.plan_offer = false;
         self.echo_prompt(prompt);
-        self.previous = Some(Block::Prompt);
+        self.stream.previous = Some(Block::Prompt);
         if prompt.starts_with('/') {
             commands::run(self, prompt);
             return;
@@ -51,7 +51,7 @@ impl Interface {
 
     /// A `/` line that runs here at once, even during a turn; skills wait like messages.
     fn is_command(&self, prompt: &str) -> bool {
-        prompt.starts_with('/') && self.skills.user_note(prompt).is_none()
+        prompt.starts_with('/') && self.services.skills.user_note(prompt).is_none()
     }
 
     /// Starts a turn with `prompt`, after `note` when there is one.
@@ -59,15 +59,15 @@ impl Interface {
         let Some(mut session) = self.session.take() else {
             return;
         };
-        session.agent.sees_images = self.sees_images != Some(false);
-        self.history_before_turn = session.agent.history.len();
-        prompt.clone_into(&mut self.last_prompt);
-        self.cancel.store(false, Ordering::Relaxed);
-        self.turn_started = Some(Instant::now());
-        self.turns += 1;
-        self.turn_tokens = 0;
-        self.streamed_characters = 0;
-        self.running_tool = None;
+        session.agent.sees_images = self.model.sees_images != Some(false);
+        self.turn.history_before = session.agent.history.len();
+        prompt.clone_into(&mut self.turn.last_prompt);
+        self.turn.cancel.store(false, Ordering::Relaxed);
+        self.turn.started = Some(Instant::now());
+        self.turn.count += 1;
+        self.turn.tokens = 0;
+        self.turn.streamed_characters = 0;
+        self.turn.running_tool = None;
         let mut content: Vec<ContentBlock> = self
             .mode_note(&session.agent.history)
             .map(|note| ContentBlock::Text { text: note.into() })
@@ -87,8 +87,8 @@ impl Interface {
             role: Role::User,
             content,
         };
-        session.agent.budget.window = self.window;
-        session.agent.budget.compact_at = self.compact_at;
+        session.agent.budget.window = self.model.window;
+        session.agent.budget.compact_at = self.model.compact_at;
         host::start_turn(session, message, self.sender.clone());
     }
 
@@ -108,9 +108,9 @@ impl Interface {
             self.say(&format!("not run: {reason}"));
             return;
         }
-        self.cancel.store(false, Ordering::Relaxed);
-        self.turn_started = Some(Instant::now());
-        self.running_tool = Some(("bash".into(), command.to_owned()));
+        self.turn.cancel.store(false, Ordering::Relaxed);
+        self.turn.started = Some(Instant::now());
+        self.turn.running_tool = Some(("bash".into(), command.to_owned()));
         host::start_shell(session, command.to_owned(), self.sender.clone());
     }
 
@@ -122,9 +122,9 @@ impl Interface {
         is_error: bool,
     ) {
         self.session = Some(session);
-        self.turn_started = None;
+        self.turn.started = None;
         self.tool_done(Some(command.to_owned()), "bash", output, is_error, None);
-        self.running_tool = None;
+        self.turn.running_tool = None;
         self.finished.push(String::new());
         self.shell_notes
             .push(format!("I ran this command myself:\n$ {command}\n{output}"));
@@ -155,7 +155,7 @@ impl Interface {
     }
 
     pub(super) fn interrupt(&mut self) {
-        self.cancel.store(true, Ordering::Relaxed);
+        self.turn.cancel.store(true, Ordering::Relaxed);
         self.answer(Answer::No {
             reason: "the user stopped the turn".into(),
         });

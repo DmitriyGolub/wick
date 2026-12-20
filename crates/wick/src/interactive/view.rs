@@ -29,7 +29,7 @@ pub fn live(interface: &Interface) -> Live {
     bottom.extend([rule, footer(interface)]);
     let mut choices = choice_lines(interface);
     let room = terminal_height().saturating_sub(1 + bottom.len());
-    fit_to_height(&mut lines, &mut choices, interface.completion_index, room);
+    fit_to_height(&mut lines, &mut choices, interface.completion.index, room);
     lines.extend(choices);
     let cursor_row = lines.len() + 1 + input_row;
     let cursor_column = PROMPT.chars().count() + column;
@@ -46,7 +46,7 @@ pub fn live(interface: &Interface) -> Live {
 fn activity_lines(interface: &Interface) -> Vec<String> {
     let painter = interface.painter;
     let mut lines = Vec::new();
-    if let Some(thinking) = &interface.thinking {
+    if let Some(thinking) = &interface.stream.thinking {
         let last = thinking
             .tail
             .split_whitespace()
@@ -61,13 +61,13 @@ fn activity_lines(interface: &Interface) -> Vec<String> {
             painter.italic(Color::Dim, &shown)
         ));
     }
-    if !interface.partial.is_empty() {
-        let prefix = if interface.in_answer {
+    if !interface.stream.partial.is_empty() {
+        let prefix = if interface.stream.in_answer {
             "  ".to_owned()
         } else {
             format!("{} ", painter.paint(Color::Leaf, render::ANSWER_MARK))
         };
-        lines.push(prefix + &interface.partial);
+        lines.push(prefix + &interface.stream.partial);
     }
     lines.extend(running_tool_lines(interface));
     for queued in &interface.queued {
@@ -85,7 +85,7 @@ fn activity_lines(interface: &Interface) -> Vec<String> {
         lines.push(format!("  {}", painter.paint(Color::Dim, hint)));
     }
     let width = terminal_width();
-    if let Some(news) = &interface.update {
+    if let Some(news) = &interface.services.update {
         let pad = width.saturating_sub(news.chars().count() + 2);
         lines.push(format!(
             "{}{}",
@@ -113,7 +113,8 @@ fn choice_lines(interface: &Interface) -> Vec<String> {
     let painter = interface.painter;
     let choices = interface.choices();
     let selected = interface
-        .completion_index
+        .completion
+        .index
         .min(choices.len().saturating_sub(1));
     let widest = choices
         .iter()
@@ -141,7 +142,7 @@ fn choice_lines(interface: &Interface) -> Vec<String> {
 
 /// The running tool, with what a long one is doing now and the newest lines of its output.
 fn running_tool_lines(interface: &Interface) -> Vec<String> {
-    let Some((name, summary)) = interface.running_tool.as_ref() else {
+    let Some((name, summary)) = interface.turn.running_tool.as_ref() else {
         return Vec::new();
     };
     let painter = interface.painter;
@@ -150,6 +151,7 @@ fn running_tool_lines(interface: &Interface) -> Vec<String> {
         line = super::transcript::nest(painter, vec![line]).concat();
     }
     let progress = interface
+        .services
         .progress
         .lock()
         .map_or_else(|_| String::new(), |progress| progress.clone());
@@ -309,26 +311,29 @@ fn footer(interface: &Interface) -> String {
         let hint = format!("  press {key} again to quit");
         return interface.painter.paint(Color::Amber, &hint);
     }
-    let tokens = interface.usage.input + interface.usage.cache_read + interface.usage.output;
-    let minutes = interface.opened.elapsed().as_secs() / 60;
-    let context = match interface.window.filter(|window| *window > 0) {
-        Some(window) => format!("{:.0}%", interface.context as f64 * 100.0 / window as f64),
-        None => render::thousands(interface.context),
-    };
-    let cache = if interface.usage.input + interface.usage.cache_read > 0 {
-        format!(" · cache {:.0}%", interface.usage.cache_hit_rate() * 100.0)
+    let tokens = interface.meter.usage.input
+        + interface.meter.usage.cache_read
+        + interface.meter.usage.output;
+    let minutes = interface.meter.opened.elapsed().as_secs() / 60;
+    let context = interface.meter.context_label(interface.model.window);
+    let cache = if interface.meter.usage.input + interface.meter.usage.cache_read > 0 {
+        format!(
+            " · cache {:.0}%",
+            interface.meter.usage.cache_hit_rate() * 100.0
+        )
     } else {
         String::new()
     };
     let cost = interface
+        .meter
         .spend
         .label()
         .map_or_else(String::new, |label| format!(" · {label}"));
     let mut text = format!(
         "  {} · ctx {context} · {} tok{cache}{cost} · {minutes}m · {}",
-        interface.model,
+        interface.model.name,
         render::thousands(tokens),
-        interface.mode
+        interface.modes.current
     );
     if let Some(remote) = super::remote::footer_text(interface) {
         text.push_str(" · ");

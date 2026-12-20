@@ -100,9 +100,9 @@ fn new_conversation(interface: &mut Interface) {
         crate::run::restart(&mut session.agent);
         session.checkpoints.clear();
     }
-    interface.usage = wick_wire::Usage::default();
-    interface.spend = crate::pricing::Spend::default();
-    interface.context = 0;
+    interface.meter.usage = wick_wire::Usage::default();
+    interface.meter.spend = crate::pricing::Spend::default();
+    interface.meter.context = 0;
     interface.shell_notes.clear();
     interface.say("new conversation");
     interface.finished.push(String::new());
@@ -134,8 +134,8 @@ fn resume(interface: &mut Interface, wanted: Option<&str>) {
     match sessions::resume(&mut session.agent, &saved) {
         Ok(()) => {
             session.load_checkpoints();
-            interface.usage = wick_wire::Usage::default();
-            interface.spend = crate::pricing::Spend::default();
+            interface.meter.usage = wick_wire::Usage::default();
+            interface.meter.spend = crate::pricing::Spend::default();
             interface.replay();
         }
         Err(error) => interface.say(&format!("cannot open {}: {error}", saved.path.display())),
@@ -262,7 +262,8 @@ fn fold(interface: &mut Interface) -> bool {
     };
     session.checkpoints.clear();
     session.save_checkpoints();
-    interface.context = interface
+    interface.meter.context = interface
+        .meter
         .context
         .saturating_sub(folded.before.saturating_sub(folded.after));
     interface.say(&format!(
@@ -274,7 +275,7 @@ fn fold(interface: &mut Interface) -> bool {
 }
 
 fn budget(interface: &Interface) -> wick_agent::ContextBudget {
-    wick_agent::ContextBudget::new(interface.window, interface.compact_at)
+    wick_agent::ContextBudget::new(interface.model.window, interface.model.compact_at)
 }
 
 fn keep_tokens(interface: &Interface) -> u64 {
@@ -290,9 +291,9 @@ pub fn compact(interface: &mut Interface) {
         interface.say("nothing to compact yet");
         return;
     }
-    interface.compacting = true;
-    interface.turn_started = Some(Instant::now());
-    interface.turns += 1;
+    interface.turn.compacting = true;
+    interface.turn.started = Some(Instant::now());
+    interface.turn.count += 1;
     let keep = keep_tokens(interface);
     host::start_compact(session, keep, interface.sender.clone());
 }
@@ -302,10 +303,10 @@ pub fn compact(interface: &mut Interface) {
 /// model summarize. Every step rewrites the cached prefix, so the cheapest goes first.
 pub fn relieve_context(interface: &mut Interface) {
     let budget = budget(interface);
-    let (Some(window), Some(limit)) = (interface.window, budget.limit()) else {
+    let (Some(window), Some(limit)) = (interface.model.window, budget.limit()) else {
         return;
     };
-    if interface.context < limit {
+    if interface.meter.context < limit {
         return;
     }
     let keep = budget.keep_tokens();
@@ -314,7 +315,7 @@ pub fn relieve_context(interface: &mut Interface) {
             .agent
             .mask_old_outputs(keep, budget.clear_at_least());
         if masked.outputs > 0 {
-            interface.context = interface.context.saturating_sub(masked.tokens);
+            interface.meter.context = interface.meter.context.saturating_sub(masked.tokens);
             interface.say(&format!(
                 "cleared {} old tool outputs · about {} tokens freed; they can be fetched again",
                 masked.outputs,
@@ -322,13 +323,13 @@ pub fn relieve_context(interface: &mut Interface) {
             ));
         }
     }
-    if interface.context >= limit {
+    if interface.meter.context >= limit {
         fold(interface);
     }
-    if interface.context >= limit {
+    if interface.meter.context >= limit {
         interface.say(&format!(
             "the context is still {}% full; the model summarizes the conversation",
-            interface.context * 100 / window
+            interface.meter.context * 100 / window
         ));
         compact(interface);
     }

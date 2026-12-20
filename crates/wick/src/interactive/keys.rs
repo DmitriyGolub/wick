@@ -113,7 +113,7 @@ fn command(interface: &mut Interface, key: &KeyEvent, pending: Option<Pending>) 
     let control = key.modifiers.contains(KeyModifiers::CONTROL);
     let alt = key.modifiers.contains(KeyModifiers::ALT);
     let shift = key.modifiers.contains(KeyModifiers::SHIFT);
-    let idle = interface.turn_started.is_none();
+    let idle = interface.turn.started.is_none();
     match key.code {
         KeyCode::Enter if shift || alt => interface.editor.insert("\n"),
         KeyCode::Enter if interface.editor.newline_after_backslash() => {}
@@ -173,7 +173,7 @@ fn edit_text(editor: &mut super::editor::Editor, key: &KeyEvent) {
 
 /// Stops a running turn, clears typed text, or on empty input leaves after a second press.
 fn control_c(interface: &mut Interface, pending: Option<Pending>) {
-    if interface.turn_started.is_some() {
+    if interface.turn.started.is_some() {
         interface.interrupt();
     } else if interface.editor.is_empty() {
         press_to_quit(interface, "Ctrl+C", pending);

@@ -23,26 +23,26 @@ pub fn status(interface: &mut Interface) {
         );
     let cache = interface.session.as_ref().map_or_else(
         || vec!["busy".to_owned()],
-        |session| session.agent.cache.status(interface.usage),
+        |session| session.agent.cache.status(interface.meter.usage),
     );
     let cache = cache.into_iter().enumerate().map(|(index, line)| {
         let label = if index == 0 { "cache" } else { "" };
         format!("{label:<9}{line}")
     });
     let lines = [
-        format!("model    {}", interface.model),
+        format!("model    {}", interface.model.name),
         format!("provider {}", provider_line(interface)),
-        format!("mode     {}", interface.mode),
+        format!("mode     {}", interface.modes.current),
         format!("effort   {}", effort_name(interface)),
         format!(
             "context  {}",
-            context_line(interface.context, interface.window)
+            context_line(interface.meter.context, interface.model.window)
         ),
         format!(
             "tokens   {} in · {} out · cache {:.0}%",
-            render::thousands(interface.usage.input + interface.usage.cache_read),
-            render::thousands(interface.usage.output),
-            interface.usage.cache_hit_rate() * 100.0,
+            render::thousands(interface.meter.usage.input + interface.meter.usage.cache_read),
+            render::thousands(interface.meter.usage.output),
+            interface.meter.usage.cache_hit_rate() * 100.0,
         ),
         format!("cost     {}", cost_line(interface)),
         format!("sandbox  {}", sandbox_line(interface)),
@@ -52,10 +52,11 @@ pub fn status(interface: &mut Interface) {
     let lines = lines
         .into_iter()
         .chain(cache)
-        .chain(crate::mcp::status_lines(&interface.mcp))
-        .chain(crate::media::status_lines(&interface.media))
+        .chain(crate::mcp::status_lines(&interface.services.mcp))
+        .chain(crate::media::status_lines(&interface.services.media))
         .chain(
             interface
+                .services
                 .jobs
                 .status_lines()
                 .into_iter()
@@ -124,7 +125,7 @@ fn sandbox_line(interface: &Interface) -> String {
 }
 
 fn requests_line(interface: &Interface) -> String {
-    match interface.requests.limit() {
+    match interface.services.requests.limit() {
         Some(1) => "one model request at a time, subagents included".to_owned(),
         Some(limit) => format!("up to {limit} model requests at once"),
         None => "no limit on model requests at once".to_owned(),
@@ -132,10 +133,10 @@ fn requests_line(interface: &Interface) -> String {
 }
 
 fn cost_line(interface: &Interface) -> String {
-    if let Some(label) = interface.spend.label() {
+    if let Some(label) = interface.meter.spend.label() {
         return label;
     }
-    if interface.spend.unpriced {
+    if interface.meter.spend.unpriced {
         format!(
             "unknown: no price for this model; [prices] in {} sets one",
             crate::paths::shown_config_file()

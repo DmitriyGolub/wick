@@ -20,10 +20,10 @@ const MEDIA_TYPE: &str = "image/png";
 
 impl Interface {
     pub(super) fn paste_image(&mut self) {
-        if self.sees_images == Some(false) {
+        if self.model.sees_images == Some(false) {
             self.say(&format!(
                 "{} does not take images; /model can switch to one that does",
-                self.model
+                self.model.name
             ));
             return;
         }
@@ -44,10 +44,10 @@ impl Interface {
     /// not take images gets none, and the user is told.
     pub(super) fn take_images(&mut self, prompt: &str) -> Vec<ContentBlock> {
         let images = std::mem::take(&mut self.images);
-        if self.sees_images == Some(false) && !images.is_empty() {
+        if self.model.sees_images == Some(false) && !images.is_empty() {
             self.say(&format!(
                 "{} does not take images; sent without them",
-                self.model
+                self.model.name
             ));
             return Vec::new();
         }

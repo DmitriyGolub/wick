@@ -22,7 +22,7 @@ impl Interface {
         else {
             return;
         };
-        self.context = self
+        self.meter.context = self
             .session
             .as_ref()
             .map_or(0, |session| session.agent.context_tokens());
@@ -39,7 +39,7 @@ impl Interface {
                     (Role::User, ContentBlock::Text { text }) => {
                         self.end_answer();
                         self.echo_prompt(text);
-                        self.previous = Some(Block::Prompt);
+                        self.stream.previous = Some(Block::Prompt);
                     }
                     (Role::Assistant, ContentBlock::Text { text }) => {
                         self.answer_text(text);
@@ -65,7 +65,7 @@ impl Interface {
             }
         }
         self.end_answer();
-        self.previous = None;
+        self.stream.previous = None;
         let count = history.len();
         self.finished.push(String::new());
         self.say(&format!("continuing this conversation · {count} messages"));
@@ -81,14 +81,14 @@ impl Interface {
             .trim_start_matches(FOLD_HEADER)
             .trim();
         for line in body.lines() {
-            for piece in self.markdown.line(self.painter, line, width) {
+            for piece in self.stream.markdown.line(self.painter, line, width) {
                 self.finished.push(format!("    {piece}"));
             }
         }
-        for piece in self.markdown.finish(self.painter, width) {
+        for piece in self.stream.markdown.finish(self.painter, width) {
             self.finished.push(format!("    {piece}"));
         }
-        self.markdown.reset();
+        self.stream.markdown.reset();
     }
 
     /// The text of the user's message at `index` in the history, if it is a prompt.
@@ -109,7 +109,7 @@ impl Interface {
     ) {
         match result {
             Ok(compaction) => {
-                self.context = compaction.after;
+                self.meter.context = compaction.after;
                 self.say(&format!(
                     "compacted · about {} → {} tokens",
                     render::thousands(compaction.before),
@@ -125,8 +125,8 @@ impl Interface {
         }
         self.finished.push(String::new());
         self.session = Some(session);
-        self.turn_started = None;
-        self.compacting = false;
+        self.turn.started = None;
+        self.turn.compacting = false;
     }
 
     /// The prompt on a shaded band, so each request stands out in the scrollback.

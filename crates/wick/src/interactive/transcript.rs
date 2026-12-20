@@ -21,26 +21,26 @@ impl Interface {
     pub(super) fn agent_event(&mut self, event: AgentEvent) {
         match event {
             AgentEvent::Stream(StreamEvent::TextDelta(text)) => {
-                self.streamed_characters += text.chars().count();
+                self.turn.streamed_characters += text.chars().count();
                 self.tell_phone(|remote| remote.text(&text));
                 self.answer_text(&text);
             }
             AgentEvent::Stream(StreamEvent::ThinkingDelta(text)) => {
-                self.streamed_characters += text.chars().count();
+                self.turn.streamed_characters += text.chars().count();
                 self.think(&text);
             }
             AgentEvent::Stream(StreamEvent::Usage(usage)) => {
-                self.usage.add(usage);
-                self.spend.add(&usage, self.price);
-                self.turn_tokens += usage.output;
-                self.streamed_characters = 0;
-                self.context = usage.input + usage.cache_read + usage.output;
+                self.meter.usage.add(usage);
+                self.meter.spend.add(&usage, self.meter.price);
+                self.turn.tokens += usage.output;
+                self.turn.streamed_characters = 0;
+                self.meter.context = usage.input + usage.cache_read + usage.output;
             }
             AgentEvent::ToolStart { name, summary, .. } => {
                 self.end_answer();
                 self.tell_phone(crate::remote::Remote::tool_started);
                 self.separate(Block::Work);
-                if let Ok(mut progress) = self.progress.lock() {
+                if let Ok(mut progress) = self.services.progress.lock() {
                     progress.clear();
                 }
                 if name == SUBAGENT && !self.hints.subagent {
@@ -49,9 +49,9 @@ impl Interface {
                     self.finished.push(line);
                     return;
                 }
-                self.running_tool = Some((name, summary));
+                self.turn.running_tool = Some((name, summary));
             }
-            AgentEvent::ToolEnd { .. } => self.running_tool = None,
+            AgentEvent::ToolEnd { .. } => self.turn.running_tool = None,
             AgentEvent::Notice(text) => {
                 self.end_answer();
                 self.finished.push(render::notice_line(self.painter, &text));
@@ -66,14 +66,14 @@ impl Interface {
                 self.finished
                     .push(render::finish_line(self.painter, usage, elapsed_ms));
                 self.finished.push(String::new());
-                self.previous = None;
+                self.stream.previous = None;
             }
             _ => {}
         }
     }
 
     fn think(&mut self, text: &str) {
-        let thinking = self.thinking.get_or_insert_with(|| Thinking {
+        let thinking = self.stream.thinking.get_or_insert_with(|| Thinking {
             started: Instant::now(),
             tail: String::new(),
         });
@@ -90,7 +90,7 @@ impl Interface {
 
     /// Leaves one quiet line in the scrollback where the model thought.
     pub(super) fn end_thinking(&mut self) {
-        if let Some(thinking) = self.thinking.take() {
+        if let Some(thinking) = self.stream.thinking.take() {
             let seconds = thinking.started.elapsed().as_secs();
             if seconds > 0 {
                 self.separate(Block::Work);
@@ -101,18 +101,18 @@ impl Interface {
     }
 
     pub(super) fn answer_text(&mut self, text: &str) {
-        if text.trim().is_empty() && self.partial.is_empty() && !self.in_answer {
+        if text.trim().is_empty() && self.stream.partial.is_empty() && !self.stream.in_answer {
             return;
         }
         self.end_thinking();
-        let text = if self.in_answer || !self.partial.is_empty() {
+        let text = if self.stream.in_answer || !self.stream.partial.is_empty() {
             text
         } else {
             text.trim_start_matches('\n')
         };
-        self.partial.push_str(text);
-        while let Some(end) = self.partial.find('\n') {
-            let line: String = self.partial.drain(..=end).collect();
+        self.stream.partial.push_str(text);
+        while let Some(end) = self.stream.partial.find('\n') {
+            let line: String = self.stream.partial.drain(..=end).collect();
             self.answer_line(line.trim_end_matches('\n'));
         }
     }
@@ -121,12 +121,12 @@ impl Interface {
     fn answer_line(&mut self, line: &str) {
         let width = terminal_width().saturating_sub(ANSWER_INDENT);
         if line.trim().is_empty() {
-            let table = self.markdown.finish(self.painter, width);
+            let table = self.stream.markdown.finish(self.painter, width);
             self.push_answer(table);
-            self.held_blanks += usize::from(self.in_answer);
+            self.stream.held_blanks += usize::from(self.stream.in_answer);
             return;
         }
-        let pieces = self.markdown.line(self.painter, line, width);
+        let pieces = self.stream.markdown.line(self.painter, line, width);
         self.push_answer(pieces);
     }
 
@@ -134,10 +134,10 @@ impl Interface {
         if pieces.is_empty() {
             return;
         }
-        for _ in 0..std::mem::take(&mut self.held_blanks) {
+        for _ in 0..std::mem::take(&mut self.stream.held_blanks) {
             self.finished.push(String::new());
         }
-        if !self.in_answer {
+        if !self.stream.in_answer {
             self.separate(Block::Answer);
         }
         for piece in pieces {
@@ -149,12 +149,13 @@ impl Interface {
     /// A blank line between the answer and the work around it, as in a chat.
     pub(super) fn separate(&mut self, block: Block) {
         if self
+            .stream
             .previous
             .is_some_and(|previous| previous != block && previous != Block::Prompt)
         {
             self.finished.push(String::new());
         }
-        self.previous = Some(block);
+        self.stream.previous = Some(block);
     }
 
     pub(super) fn tool_done(
@@ -166,7 +167,8 @@ impl Interface {
         change: Option<&super::preview::Body>,
     ) {
         let summary = summary.unwrap_or_else(|| {
-            self.running_tool
+            self.turn
+                .running_tool
                 .as_ref()
                 .map_or_else(String::new, |(_, summary)| summary.clone())
         });
@@ -205,29 +207,29 @@ impl Interface {
     }
 
     pub(super) fn answer_prefix(&mut self) -> String {
-        if self.in_answer {
+        if self.stream.in_answer {
             "  ".into()
         } else {
-            self.in_answer = true;
+            self.stream.in_answer = true;
             format!("{} ", self.painter.paint(Color::Leaf, render::ANSWER_MARK))
         }
     }
 
     pub(super) fn end_answer(&mut self) {
         self.end_thinking();
-        let rest = std::mem::take(&mut self.partial);
+        let rest = std::mem::take(&mut self.stream.partial);
         self.answer_line(rest.trim_end());
         self.answer_line("");
-        self.held_blanks = 0;
-        self.markdown.reset();
-        self.in_answer = false;
+        self.stream.held_blanks = 0;
+        self.stream.markdown.reset();
+        self.stream.in_answer = false;
     }
 
     pub(super) fn turn_done(&mut self, session: Box<Session>, end: &TurnEnd) {
         self.end_answer();
         let problem = match end {
             TurnEnd::Answered { .. } => None,
-            TurnEnd::Cancelled if session.agent.history.len() == self.history_before_turn => {
+            TurnEnd::Cancelled if session.agent.history.len() == self.turn.history_before => {
                 Some("stopped before an answer; the prompt is back in the input".to_owned())
             }
             TurnEnd::Cancelled => Some("stopped".to_owned()),
@@ -258,28 +260,29 @@ impl Interface {
             self.finished.push(String::new());
         }
         let withdrawn = matches!(end, TurnEnd::Cancelled | TurnEnd::Blocked { .. })
-            && session.agent.history.len() == self.history_before_turn;
+            && session.agent.history.len() == self.turn.history_before;
         let mut session = session;
         if withdrawn {
             session.checkpoints.forget_last();
             if self.editor.is_empty() {
-                self.editor.insert(&self.last_prompt);
+                self.editor.insert(&self.turn.last_prompt);
             }
         }
         session.save_checkpoints();
         self.session = Some(session);
         self.end_review();
         if self
-            .turn_started
+            .turn
+            .started
             .is_some_and(|started| started.elapsed() >= super::terminal::NOTIFY_AFTER)
         {
             super::terminal::notify("wick: the turn is done");
         }
-        self.turn_started = None;
+        self.turn.started = None;
         self.approval = None;
         self.hints.subagent = false;
         if matches!(end, TurnEnd::Answered { .. }) {
-            self.hints.plan_offer = self.mode == "plan";
+            self.hints.plan_offer = self.modes.current == "plan";
             super::commands::relieve_context(self);
         }
     }
