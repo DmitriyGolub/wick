@@ -60,7 +60,7 @@ struct ChannelHost<'session> {
     servers: &'session Servers,
 }
 
-const CHANGING_TOOLS: [&str; 3] = ["edit", "write", "bash"];
+const CHANGING_TOOLS: [&str; 4] = ["edit", "write", "bash", wick_tools::IMAGE_TOOL];
 
 impl Host for ChannelHost<'_> {
     fn event(&mut self, event: AgentEvent) {
@@ -93,7 +93,11 @@ impl Host for ChannelHost<'_> {
             self.servers.call(name, arguments, self.tools)
         } else {
             let output = wick_tools::run(name, arguments, self.tools);
-            ToolReply::text(output.text, output.is_error)
+            ToolReply {
+                text: output.text,
+                is_error: output.is_error,
+                images: output.images,
+            }
         };
         let _ = self.sender.send(Message::ToolDone {
             summary: None,

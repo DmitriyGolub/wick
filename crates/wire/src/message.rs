@@ -13,6 +13,24 @@ pub enum Role {
 #[serde(transparent)]
 pub struct BlobRef(pub String);
 
+impl BlobRef {
+    /// Saves `bytes` in `folder` under a name made from their hash, so the same image is kept
+    /// once.
+    pub fn store(folder: &std::path::Path, bytes: &[u8], extension: &str) -> std::io::Result<Self> {
+        let name = format!("{:016x}.{extension}", hash(bytes));
+        std::fs::create_dir_all(folder)?;
+        std::fs::write(folder.join(&name), bytes)?;
+        Ok(Self(name))
+    }
+}
+
+/// FNV-1a, enough to name a file by its bytes.
+fn hash(bytes: &[u8]) -> u64 {
+    bytes.iter().fold(0xcbf2_9ce4_8422_2325, |state, byte| {
+        (state ^ u64::from(*byte)).wrapping_mul(0x0100_0000_01b3)
+    })
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum ContentBlock {

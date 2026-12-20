@@ -17,7 +17,9 @@ use crate::cli::{Options, Resume};
 use crate::config::Config;
 use crate::paths::{Paths, home, project_key};
 use crate::print::PrintHost;
-use crate::{clock, config, providers};
+use crate::{clock, config, images, providers};
+
+pub type Images = Option<Arc<wick_wire::ImageBackend>>;
 
 const EXIT_ERROR: u8 = 1;
 const EXIT_USAGE: u8 = 2;
@@ -28,10 +30,10 @@ pub fn print_mode(options: &Options) -> ExitCode {
         return list_for_print();
     }
     match prepare(options) {
-        Ok((mut agent, skills, mcp)) => {
+        Ok((mut agent, skills, mcp, images)) => {
             let cancel = Arc::clone(&agent.cancel);
             watch_ctrl_c(cancel);
-            let tools = tool_context(&agent).with_skills(Arc::clone(&skills));
+            let tools = tool_context(&agent, images).with_skills(Arc::clone(&skills));
             mcp.wait_started();
             crate::mcp::offer_tools(&mut agent, &mcp.servers);
             let mut host = PrintHost::new(tools, mcp.servers.clone(), options.json);
@@ -66,9 +68,9 @@ pub fn print_mode(options: &Options) -> ExitCode {
     }
 }
 
-/// The agent for this session, the skills found for it and the MCP servers starting in the
-/// background.
-pub fn prepare(options: &Options) -> Result<(Agent, Arc<Skills>, crate::mcp::Mcp), String> {
+/// The agent for this session, the skills found for it, the MCP servers starting in the
+/// background and where images are made, if anywhere.
+pub fn prepare(options: &Options) -> Result<(Agent, Arc<Skills>, crate::mcp::Mcp, Images), String> {
     let paths = Paths::detect();
     let config = config::load(&paths.config_file())?;
     let client = Client::new();
@@ -82,6 +84,8 @@ pub fn prepare(options: &Options) -> Result<(Agent, Arc<Skills>, crate::mcp::Mcp
     let mut tools = wick_tools::specs();
     tools.push(wick_agent::turn::subagent::spec());
     tools.extend(skills.spec());
+    let images = images::backend(&config, &client)?.map(Arc::new);
+    tools.extend(images.as_deref().map(wick_tools::image_spec));
     let cancel = Arc::new(AtomicBool::new(false));
     let hooks = hooks(&config, &cancel)?;
     let mut agent = Agent {
@@ -112,7 +116,7 @@ pub fn prepare(options: &Options) -> Result<(Agent, Arc<Skills>, crate::mcp::Mcp
         &agent.root,
         &crate::providers::key_variables(&config),
     );
-    Ok((agent, Arc::new(skills), mcp))
+    Ok((agent, Arc::new(skills), mcp, images))
 }
 
 /// Hooks from the config and from the settings files it names.
@@ -173,7 +177,7 @@ fn open_session(root: &std::path::Path, model: &str) -> Result<SessionLog, Strin
 
 /// The tools' context for `agent`, with the sandbox from the config; `prepare` already refused
 /// a broken one.
-pub fn tool_context(agent: &Agent) -> ToolContext {
+pub fn tool_context(agent: &Agent, images: Images) -> ToolContext {
     let paths = Paths::detect();
     let sandbox = config::load(&paths.config_file())
         .and_then(|config| config.sandbox())
@@ -181,6 +185,7 @@ pub fn tool_context(agent: &Agent) -> ToolContext {
     ToolContext::new(agent.root.clone(), paths.spill())
         .with_cancel(Arc::clone(&agent.cancel))
         .with_sandbox(sandbox)
+        .with_images(images, agent.blobs.clone())
 }
 
 /// Forgets the conversation and starts a new session file, keeping model and rules.

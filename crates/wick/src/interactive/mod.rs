@@ -108,7 +108,7 @@ struct Interface {
 }
 
 pub fn run(options: &Options) -> ExitCode {
-    let (agent, skills, mcp) = match crate::run::prepare(options) {
+    let (agent, skills, mcp, images) = match crate::run::prepare(options) {
         Ok(prepared) => prepared,
         Err(message) => {
             eprintln!("wick: {message}");
@@ -117,7 +117,7 @@ pub fn run(options: &Options) -> ExitCode {
     };
     crate::welcome::show(true);
     let (sender, receiver) = channel();
-    let mut interface = Interface::new(agent, skills, mcp, sender.clone());
+    let mut interface = Interface::new(agent, skills, mcp, images, sender.clone());
     if !terminal::enter() {
         eprintln!("wick: this terminal does not support the interface; use wick -p");
         return ExitCode::from(2);
@@ -187,9 +187,10 @@ impl Interface {
         agent: Agent,
         skills: Arc<Skills>,
         mcp: crate::mcp::Mcp,
+        images: crate::run::Images,
         sender: Sender<Message>,
     ) -> Self {
-        let tools = crate::run::tool_context(&agent).with_skills(Arc::clone(&skills));
+        let tools = crate::run::tool_context(&agent, images).with_skills(Arc::clone(&skills));
         Self {
             screen: Screen::new(),
             painter: Painter::for_stdout(),

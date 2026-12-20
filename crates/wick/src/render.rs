@@ -95,6 +95,16 @@ pub fn tool_result_lines(
         lines.extend(preview(painter, body));
         return lines;
     }
+    if name == wick_tools::IMAGE_TOOL && !is_error {
+        let details = output
+            .split_once(" (")
+            .and_then(|(_, rest)| rest.split_once(')'))
+            .map_or(output, |(inside, _)| inside);
+        return vec![format!(
+            "{call} {}",
+            painter.paint(Color::Dim, &format!("· {details}"))
+        )];
+    }
     if is_error {
         let reason: String = output
             .lines()
@@ -201,6 +211,22 @@ mod tests {
         assert_eq!(lines.last().unwrap(), "│    8");
         let quiet = tool_result_lines(Painter::plain(), "bash", "true", "exit 0", false);
         assert_eq!(quiet[1], "│ ╰╴ (no output)");
+    }
+
+    #[test]
+    fn image_line_shows_size_and_backend() {
+        let output = "created art/fox.png (1024x768, 312 KB, drawthings)";
+        let lines = tool_result_lines(
+            Painter::plain(),
+            "image_generate",
+            "art/fox.png",
+            output,
+            false,
+        );
+        assert_eq!(
+            lines,
+            ["│ image_generate art/fox.png · 1024x768, 312 KB, drawthings"]
+        );
     }
 
     #[test]

@@ -6,6 +6,7 @@ mod edit;
 mod files;
 mod glob;
 mod grep;
+mod image;
 mod output;
 mod read;
 mod sandbox;
@@ -15,16 +16,19 @@ mod undo;
 mod write;
 
 pub use context::{Limits, ToolContext};
+pub use image::{NAME as IMAGE_TOOL, spec as image_spec};
 pub use output::shorten;
 pub use sandbox::{Sandbox, SandboxMode};
 pub use skills::{Scope, Skill, Skills};
 pub use spec::specs;
 pub use undo::{Checkpoints, Plan};
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct ToolOutput {
     pub text: String,
     pub is_error: bool,
+    /// Images for the model, already saved as blobs.
+    pub images: Vec<wick_wire::ContentBlock>,
 }
 
 impl ToolOutput {
@@ -32,6 +36,7 @@ impl ToolOutput {
         Self {
             text: text.into(),
             is_error: false,
+            images: Vec::new(),
         }
     }
 
@@ -39,6 +44,7 @@ impl ToolOutput {
         Self {
             text: text.into(),
             is_error: true,
+            images: Vec::new(),
         }
     }
 }
@@ -72,6 +78,7 @@ pub fn run(name: &str, arguments: &serde_json::Value, context: &ToolContext) -> 
         "grep" => grep::run(arguments, context),
         "glob" => glob::run(arguments, context),
         "skill" => skills::run(arguments, context),
+        image::NAME => image::run(arguments, context),
         other => ToolOutput::error(format!(
             "unknown tool {other}; available: read, write, edit, bash, grep, glob, skill"
         )),
