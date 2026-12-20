@@ -35,23 +35,26 @@ impl Draft {
         }
     }
 
-    pub fn into_message(self) -> Message {
+    /// The reply as it goes into the history: thinking, text, then the calls.
+    pub fn message(&self) -> Message {
         let mut content = Vec::new();
         if !self.thinking.is_empty() {
             content.push(ContentBlock::Thinking {
-                text: self.thinking,
+                text: self.thinking.clone(),
                 signature: None,
             });
         }
         if !self.text.is_empty() {
-            content.push(ContentBlock::Text { text: self.text });
+            content.push(ContentBlock::Text {
+                text: self.text.clone(),
+            });
         }
-        for call in self.calls {
+        for call in &self.calls {
             let arguments = serde_json::from_str(&call.arguments)
-                .unwrap_or(serde_json::Value::String(call.arguments));
+                .unwrap_or_else(|_| serde_json::Value::String(call.arguments.clone()));
             content.push(ContentBlock::ToolCall {
-                id: call.id,
-                name: call.name,
+                id: call.id.clone(),
+                name: call.name.clone(),
                 arguments,
             });
         }

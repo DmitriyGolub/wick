@@ -1,4 +1,4 @@
-pub mod budget;
+mod budget;
 mod calls;
 pub mod compact;
 mod draft;
@@ -178,49 +178,61 @@ impl Agent {
                 Ok(reply) => reply,
                 Err(error) => return TurnEnd::Failed(error),
             };
-            let reply_usage = draft.usage;
-            turn_usage.add(reply_usage);
-            self.usage.add(reply_usage);
-            let calls = draft.calls.clone();
-            let text = draft.text.clone();
-            let stop = draft.stop;
-            let message = draft.into_message();
-            if !message.content.is_empty() {
-                self.remember(message, Some(reply_usage));
-                self.budget.measure(&self.history, reply_usage);
-            }
-            if stop == StopReason::Cancelled {
+            self.record_reply(&draft, turn_usage);
+            if draft.stop == StopReason::Cancelled {
                 return TurnEnd::Cancelled;
             }
-            if calls.is_empty() && text.trim().is_empty() && nudges < MAX_NUDGES {
-                nudges += 1;
-                self.remember(Message::user_text(NUDGE), None);
+            if draft.calls.is_empty() {
+                let feedback = if draft.text.trim().is_empty() && nudges < MAX_NUDGES {
+                    nudges += 1;
+                    NUDGE.to_owned()
+                } else if let Some(feedback) = self.stop_hook(host, &draft.text, continued) {
+                    continued += 1;
+                    feedback
+                } else {
+                    return TurnEnd::Answered { text: draft.text };
+                };
+                self.remember(Message::user_text(feedback), None);
                 continue;
             }
-            if calls.is_empty() {
-                match self.stop_hook(host, &text, continued) {
-                    Some(feedback) => {
-                        continued += 1;
-                        self.remember(Message::user_text(feedback), None);
-                        continue;
-                    }
-                    None => return TurnEnd::Answered { text },
-                }
-            }
             continued = 0;
-            let early = early.map(parallel::Speculation::into_started);
-            let cut = stop == StopReason::MaxTokens;
-            let results = calls::run_all(self, host, &calls, cut, early.unwrap_or_default());
-            self.remember(results, None);
-            self.show_hook_notices(host);
-            if self.cancel.load(Ordering::Relaxed) {
-                return TurnEnd::Cancelled;
-            }
-            if let Some(reason) = self.hooks.stopped.take() {
-                return TurnEnd::Blocked { reason };
+            if let Some(end) = self.run_calls(host, &draft, early) {
+                return end;
             }
         }
         TurnEnd::StepLimit
+    }
+
+    /// Counts the reply's tokens and keeps it in the history.
+    fn record_reply(&mut self, draft: &Draft, turn_usage: &mut Usage) {
+        turn_usage.add(draft.usage);
+        self.usage.add(draft.usage);
+        let message = draft.message();
+        if !message.content.is_empty() {
+            self.remember(message, Some(draft.usage));
+            self.budget.measure(&self.history, draft.usage);
+        }
+    }
+
+    /// Runs the reply's calls and keeps their results; `Some` when the turn ends with them.
+    fn run_calls(
+        &mut self,
+        host: &mut dyn Host,
+        draft: &Draft,
+        early: Option<parallel::Speculation>,
+    ) -> Option<TurnEnd> {
+        let early = early.map(parallel::Speculation::into_started);
+        let cut = draft.stop == StopReason::MaxTokens;
+        let results = calls::run_all(self, host, &draft.calls, cut, early.unwrap_or_default());
+        self.remember(results, None);
+        self.show_hook_notices(host);
+        if self.cancel.load(Ordering::Relaxed) {
+            return Some(TurnEnd::Cancelled);
+        }
+        self.hooks
+            .stopped
+            .take()
+            .map(|reason| TurnEnd::Blocked { reason })
     }
 
     fn request(&self, messages: &[Message], tools: &[ToolSpec]) -> Value {
