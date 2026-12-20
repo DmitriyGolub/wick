@@ -6,6 +6,7 @@ mod edit;
 mod files;
 mod glob;
 mod grep;
+mod output;
 mod read;
 mod sandbox;
 mod skills;
@@ -14,6 +15,7 @@ mod undo;
 mod write;
 
 pub use context::{Limits, ToolContext};
+pub use output::shorten;
 pub use sandbox::{Sandbox, SandboxMode};
 pub use skills::{Scope, Skill, Skills};
 pub use spec::specs;

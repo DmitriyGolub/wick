@@ -37,6 +37,8 @@ pub enum Outcome {
 pub struct RpcError {
     pub code: i64,
     pub message: String,
+    #[serde(default, skip_serializing_if = "Value::is_null")]
+    pub data: Value,
 }
 
 impl RpcMessage {
@@ -44,6 +46,14 @@ impl RpcMessage {
         Self::Request {
             jsonrpc: "2.0".into(),
             id,
+            method: method.into(),
+            params,
+        }
+    }
+
+    pub fn notification(method: &str, params: Value) -> Self {
+        Self::Notification {
+            jsonrpc: "2.0".into(),
             method: method.into(),
             params,
         }

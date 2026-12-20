@@ -102,6 +102,23 @@ wick --json -p "…"                            # 以 JSON 输出回答、token 
 | OpenRouter、OpenAI、Groq、DeepSeek、Gemini | `-m provider/model` 加上对应的 `*_API_KEY` |
 | 任何兼容 OpenAI 的服务 | 在配置中添加 `[providers.名称]` 和 `base_url` |
 
+## MCP 服务器
+
+wick 启动配置里的 MCP 服务器，把它们的工具以 `mcp__server__tool` 的名字交给模型。目前只支持 stdio 服务器，只支持工具。
+
+```toml
+[mcp.servers.time]
+command = "uvx"
+args = ["mcp-server-time"]
+env = { TZ = "UTC" }
+startup_timeout_secs = 30   # 默认值
+timeout_secs = 600          # 单次调用，默认值
+```
+
+没有按时启动的服务器会被标记为失败，wick 不等它继续工作。`/status` 列出所有服务器。Esc 中止正在进行的调用。
+
+项目里的 `.mcp.json` 会运行仓库作者选的程序，所以 wick 只在你自己的配置里列出的文件夹中读取它：`[mcp] trusted_projects = ["~/code/app"]`。
+
 ## 权限
 
 任何可能改动项目的操作，wick 都会先询问。读取文件以及 `ls`、`git status`、`rg` 这类命令不需要确认。模式、规则和 `--no-ask` 见 [docs/permissions.md](docs/permissions.md)（英文）。

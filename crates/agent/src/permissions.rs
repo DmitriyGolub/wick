@@ -1,7 +1,9 @@
 //! Rules `tool(pattern)` with allow, ask and deny lists plus a mode.
 
 mod glob;
+mod mcp;
 
+use std::collections::BTreeSet;
 use std::path::Path;
 
 use serde_json::Value;
@@ -50,6 +52,8 @@ pub struct Permissions {
     pub mode: Mode,
     deny: Vec<Rule>,
     ordered: Vec<(Kind, Rule)>,
+    /// MCP tools whose server says they only read.
+    read_only: BTreeSet<String>,
 }
 
 /// Notes wick adds before a prompt; they start with `[wick: ` and are not shown as prompts.
@@ -130,6 +134,7 @@ impl Permissions {
             mode,
             deny: parse_all(deny),
             ordered,
+            read_only: BTreeSet::new(),
         }
     }
 
@@ -145,8 +150,14 @@ impl Permissions {
         ));
     }
 
+    pub fn set_read_only_tools(&mut self, tools: impl IntoIterator<Item = String>) {
+        self.read_only = tools.into_iter().collect();
+    }
+
     pub fn decide(&self, tool: &str, arguments: &Value, root: &Path) -> Decision {
-        if let Some(paths) = arguments["paths"].as_array() {
+        if let Some(paths) = arguments["paths"].as_array()
+            && !mcp::is_mcp(tool)
+        {
             return self.decide_each_path(tool, paths, root);
         }
         let target = target(tool, arguments, root);
@@ -229,6 +240,9 @@ impl Permissions {
     }
 
     fn by_mode(&self, tool: &str) -> Decision {
+        if mcp::is_mcp(tool) {
+            return mcp::by_mode(tool, self.mode, self.read_only.contains(tool));
+        }
         let reads = matches!(tool, "read" | "grep" | "glob" | "agent" | "skill");
         let edits = matches!(tool, "edit" | "write");
         match self.mode {
@@ -252,11 +266,11 @@ fn parse(rule: &str) -> Option<Rule> {
     let rule = rule.trim();
     match rule.split_once('(') {
         Some((tool, rest)) => Some(Rule {
-            tool: tool.trim().into(),
+            tool: mcp::normalize(tool.trim()),
             pattern: Some(rest.strip_suffix(')')?.into()),
         }),
         None if !rule.is_empty() => Some(Rule {
-            tool: rule.into(),
+            tool: mcp::normalize(rule),
             pattern: None,
         }),
         None => None,
@@ -271,12 +285,15 @@ fn show(rule: &Rule) -> String {
 }
 
 fn matches(rule: &Rule, tool: &str, target: &str) -> bool {
-    if rule.tool != tool {
+    if !mcp::names_match(&rule.tool, tool) {
         return false;
     }
     let Some(pattern) = &rule.pattern else {
         return true;
     };
+    if mcp::is_mcp(tool) {
+        return mcp::wildcard(pattern, target);
+    }
     if tool == "bash" {
         return match pattern.strip_suffix('*') {
             Some(prefix) => target.starts_with(prefix.trim_end()),
@@ -296,6 +313,7 @@ fn target(tool: &str, arguments: &Value, root: &Path) -> String {
                 .trim()
                 .to_owned();
         }
+        _ if mcp::is_mcp(tool) => return mcp::target(arguments),
         _ => "path",
     };
     let raw = arguments[key].as_str().unwrap_or(".");

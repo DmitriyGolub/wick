@@ -35,10 +35,7 @@ impl Host for Silent {
     }
 
     fn run_tool(&mut self, _name: &str, _arguments: &Value) -> ToolReply {
-        ToolReply {
-            text: "no tools while summarizing".into(),
-            is_error: true,
-        }
+        ToolReply::text("no tools while summarizing", true)
     }
 }
 

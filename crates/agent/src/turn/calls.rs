@@ -10,6 +10,9 @@ use crate::bus::{AgentEvent, Answer};
 use crate::hooks::HookDecision;
 use crate::permissions::Decision;
 
+/// How much of an MCP call's arguments the one-line summary shows.
+const SUMMARY_CHARS: usize = 120;
+
 const CUT_BY_LIMIT: &str =
     "your reply was cut at the output token limit; call the tool again with shorter arguments";
 
@@ -24,21 +27,17 @@ pub fn run_all(
         .iter()
         .map(|call| {
             let reply = if cut {
-                ToolReply {
-                    text: CUT_BY_LIMIT.into(),
-                    is_error: true,
-                }
+                ToolReply::text(CUT_BY_LIMIT, true)
             } else if agent.cancel.load(Ordering::Relaxed) {
-                ToolReply {
-                    text: "cancelled by the user".into(),
-                    is_error: true,
-                }
+                ToolReply::text("cancelled by the user", true)
             } else {
                 run_one(agent, host, call)
             };
+            let mut content = vec![ContentBlock::Text { text: reply.text }];
+            content.extend(reply.images);
             ContentBlock::ToolResult {
                 call_id: call.id.clone(),
-                content: vec![ContentBlock::Text { text: reply.text }],
+                content,
                 is_error: reply.is_error,
             }
         })
@@ -53,10 +52,7 @@ fn run_one(agent: &mut Agent, host: &mut dyn Host, call: &PendingCall) -> ToolRe
     let mut arguments = match parse_arguments(&call.arguments) {
         Ok(arguments) => arguments,
         Err(error) => {
-            return ToolReply {
-                text: error,
-                is_error: true,
-            };
+            return ToolReply::text(error, true);
         }
     };
     let gate = agent.pre_tool(&call.name, &call.id, &arguments);
@@ -78,10 +74,7 @@ fn run_one(agent: &mut Agent, host: &mut dyn Host, call: &PendingCall) -> ToolRe
         }
     };
     if let Err(text) = allowed {
-        return ToolReply {
-            text: with_context(text, &gate.context),
-            is_error: true,
-        };
+        return ToolReply::text(with_context(text, &gate.context), true);
     }
     host.event(AgentEvent::ToolStart {
         id: call.id.clone(),
@@ -103,7 +96,7 @@ fn run_one(agent: &mut Agent, host: &mut dyn Host, call: &PendingCall) -> ToolRe
     ));
     ToolReply {
         text: with_context(reply.text, &context),
-        is_error: reply.is_error,
+        ..reply
     }
 }
 
@@ -175,6 +168,13 @@ pub fn summary(tool: &str, arguments: &Value) -> String {
             .filter_map(Value::as_str)
             .collect::<Vec<_>>()
             .join(", ");
+    }
+    if tool.starts_with("mcp__") {
+        let compact = arguments.to_string();
+        return match compact.char_indices().nth(SUMMARY_CHARS) {
+            Some((end, _)) => format!("{}…", &compact[..end]),
+            None => compact,
+        };
     }
     if tool == "bash" && arguments["unsandboxed"].as_bool() == Some(true) {
         return format!(

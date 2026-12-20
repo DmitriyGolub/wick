@@ -117,10 +117,13 @@ fn status(interface: &mut Interface) {
             render::thousands(interface.context)
         ),
         format!("session  {session}"),
-        String::new(),
     ];
-    for line in &lines {
-        interface.say(line);
+    let lines = lines
+        .into_iter()
+        .chain(crate::mcp::status_lines(&interface.mcp))
+        .chain([String::new()]);
+    for line in lines {
+        interface.say(&line);
     }
 }
 

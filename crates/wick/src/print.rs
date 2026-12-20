@@ -3,6 +3,7 @@ use std::io::{BufRead, IsTerminal, Write};
 use serde_json::Value;
 use wick_agent::bus::{AgentEvent, Answer};
 use wick_agent::{Host, ToolReply};
+use wick_plugins::mcp::{PREFIX, Servers};
 use wick_tools::ToolContext;
 use wick_wire::{StreamEvent, Usage};
 
@@ -12,6 +13,7 @@ use crate::style::{Color, Painter};
 /// Print mode: the answer streams to stdout, tool activity and questions go to stderr.
 pub struct PrintHost {
     pub tools: ToolContext,
+    servers: Servers,
     quiet: bool,
     out: Painter,
     err: Painter,
@@ -21,9 +23,10 @@ pub struct PrintHost {
 }
 
 impl PrintHost {
-    pub fn new(tools: ToolContext, quiet: bool) -> Self {
+    pub fn new(tools: ToolContext, servers: Servers, quiet: bool) -> Self {
         Self {
             tools,
+            servers,
             quiet,
             out: Painter::for_stdout(),
             err: Painter::for_stderr(),
@@ -129,15 +132,15 @@ impl Host for PrintHost {
     }
 
     fn run_tool(&mut self, name: &str, arguments: &Value) -> ToolReply {
+        if name.starts_with(PREFIX) {
+            return self.servers.call(name, arguments, &self.tools);
+        }
         let output = wick_tools::run(name, arguments, &self.tools);
         if !self.quiet && name == "edit" && !output.is_error {
             for line in render::diff_lines(self.err, &output.text) {
                 eprintln!("{line}");
             }
         }
-        ToolReply {
-            text: output.text,
-            is_error: output.is_error,
-        }
+        ToolReply::text(output.text, output.is_error)
     }
 }

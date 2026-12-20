@@ -88,10 +88,7 @@ impl Agent {
         self.usage.add(child.usage);
         self.permissions = child.permissions;
         match end {
-            TurnEnd::Answered { text } => ToolReply {
-                text: clip(&text),
-                is_error: false,
-            },
+            TurnEnd::Answered { text } => ToolReply::text(clip(&text), false),
             TurnEnd::Cancelled => refused("the subagent was stopped by the user"),
             TurnEnd::StepLimit => refused("the subagent stopped after too many steps"),
             TurnEnd::Blocked { reason } => {
@@ -136,10 +133,7 @@ impl Host for Relay<'_> {
 }
 
 fn refused(text: &str) -> ToolReply {
-    ToolReply {
-        text: text.into(),
-        is_error: true,
-    }
+    ToolReply::text(text, true)
 }
 
 fn clip(text: &str) -> String {

@@ -24,6 +24,7 @@ pub struct Config {
     /// project at once.
     pub hook_files: Vec<String>,
     pub sandbox: SandboxConfig,
+    pub mcp: McpConfig,
 }
 
 impl Config {
@@ -38,6 +39,39 @@ impl Config {
             mode,
             network: self.sandbox.network,
         })
+    }
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct McpConfig {
+    pub servers: BTreeMap<String, McpServerConfig>,
+    /// Project folders whose `.mcp.json` wick may start. The list lives in the user config, so
+    /// a cloned repository cannot trust itself.
+    pub trusted_projects: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(default)]
+pub struct McpServerConfig {
+    pub command: String,
+    #[serde(rename = "args")]
+    pub arguments: Vec<String>,
+    #[serde(rename = "env")]
+    pub environment: BTreeMap<String, String>,
+    pub startup_timeout_secs: u64,
+    pub timeout_secs: u64,
+}
+
+impl Default for McpServerConfig {
+    fn default() -> Self {
+        Self {
+            command: String::new(),
+            arguments: Vec::new(),
+            environment: BTreeMap::new(),
+            startup_timeout_secs: 30,
+            timeout_secs: 600,
+        }
     }
 }
 
@@ -193,5 +227,18 @@ mod tests {
             ..Config::default()
         };
         assert!(relative.hook_paths(Path::new("/home/me")).is_err());
+    }
+
+    #[test]
+    fn reads_mcp_servers_with_args_and_env() {
+        let config: Config = toml::from_str(
+            "[mcp.servers.docs]\ncommand = \"npx\"\nargs = [\"-y\", \"docs-mcp\"]\nenv = { TOKEN = \"t\" }\n",
+        )
+        .unwrap();
+        let docs = &config.mcp.servers["docs"];
+        assert_eq!(docs.command, "npx");
+        assert_eq!(docs.arguments, ["-y", "docs-mcp"]);
+        assert_eq!(docs.environment["TOKEN"], "t");
+        assert_eq!(docs.startup_timeout_secs, 30);
     }
 }

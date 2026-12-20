@@ -73,10 +73,7 @@ impl Host for RecordingHost {
     }
 
     fn run_tool(&mut self, name: &str, arguments: &Value) -> ToolReply {
-        ToolReply {
-            text: format!("{name} ran with {arguments}"),
-            is_error: false,
-        }
+        ToolReply::text(format!("{name} ran with {arguments}"), false)
     }
 }
 

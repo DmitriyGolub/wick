@@ -10,6 +10,9 @@ wick-agent.workspace = true
 wick-protocol.workspace = true
 regex = "1.13.2"
 serde.workspace = true
+wick-tools.workspace = true
+wick-wire.workspace = true
+base64 = "0.23.1"
 serde_json.workspace = true
 
 [lints]

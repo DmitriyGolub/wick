@@ -143,22 +143,8 @@ fn kill_group(child: &mut Child) {
 }
 
 fn report(output: &str, ending: &Ending, context: &ToolContext) -> ToolOutput {
-    let limit = context.limits.bash_output_chars;
-    let total = output.chars().count();
-    let mut text = if total > limit {
-        let head: String = output.chars().take(limit / 2).collect();
-        let tail: String = output.chars().skip(total - (limit - limit / 2)).collect();
-        let saved = spill(output, context).map_or_else(
-            || "; the full output could not be saved".to_owned(),
-            |path| format!("; full output in {path}, read it in parts"),
-        );
-        format!(
-            "{head}\n[… {} characters cut from the middle{saved} …]\n{tail}",
-            total - limit
-        )
-    } else {
-        output.to_owned()
-    };
+    let mut text =
+        crate::output::shorten(output, context.limits.bash_output_chars, "bash", context);
     let (status, is_error) = match ending {
         Ending::Exited(Some(0)) => ("exit 0".to_owned(), false),
         Ending::Exited(Some(code)) => (format!("exit {code}"), true),
@@ -174,17 +160,6 @@ fn report(output: &str, ending: &Ending, context: &ToolContext) -> ToolOutput {
     }
     text.push_str(&status);
     ToolOutput { text, is_error }
-}
-
-fn spill(output: &str, context: &ToolContext) -> Option<String> {
-    std::fs::create_dir_all(&context.spill_dir).ok()?;
-    let stamp = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .ok()?
-        .as_millis();
-    let path = context.spill_dir.join(format!("bash-{stamp}.log"));
-    std::fs::write(&path, output).ok()?;
-    Some(path.display().to_string())
 }
 
 #[cfg(all(test, unix))]

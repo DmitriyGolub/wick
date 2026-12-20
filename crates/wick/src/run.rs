@@ -28,11 +28,13 @@ pub fn print_mode(options: &Options) -> ExitCode {
         return list_for_print();
     }
     match prepare(options) {
-        Ok((mut agent, skills)) => {
+        Ok((mut agent, skills, mcp)) => {
             let cancel = Arc::clone(&agent.cancel);
             watch_ctrl_c(cancel);
             let tools = tool_context(&agent).with_skills(Arc::clone(&skills));
-            let mut host = PrintHost::new(tools, options.json);
+            mcp.wait_started();
+            crate::mcp::offer_tools(&mut agent, &mcp.servers);
+            let mut host = PrintHost::new(tools, mcp.servers.clone(), options.json);
             let prompt = options.prompt.clone().unwrap_or_default();
             let mut content = Vec::new();
             if agent.permissions.mode == wick_agent::permissions::Mode::Plan {
@@ -54,6 +56,7 @@ pub fn print_mode(options: &Options) -> ExitCode {
                 content,
             };
             let end = agent.run_turn_with(message, &mut host);
+            mcp.servers.shutdown();
             report(&end, &agent, options.json)
         }
         Err(message) => {
@@ -63,8 +66,9 @@ pub fn print_mode(options: &Options) -> ExitCode {
     }
 }
 
-/// The agent for this session and the skills found for it.
-pub fn prepare(options: &Options) -> Result<(Agent, Arc<Skills>), String> {
+/// The agent for this session, the skills found for it and the MCP servers starting in the
+/// background.
+pub fn prepare(options: &Options) -> Result<(Agent, Arc<Skills>, crate::mcp::Mcp), String> {
     let paths = Paths::detect();
     let config = config::load(&paths.config_file())?;
     let client = Client::new();
@@ -102,7 +106,8 @@ pub fn prepare(options: &Options) -> Result<(Agent, Arc<Skills>), String> {
         "resume"
     };
     agent.start_session(source);
-    Ok((agent, Arc::new(skills)))
+    let mcp = crate::mcp::start(&config.mcp, &agent.root);
+    Ok((agent, Arc::new(skills), mcp))
 }
 
 /// Hooks from the config and from the settings files it names.

@@ -101,11 +101,12 @@ struct Interface {
     sees_images: Option<bool>,
     compact_at: Option<f64>,
     keys_paused: Arc<AtomicBool>,
+    mcp: crate::mcp::Mcp,
     quit: bool,
 }
 
 pub fn run(options: &Options) -> ExitCode {
-    let (agent, skills) = match crate::run::prepare(options) {
+    let (agent, skills, mcp) = match crate::run::prepare(options) {
         Ok(prepared) => prepared,
         Err(message) => {
             eprintln!("wick: {message}");
@@ -114,7 +115,7 @@ pub fn run(options: &Options) -> ExitCode {
     };
     crate::welcome::show(true);
     let (sender, receiver) = channel();
-    let mut interface = Interface::new(agent, skills, options, sender.clone());
+    let mut interface = Interface::new(agent, skills, mcp, options, sender.clone());
     if !terminal::enter() {
         eprintln!("wick: this terminal does not support the interface; use wick -p");
         return ExitCode::from(2);
@@ -139,6 +140,7 @@ pub fn run(options: &Options) -> ExitCode {
     interface.event_loop(&receiver);
     interface.screen.close();
     terminal::leave();
+    interface.mcp.servers.shutdown();
     interface.goodbye();
     ExitCode::SUCCESS
 }
@@ -175,7 +177,13 @@ fn read_keys(sender: Sender<Message>, paused: Arc<AtomicBool>) {
 }
 
 impl Interface {
-    fn new(agent: Agent, skills: Arc<Skills>, options: &Options, sender: Sender<Message>) -> Self {
+    fn new(
+        agent: Agent,
+        skills: Arc<Skills>,
+        mcp: crate::mcp::Mcp,
+        options: &Options,
+        sender: Sender<Message>,
+    ) -> Self {
         let tools = crate::run::tool_context(&agent).with_skills(Arc::clone(&skills));
         Self {
             screen: Screen::new(),
@@ -192,6 +200,7 @@ impl Interface {
                 ),
                 agent,
                 tools,
+                servers: mcp.servers.clone(),
             })),
             sender,
             skills,
@@ -225,6 +234,7 @@ impl Interface {
             sees_images: None,
             compact_at: None,
             keys_paused: Arc::new(AtomicBool::new(false)),
+            mcp,
             quit: false,
         }
     }

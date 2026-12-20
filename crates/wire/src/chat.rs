@@ -54,6 +54,16 @@ fn image_url(blobs: &Path, media_type: &str, data: &BlobRef) -> Option<String> {
     ))
 }
 
+fn image_part(
+    blobs: Option<&Path>,
+    media_type: &str,
+    data: &BlobRef,
+) -> Result<Value, &'static str> {
+    let blobs = blobs.ok_or("[an image was here; this model does not take images]")?;
+    let url = image_url(blobs, media_type, data).ok_or("[an image that is no longer on disk]")?;
+    Ok(json!({"type": "image_url", "image_url": {"url": url}}))
+}
+
 /// One internal message can become several wire messages: tool results go output as `role: tool`.
 fn wire_messages(message: &Message, blobs: Option<&Path>) -> Vec<Value> {
     let mut text = String::new();
@@ -68,14 +78,9 @@ fn wire_messages(message: &Message, blobs: Option<&Path>) -> Vec<Value> {
                 }
                 text.push_str(part);
             }
-            ContentBlock::Image { media_type, data } => match blobs {
-                None => text.push_str("[an image was here; this model does not take images]"),
-                Some(blobs) => match image_url(blobs, media_type, data) {
-                    Some(url) => {
-                        images.push(json!({"type": "image_url", "image_url": {"url": url}}));
-                    }
-                    None => text.push_str("[an image that is no longer on disk]"),
-                },
+            ContentBlock::Image { media_type, data } => match image_part(blobs, media_type, data) {
+                Ok(part) => images.push(part),
+                Err(note) => text.push_str(note),
             },
             ContentBlock::Thinking { .. } => {}
             ContentBlock::ToolCall {
@@ -88,9 +93,7 @@ fn wire_messages(message: &Message, blobs: Option<&Path>) -> Vec<Value> {
             })),
             ContentBlock::ToolResult {
                 call_id, content, ..
-            } => results.push(json!({
-                "role": "tool", "tool_call_id": call_id, "content": plain_text(content),
-            })),
+            } => results.push(tool_message(call_id, content, blobs, &mut images)),
         }
     }
     let role = match message.role {
@@ -99,6 +102,9 @@ fn wire_messages(message: &Message, blobs: Option<&Path>) -> Vec<Value> {
     };
     let mut output = results;
     if !images.is_empty() {
+        if text.is_empty() {
+            text.push_str("[images the tools returned]");
+        }
         let mut parts = vec![json!({"type": "text", "text": text})];
         parts.extend(images);
         output.push(json!({"role": role, "content": parts}));
@@ -110,6 +116,30 @@ fn wire_messages(message: &Message, blobs: Option<&Path>) -> Vec<Value> {
         output.push(wire);
     }
     output
+}
+
+/// A tool result as a `role: tool` message; its images are moved to `images`, because the wire
+/// takes images only in user messages.
+fn tool_message(
+    call_id: &str,
+    content: &[ContentBlock],
+    blobs: Option<&Path>,
+    images: &mut Vec<Value>,
+) -> Value {
+    let mut text = plain_text(content);
+    for block in content {
+        if let ContentBlock::Image { media_type, data } = block {
+            text.push('\n');
+            match image_part(blobs, media_type, data) {
+                Ok(part) => {
+                    images.push(part);
+                    text.push_str("[the image follows in the next message]");
+                }
+                Err(note) => text.push_str(note),
+            }
+        }
+    }
+    json!({"role": "tool", "tool_call_id": call_id, "content": text})
 }
 
 fn plain_text(content: &[ContentBlock]) -> String {
