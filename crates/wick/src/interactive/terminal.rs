@@ -11,6 +11,11 @@ use crossterm::event::{
 use crossterm::execute;
 use crossterm::terminal::{disable_raw_mode, enable_raw_mode};
 
+/// The xterm title stack: push the title the shell had, then pop it back after an empty title,
+/// so terminals without the stack drop wick's title too.
+const SAVE_TITLE: &str = "\x1b[22;0t";
+const RESTORE_TITLE: &str = "\x1b]2;\x07\x1b[23;0t";
+
 static ENHANCED: AtomicBool = AtomicBool::new(false);
 
 /// How long the interface has to wind down after SIGTERM or SIGHUP before the terminal is
@@ -28,6 +33,7 @@ pub fn enter() -> bool {
         return false;
     }
     let _ = execute!(std::io::stdout(), EnableBracketedPaste);
+    write_now(SAVE_TITLE);
     ENHANCED.store(true, Ordering::Relaxed);
     resume_keyboard();
     true
@@ -35,6 +41,7 @@ pub fn enter() -> bool {
 
 pub fn leave() {
     pause_keyboard();
+    write_now(RESTORE_TITLE);
     let _ = execute!(std::io::stdout(), DisableBracketedPaste);
     let _ = disable_raw_mode();
 }
@@ -47,6 +54,7 @@ pub fn suspend() {
     let _ = signal_hook::low_level::raise(signal_hook::consts::SIGTSTP);
     let _ = enable_raw_mode();
     let _ = execute!(std::io::stdout(), EnableBracketedPaste);
+    write_now(SAVE_TITLE);
     resume_keyboard();
 }
 
@@ -101,10 +109,32 @@ fn resume_keyboard() {
 }
 
 /// A desktop notification where the terminal shows OSC 9 (`iTerm2`, Ghostty, `WezTerm`,
-/// Windows Terminal); other terminals ignore it.
+/// kitty, Windows Terminal); a bell elsewhere, which most terminals turn into a mark or a sound.
 pub fn notify(text: &str) {
+    if shows_notifications() {
+        write_now(&format!("\x1b]9;{text}\x07"));
+    } else {
+        write_now("\x07");
+    }
+}
+
+fn shows_notifications() -> bool {
+    let program = std::env::var("TERM_PROGRAM").unwrap_or_default();
+    let term = std::env::var("TERM").unwrap_or_default();
+    ["iTerm.app", "WezTerm", "ghostty"].contains(&program.as_str())
+        || term.contains("kitty")
+        || term.contains("ghostty")
+        || std::env::var_os("WT_SESSION").is_some()
+}
+
+/// The window title (OSC 2); the title from before is saved on `enter` and back on `leave`.
+pub fn set_title(text: &str) {
+    write_now(&format!("\x1b]2;{text}\x07"));
+}
+
+fn write_now(text: &str) {
     use std::io::Write as _;
     let mut stdout = std::io::stdout();
-    let _ = write!(stdout, "\x1b]9;{text}\x07");
+    let _ = stdout.write_all(text.as_bytes());
     let _ = stdout.flush();
 }

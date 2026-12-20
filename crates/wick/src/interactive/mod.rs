@@ -105,6 +105,7 @@ struct Interface {
     quit: bool,
     pending: Option<keys::Pending>,
     mention_files: Vec<String>,
+    title: &'static str,
     exit_status: u8,
 }
 
@@ -244,6 +245,7 @@ impl Interface {
             quit: false,
             pending: None,
             mention_files: Vec::new(),
+            title: "",
             exit_status: 0,
         }
     }
@@ -289,6 +291,7 @@ impl Interface {
                 reply,
             } => {
                 self.end_answer();
+                terminal::notify(&format!("wick: {tool} is waiting for approval"));
                 self.approval = Some(Approval {
                     reply,
                     tool,
@@ -302,6 +305,17 @@ impl Interface {
     }
 
     fn redraw(&mut self) {
+        let title = if self.approval.is_some() || self.confirm.is_some() {
+            "wick · waiting for approval"
+        } else if self.turn_started.is_some() || self.compacting {
+            "wick · working"
+        } else {
+            "wick · idle"
+        };
+        if title != self.title {
+            terminal::set_title(title);
+            self.title = title;
+        }
         let finished = std::mem::take(&mut self.finished);
         let live = view::live(self);
         self.screen.draw(&finished, &live);
@@ -311,6 +325,7 @@ impl Interface {
     fn suspend(&mut self) {
         self.screen.close();
         terminal::suspend();
+        self.title = "";
     }
 
     fn goodbye(&self) {
