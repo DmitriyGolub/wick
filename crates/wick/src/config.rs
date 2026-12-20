@@ -80,6 +80,8 @@ impl Default for McpServerConfig {
 pub struct ProviderConfig {
     pub base_url: Option<String>,
     pub api_key_env: Option<String>,
+    /// Send `cache_control` breakpoints; unset, they go to Claude models only.
+    pub cache_control: Option<bool>,
 }
 
 #[derive(Debug, Clone, Deserialize)]

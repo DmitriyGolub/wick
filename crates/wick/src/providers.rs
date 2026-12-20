@@ -60,7 +60,22 @@ pub fn resolve(
         ));
     }
     let local = is_local(&base_url);
-    Ok(target(base_url, api_key, model.to_owned(), local, config))
+    let mut target = target(base_url, api_key, model.to_owned(), local, config);
+    target.cache_breakpoints = cache_breakpoints(provider, model, config);
+    Ok(target)
+}
+
+/// Whether to mark cache breakpoints: the provider's `cache_control` setting, else on for Claude
+/// models, which cache only where marked. `OpenAI`, `DeepSeek` and Gemini cache by themselves.
+fn cache_breakpoints(provider: &str, model: &str, config: &Config) -> bool {
+    let configured = config
+        .providers
+        .get(provider)
+        .and_then(|custom| custom.cache_control);
+    configured.unwrap_or_else(|| {
+        let model = model.to_ascii_lowercase();
+        model.starts_with("anthropic/") || model.contains("claude")
+    })
 }
 
 fn provider_settings(provider: &str, config: &Config) -> Result<(String, Option<String>), String> {
@@ -144,6 +159,7 @@ fn target(
         },
         model,
         max_tokens: config.limits.max_output_tokens,
+        cache_breakpoints: false,
     }
 }
 
@@ -193,5 +209,23 @@ mod tests {
                 .unwrap_err()
                 .contains("unknown provider")
         );
+    }
+
+    #[test]
+    fn marks_cache_breakpoints_for_claude_models_unless_the_config_says_no() {
+        let config: Config = toml::from_str(
+            "[providers.hub]\nbase_url = \"http://127.0.0.1:9/v1\"\n[providers.plain]\nbase_url = \"http://127.0.0.1:9/v1\"\ncache_control = false\n",
+        )
+        .unwrap();
+        let client = Client::new();
+        let cached = |wanted: &str| {
+            resolve(Some(wanted), &config, &client)
+                .unwrap()
+                .cache_breakpoints
+        };
+        assert!(cached("hub/claude-opus-5-5"));
+        assert!(!cached("hub/deepseek-v4"));
+        assert!(!cached("plain/claude-opus-5-5"));
+        assert!(cached("ollama/anthropic/claude"));
     }
 }

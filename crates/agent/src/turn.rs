@@ -66,6 +66,8 @@ pub struct ModelTarget {
     pub endpoint: Endpoint,
     pub model: String,
     pub max_tokens: Option<u32>,
+    /// Send `cache_control` breakpoints; for providers that cache only where they are marked.
+    pub cache_breakpoints: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -197,6 +199,7 @@ impl Agent {
                 tools,
                 max_tokens: self.target.max_tokens,
                 blobs: self.sees_images.then_some(self.blobs.as_path()),
+                cache_breakpoints: self.target.cache_breakpoints,
             });
             let events =
                 self.client

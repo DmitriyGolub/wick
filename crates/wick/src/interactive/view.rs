@@ -177,8 +177,13 @@ fn footer(interface: &Interface) -> String {
         Some(window) => format!("{:.0}%", interface.context as f64 * 100.0 / window as f64),
         None => render::thousands(interface.context),
     };
+    let cache = if interface.usage.input + interface.usage.cache_read > 0 {
+        format!(" · cache {:.0}%", interface.usage.cache_hit_rate() * 100.0)
+    } else {
+        String::new()
+    };
     let text = format!(
-        "  {} · ctx {context} · {} tok · {minutes}m · {}",
+        "  {} · ctx {context} · {} tok{cache} · {minutes}m · {}",
         interface.model,
         render::thousands(tokens),
         interface.mode

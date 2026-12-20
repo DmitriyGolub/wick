@@ -88,6 +88,7 @@ pub(super) fn agent(address: String, mode: Mode) -> Agent {
             },
             model: "test-model".into(),
             max_tokens: None,
+            cache_breakpoints: false,
         },
         system: "system".into(),
         tools: vec![],

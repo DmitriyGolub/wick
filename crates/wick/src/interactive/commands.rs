@@ -111,9 +111,10 @@ fn status(interface: &mut Interface) {
         format!("model    {}", interface.model),
         format!("mode     {}", interface.mode),
         format!(
-            "tokens   {} in · {} out · context {}",
+            "tokens   {} in · {} out · cache {:.0}% · context {}",
             render::thousands(interface.usage.input + interface.usage.cache_read),
             render::thousands(interface.usage.output),
+            interface.usage.cache_hit_rate() * 100.0,
             render::thousands(interface.context)
         ),
         format!("session  {session}"),

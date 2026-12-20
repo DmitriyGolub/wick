@@ -2,9 +2,11 @@ use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Usage {
+    /// Prompt tokens not read from the cache, `cache_write` included.
     pub input: u64,
     pub output: u64,
     pub cache_read: u64,
+    /// The part of `input` written to the cache, which some providers bill higher.
     pub cache_write: u64,
 }
 

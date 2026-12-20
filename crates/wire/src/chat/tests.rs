@@ -1,4 +1,5 @@
 use super::*;
+use crate::Usage;
 use crate::sse::read_events;
 
 fn decode_fixture(sse: &str) -> Vec<StreamEvent> {
@@ -76,6 +77,7 @@ fn tool_results_become_tool_role_messages() {
         tools: &[],
         max_tokens: None,
         blobs: Some(std::path::Path::new("/nowhere")),
+        cache_breakpoints: false,
     });
     let wire = body["messages"].as_array().unwrap();
     assert_eq!(wire[0]["role"], "system");
@@ -114,6 +116,7 @@ fn images_go_inline_as_data_urls_after_the_text() {
         tools: &[],
         max_tokens: None,
         blobs: Some(&blobs),
+        cache_breakpoints: false,
     });
     assert_eq!(
         body["messages"][1]["content"],
