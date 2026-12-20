@@ -191,3 +191,73 @@ fn reads_allowed_tools_as_permission_rules() {
     );
     assert!(skills.started_by("/nothing").is_none());
 }
+
+#[test]
+fn commands_are_user_skills_named_by_their_subfolder() {
+    let directory = tempfile::tempdir().unwrap();
+    let commands = directory.path().join("commands");
+    let prompts = directory.path().join("prompts");
+    std::fs::create_dir_all(commands.join("git")).unwrap();
+    std::fs::create_dir_all(&prompts).unwrap();
+    std::fs::write(
+        commands.join("git/push.md"),
+        "---\nargument-hint: [remote] [branch]\nallowed-tools: Bash(git push:*)\n---\n\
+         Push $2 to $1. All: $ARGUMENTS",
+    )
+    .unwrap();
+    std::fs::write(
+        commands.join("review.md"),
+        "---\ndescription: Review the diff\n---\nReview it.",
+    )
+    .unwrap();
+    std::fs::write(prompts.join("review.md"), "# Codex review\nOther text").unwrap();
+    std::fs::write(prompts.join("explain.md"), "# Explain the code\nExplain").unwrap();
+    std::fs::write(prompts.join("notes.txt"), "not a prompt").unwrap();
+    let mut skills = Skills::default();
+    skills.add_commands(&[(commands, Scope::Project), (prompts, Scope::User)]);
+    let names: Vec<_> = skills
+        .list
+        .iter()
+        .map(|skill| skill.name.as_str())
+        .collect();
+    assert_eq!(names, ["explain", "git:push", "review"]);
+    let push = skills.find("git:push").unwrap();
+    assert_eq!(push.kind, Kind::Command);
+    assert_eq!(push.argument_hint.as_deref(), Some("[remote] [branch]"));
+    assert_eq!(push.allowed_tools, ["bash(git push*)"]);
+    assert!(!push.model_invocable && push.user_invocable);
+    assert!(skills.find("review").unwrap().model_invocable);
+    assert_eq!(
+        skills.find("explain").unwrap().description,
+        "Explain the code"
+    );
+    assert!(
+        skills.warnings[0].contains("is hidden by"),
+        "{:?}",
+        skills.warnings
+    );
+    let note = skills.user_note("/git:push origin main").unwrap().unwrap();
+    assert!(
+        note.contains("Push main to origin. All: origin main"),
+        "{note}"
+    );
+    assert!(!note.contains("Skill folder"), "{note}");
+    assert_eq!(
+        skills.spec().unwrap().parameters["properties"]["name"]["enum"],
+        json!(["review"])
+    );
+}
+
+#[test]
+fn a_skill_wins_over_a_command_of_the_same_name() {
+    let directory = tempfile::tempdir().unwrap();
+    let skills_folder = directory.path().join("skills");
+    let commands = directory.path().join("commands");
+    write_skill(&skills_folder, "lint", "description: Lint skill", "s");
+    std::fs::create_dir_all(&commands).unwrap();
+    std::fs::write(commands.join("lint.md"), "Lint command").unwrap();
+    let mut skills = Skills::discover(&[(skills_folder, Scope::User)]);
+    skills.add_commands(&[(commands, Scope::User)]);
+    assert_eq!(skills.list.len(), 1);
+    assert_eq!(skills.list[0].kind, Kind::Skill);
+}

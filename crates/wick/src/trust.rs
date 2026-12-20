@@ -42,16 +42,20 @@ impl Trust {
     }
 }
 
-/// The skills of this session, the project's own only when the folder is trusted, and whether
-/// it is.
+/// The skills and commands of this session, the project's own only when the folder is trusted,
+/// and whether it is.
 pub fn skills(root: &Path, config: &Config, paths: &Paths, interactive: bool) -> (Skills, bool) {
-    let mut skill_folders = paths.skill_folders(root, crate::paths::home().as_deref());
-    let found = project_files(root, &skill_folders);
+    let home = crate::paths::home();
+    let mut skill_folders = paths.skill_folders(root, home.as_deref());
+    let mut command_folders = paths.command_folders(root, home.as_deref());
+    let found = project_files(root, &skill_folders, &command_folders);
     let trusted = decide(root, config, paths, &found, interactive);
     if !trusted {
         skill_folders.retain(|(_, scope)| *scope == Scope::User);
+        command_folders.retain(|(_, scope)| *scope == Scope::User);
     }
     let mut skills = Skills::discover(&skill_folders);
+    skills.add_commands(&command_folders);
     if !trusted && !found.is_empty() {
         skills.warnings.push(format!(
             "project files skipped, the folder is not trusted: {}",
@@ -99,21 +103,27 @@ pub fn decide(
 }
 
 /// What the project at `root` brings itself, one line per kind; empty when nothing.
-pub fn project_files(root: &Path, skill_folders: &[(PathBuf, Scope)]) -> Vec<String> {
-    let project_folders: Vec<(PathBuf, Scope)> = skill_folders
-        .iter()
-        .filter(|(_, scope)| *scope == Scope::Project)
-        .cloned()
-        .collect();
-    let skills = Skills::discover(&project_folders);
-    let mut found = Vec::new();
-    if !skills.list.is_empty() {
-        let names: Vec<&str> = skills
-            .list
+pub fn project_files(
+    root: &Path,
+    skill_folders: &[(PathBuf, Scope)],
+    command_folders: &[(PathBuf, Scope)],
+) -> Vec<String> {
+    let only_project = |folders: &[(PathBuf, Scope)]| -> Vec<(PathBuf, Scope)> {
+        folders
             .iter()
-            .map(|skill| skill.name.as_str())
-            .collect();
-        found.push(format!("skills: {}", names.join(", ")));
+            .filter(|(_, scope)| *scope == Scope::Project)
+            .cloned()
+            .collect()
+    };
+    let mut found = Vec::new();
+    let skills = Skills::discover(&only_project(skill_folders));
+    let mut commands = Skills::default();
+    commands.add_commands(&only_project(command_folders));
+    for (kind, list) in [("skills", skills), ("commands", commands)] {
+        if !list.list.is_empty() {
+            let names: Vec<&str> = list.list.iter().map(|skill| skill.name.as_str()).collect();
+            found.push(format!("{kind}: {}", names.join(", ")));
+        }
     }
     if root.join(MCP_FILE).is_file() {
         found.push(format!("{MCP_FILE}: MCP servers"));
@@ -161,7 +171,7 @@ pub fn ask(
     }
     let _ = write!(
         output,
-        "  Skills and commands are instructions for the model, and .mcp.json starts programs.\n  \
+        "  Skills and commands are instructions for the model; .mcp.json starts programs.\n  \
          Trust this folder? [y/N] "
     );
     let _ = output.flush();
@@ -249,9 +259,19 @@ mod tests {
         )
         .unwrap();
         std::fs::write(project.join(MCP_FILE), "{}").unwrap();
-        let folders = vec![(project.join(".claude/skills"), Scope::Project)];
-        let found = project_files(&project, &folders);
-        assert_eq!(found, ["skills: deploy", ".mcp.json: MCP servers"]);
+        std::fs::create_dir_all(project.join(".claude/commands/git")).unwrap();
+        std::fs::write(project.join(".claude/commands/git/push.md"), "Push $1").unwrap();
+        let skills = vec![(project.join(".claude/skills"), Scope::Project)];
+        let commands = vec![(project.join(".claude/commands"), Scope::Project)];
+        let found = project_files(&project, &skills, &commands);
+        assert_eq!(
+            found,
+            [
+                "skills: deploy",
+                "commands: git:push",
+                ".mcp.json: MCP servers"
+            ]
+        );
         let paths = paths(base.path());
         let config = Config::default();
         assert!(!decide(&project, &config, &paths, &found, false));

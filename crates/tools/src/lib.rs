@@ -20,7 +20,7 @@ pub use context::{Limits, ToolContext};
 pub use image::{NAME as IMAGE_TOOL, spec as image_spec};
 pub use output::shorten;
 pub use sandbox::{Sandbox, SandboxMode};
-pub use skills::{Scope, Skill, Skills};
+pub use skills::{Kind as SkillKind, Scope, Skill, Skills};
 pub use spec::specs;
 pub use undo::{Checkpoints, Plan};
 pub use web::{Backend, SearchSettings, Web, WebSettings};

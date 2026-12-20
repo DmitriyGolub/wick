@@ -2,6 +2,7 @@
 //! names start with the typed text, ↑ ↓ to pick, Tab to complete, Enter to run, Esc to close.
 
 use crossterm::event::{KeyCode, KeyEvent};
+use wick_tools::{Skill, SkillKind};
 
 use super::Interface;
 
@@ -37,7 +38,10 @@ pub const COMMANDS: &[(&str, &str)] = &[
         "/status",
         "model, mode, effort, tokens, cost and the session file",
     ),
-    ("/skills", "the skills found here and in your home folder"),
+    (
+        "/skills",
+        "the skills and commands found here and in your home folder",
+    ),
     (
         "/remote [off]",
         "drive this session from Telegram; off stops it",
@@ -74,7 +78,7 @@ impl Interface {
             .filter(|skill| skill.user_invocable)
             .map(|skill| Choice {
                 name: format!("/{}", skill.name),
-                hint: format!("skill · {}", first_line(&skill.description)),
+                hint: skill_hint(skill),
             });
         let mut seen = Vec::new();
         commands
@@ -119,11 +123,50 @@ impl Interface {
     }
 }
 
+fn skill_hint(skill: &Skill) -> String {
+    let kind = match skill.kind {
+        SkillKind::Skill => "skill",
+        SkillKind::Command => "command",
+    };
+    match &skill.argument_hint {
+        Some(hint) => format!("{kind} {hint} · {}", first_line(&skill.description)),
+        None => format!("{kind} · {}", first_line(&skill.description)),
+    }
+}
+
 fn first_line(text: &str) -> String {
     let line = text.lines().next().unwrap_or_default();
     if line.chars().count() > 60 {
         line.chars().take(59).collect::<String>() + "…"
     } else {
         line.to_owned()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::PathBuf;
+
+    use wick_tools::Scope;
+
+    use super::*;
+
+    #[test]
+    fn commands_show_their_argument_hint() {
+        let mut command = Skill {
+            name: "git:push".into(),
+            description: "Push the branch\nand more".into(),
+            location: PathBuf::from("/p/.claude/commands/git/push.md"),
+            scope: Scope::Project,
+            kind: SkillKind::Command,
+            model_invocable: false,
+            user_invocable: true,
+            allowed_tools: Vec::new(),
+            argument_hint: Some("[remote]".into()),
+        };
+        assert_eq!(skill_hint(&command), "command [remote] · Push the branch");
+        command.kind = SkillKind::Skill;
+        command.argument_hint = None;
+        assert_eq!(skill_hint(&command), "skill · Push the branch");
     }
 }
