@@ -5,6 +5,7 @@ use super::*;
 
 fn config(name: &str, startup_millis: u64, call_millis: u64) -> ServerConfig {
     ServerConfig {
+        hidden_environment: Vec::new(),
         name: name.into(),
         command: "unused".into(),
         arguments: vec![],
@@ -73,7 +74,7 @@ fn a_modern_server_lists_tools_over_pages_with_meta_on_every_request() {
     let reply = started
         .servers
         .call("mcp__fake__echo", &json!({"text": "hi"}), &started.context);
-    assert_eq!(reply, ToolReply::text("hi", false));
+    assert_eq!(reply, marked("hi", false));
 }
 
 #[test]
@@ -94,7 +95,7 @@ fn a_legacy_server_gets_initialize_after_the_probe_fails() {
     let reply = started
         .servers
         .call("mcp__fake__echo", &json!({"text": "old"}), &started.context);
-    assert_eq!(reply.text, "old");
+    assert_eq!(reply, marked("old", false));
 }
 
 #[test]
@@ -122,7 +123,7 @@ fn a_modern_server_that_answers_the_probe_late_stays_modern() {
         &json!({"text": "late"}),
         &started.context,
     );
-    assert_eq!(reply.text, "late");
+    assert_eq!(reply, marked("late", false));
 }
 
 #[test]
@@ -131,7 +132,7 @@ fn tool_errors_and_protocol_errors_reach_the_model_as_errors() {
     let failed = started
         .servers
         .call("mcp__fake__fail", &json!({}), &started.context);
-    assert_eq!(failed, ToolReply::text("bad date", true));
+    assert_eq!(failed, marked("bad date", true));
     let broken = started
         .servers
         .call("mcp__fake__broken", &json!({}), &started.context);
@@ -151,7 +152,10 @@ fn images_structured_content_and_long_text_are_shaped_for_the_model() {
     let picture = started
         .servers
         .call("mcp__fake__picture", &json!({}), &started.context);
-    assert_eq!(picture.text, "a dot\n[image image/png]");
+    assert_eq!(
+        picture.text,
+        format!("{UNTRUSTED_NOTE}\na dot\n[image image/png]")
+    );
     let [wick_wire::ContentBlock::Image { data, .. }] = picture.images.as_slice() else {
         panic!("{picture:?}");
     };
@@ -166,7 +170,8 @@ fn images_structured_content_and_long_text_are_shaped_for_the_model() {
         .servers
         .call("mcp__fake__big", &json!({}), &started.context);
     assert!(
-        big.text.starts_with("1\n2\n") && big.text.contains("full output in"),
+        big.text.starts_with(&format!("{UNTRUSTED_NOTE}\n1\n2\n"))
+            && big.text.contains("full output in"),
         "{}",
         big.text
     );
@@ -249,4 +254,8 @@ fn a_hung_process_is_killed_after_its_startup_timeout() {
     servers.wait_started(Duration::from_secs(10));
     assert!(begun.elapsed() < Duration::from_secs(5));
     assert!(servers.statuses()[0].state.starts_with("failed"));
+}
+
+fn marked(text: &str, is_error: bool) -> ToolReply {
+    ToolReply::text(format!("{UNTRUSTED_NOTE}\n{text}"), is_error)
 }

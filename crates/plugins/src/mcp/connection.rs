@@ -49,6 +49,9 @@ impl Connection {
     /// Starts the server in the project folder with the configured command and environment.
     pub fn spawn(config: &ServerConfig, root: &Path) -> Result<Self, String> {
         let mut command = Command::new(&config.command);
+        for name in &config.hidden_environment {
+            command.env_remove(name);
+        }
         command
             .args(&config.arguments)
             .envs(&config.environment)

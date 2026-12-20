@@ -10,7 +10,6 @@ use crate::sandbox::{self, Confinement};
 use crate::{ToolContext, ToolOutput};
 
 const POLL: Duration = Duration::from_millis(25);
-const SECRET_SUFFIXES: &[&str] = &["_API_KEY", "_TOKEN", "_SECRET"];
 
 pub fn run(arguments: &Value, context: &ToolContext) -> ToolOutput {
     let Some(command) = arguments["command"].as_str() else {
@@ -82,11 +81,7 @@ enum Ending {
 }
 
 fn shell(mut shell: Command) -> Command {
-    for (name, _) in std::env::vars() {
-        if SECRET_SUFFIXES.iter().any(|suffix| name.ends_with(suffix)) {
-            shell.env_remove(name);
-        }
-    }
+    crate::remove_secrets(&mut shell);
     shell
         .stdin(Stdio::null())
         .stdout(Stdio::piped())

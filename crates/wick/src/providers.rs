@@ -89,6 +89,21 @@ pub fn api_key(provider: &str, key_env: Option<&str>) -> Option<String> {
         .or_else(|| crate::auth::key(provider))
 }
 
+/// The environment variables that hold model keys, built-in and configured.
+pub fn key_variables(config: &Config) -> Vec<String> {
+    let mut names: Vec<String> = BUILT_IN
+        .iter()
+        .filter_map(|(_, _, key)| key.map(str::to_owned))
+        .collect();
+    names.extend(
+        config
+            .providers
+            .values()
+            .filter_map(|provider| provider.api_key_env.clone()),
+    );
+    names
+}
+
 pub fn is_known(provider: &str, config: &Config) -> bool {
     config.providers.contains_key(provider) || BUILT_IN.iter().any(|(name, _, _)| *name == provider)
 }

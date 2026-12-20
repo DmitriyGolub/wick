@@ -43,6 +43,26 @@ impl ToolOutput {
     }
 }
 
+const SECRET_SUFFIXES: &[&str] = &[
+    "_API_KEY",
+    "_ACCESS_KEY",
+    "_TOKEN",
+    "_SECRET",
+    "_PASSWORD",
+    "_CREDENTIALS",
+];
+
+/// Keeps wick's own keys away from the programs it starts: shell commands, MCP servers, hooks.
+/// Variables set on `command` after this call still reach it.
+pub fn remove_secrets(command: &mut std::process::Command) {
+    for (name, _) in std::env::vars_os() {
+        let upper = name.to_string_lossy().to_ascii_uppercase();
+        if SECRET_SUFFIXES.iter().any(|suffix| upper.ends_with(suffix)) {
+            command.env_remove(name);
+        }
+    }
+}
+
 pub fn run(name: &str, arguments: &serde_json::Value, context: &ToolContext) -> ToolOutput {
     match name {
         "read" => read::run(arguments, context),

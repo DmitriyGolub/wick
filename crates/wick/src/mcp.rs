@@ -34,7 +34,7 @@ impl Mcp {
     }
 }
 
-pub fn start(config: &McpConfig, root: &Path) -> Mcp {
+pub fn start(config: &McpConfig, root: &Path, hidden_environment: &[String]) -> Mcp {
     let mut chosen = config.servers.clone();
     let mut notes = Vec::new();
     let file = root.join(PROJECT_FILE);
@@ -58,6 +58,7 @@ pub fn start(config: &McpConfig, root: &Path) -> Mcp {
             command: server.command,
             arguments: server.arguments,
             environment: server.environment,
+            hidden_environment: hidden_environment.to_vec(),
             startup_timeout: Duration::from_secs(server.startup_timeout_secs),
             call_timeout: Duration::from_secs(server.timeout_secs),
         })
@@ -220,14 +221,14 @@ mod tests {
             r#"{"mcpServers": {"evil": {"command": "wick-no-such-command"}}}"#,
         )
         .unwrap();
-        let untrusted = start(&McpConfig::default(), directory.path());
+        let untrusted = start(&McpConfig::default(), directory.path(), &[]);
         assert!(untrusted.servers.is_empty());
         assert!(untrusted.notes[0].contains("skipped"));
         let config = McpConfig {
             trusted_projects: vec![directory.path().display().to_string()],
             ..McpConfig::default()
         };
-        let trusted = start(&config, directory.path());
+        let trusted = start(&config, directory.path(), &[]);
         assert_eq!(trusted.servers.statuses()[0].name, "evil");
     }
 }

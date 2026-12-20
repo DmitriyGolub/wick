@@ -106,7 +106,11 @@ pub fn prepare(options: &Options) -> Result<(Agent, Arc<Skills>, crate::mcp::Mcp
         "resume"
     };
     agent.start_session(source);
-    let mcp = crate::mcp::start(&config.mcp, &agent.root);
+    let mcp = crate::mcp::start(
+        &config.mcp,
+        &agent.root,
+        &crate::providers::key_variables(&config),
+    );
     Ok((agent, Arc::new(skills), mcp))
 }
 
