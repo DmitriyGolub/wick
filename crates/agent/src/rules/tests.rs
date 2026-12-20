@@ -4,6 +4,11 @@ fn folder() -> tempfile::TempDir {
     tempfile::tempdir().unwrap()
 }
 
+/// The project rules alone, without a home folder.
+fn project_rules(root: &Path) -> String {
+    rules(root, &RuleSources::default())
+}
+
 #[test]
 fn rules_gather_from_the_repository_root_down_and_override_wins() {
     let base = folder();

@@ -133,7 +133,7 @@ impl Permissions {
         }
     }
 
-    pub fn end_skills(&mut self) {
+    pub(crate) fn end_skills(&mut self) {
         self.active_skills.clear();
     }
 
@@ -144,7 +144,7 @@ impl Permissions {
     }
 
     /// Adds `tool(prefix*)` for the rest of the session after the user answered "always".
-    pub fn allow_always(&mut self, tool: &str, arguments: &Value) {
+    pub(crate) fn allow_always(&mut self, tool: &str, arguments: &Value) {
         let pattern = always_pattern(tool, arguments);
         self.ordered.push((
             Kind::Allow,
@@ -160,7 +160,7 @@ impl Permissions {
     }
 
     /// A call that only reads: it may run next to others and before the reply ends.
-    pub fn reads_only(&self, tool: &str, arguments: &Value) -> bool {
+    pub(crate) fn reads_only(&self, tool: &str, arguments: &Value) -> bool {
         match tool {
             "read" | "grep" | "glob" | "bash_output" => true,
             "bash" => {

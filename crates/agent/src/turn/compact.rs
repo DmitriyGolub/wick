@@ -223,7 +223,7 @@ pub(super) fn is_prompt(message: &Message) -> bool {
 }
 
 /// A rough token count of messages: their JSON size divided by four.
-pub fn estimate(messages: &[Message]) -> u64 {
+pub(crate) fn estimate(messages: &[Message]) -> u64 {
     let characters: usize = messages
         .iter()
         .map(|message| serde_json::to_string(message).map_or(0, |text| text.len()))

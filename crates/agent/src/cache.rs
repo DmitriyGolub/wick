@@ -30,7 +30,7 @@ pub struct CacheDoctor {
 
 impl CacheDoctor {
     /// Checks a request about to be sent; returns the line to show when its prefix changed.
-    pub fn before_request(&mut self, body: &Value) -> Option<String> {
+    pub(crate) fn before_request(&mut self, body: &Value) -> Option<String> {
         let print = PromptPrint::of(body);
         self.prefix_hash = print.hash();
         let change = self
@@ -53,7 +53,7 @@ impl CacheDoctor {
 
     /// Checks what the server says it reused; returns the line to show when it reused much less
     /// than the unchanged prefix of the last request.
-    pub fn after_reply(&mut self, usage: Usage) -> Option<String> {
+    pub(crate) fn after_reply(&mut self, usage: Usage) -> Option<String> {
         let prompt = usage.input + usage.cache_read;
         let expected = self.previous_prompt_tokens.min(prompt);
         let shared = std::mem::take(&mut self.subagent_runs) > 0;
@@ -87,7 +87,7 @@ impl CacheDoctor {
     }
 
     /// A subagent ran on the same server since the last request.
-    pub fn shared_with_subagent(&mut self) {
+    pub(crate) fn shared_with_subagent(&mut self) {
         self.subagent_runs += 1;
     }
 

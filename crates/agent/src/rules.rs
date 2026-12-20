@@ -68,11 +68,6 @@ pub fn rules(root: &Path, sources: &RuleSources) -> String {
         .join("\n\n")
 }
 
-/// The project rules alone, for callers without a home folder.
-pub fn project_rules(root: &Path) -> String {
-    rules(root, &RuleSources::default())
-}
-
 fn repository_top(root: &Path) -> PathBuf {
     root.ancestors()
         .find(|folder| folder.join(".git").exists())
