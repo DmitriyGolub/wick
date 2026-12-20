@@ -69,6 +69,16 @@ impl Paths {
             .join(format!("{}.jsonl", project_key(root)))
     }
 
+    /// The user's own rule files, read before the project's: wick's, then Codex's and Claude
+    /// Code's, as each agent keeps them.
+    pub fn user_rule_files(&self, home: Option<&Path>) -> Vec<PathBuf> {
+        let mut files = vec![self.config.join("AGENTS.md")];
+        let codex = env_path("CODEX_HOME").or_else(|| home.map(|home| home.join(".codex")));
+        files.extend(codex.map(|codex| codex.join("AGENTS.md")));
+        files.extend(home.map(|home| home.join(".claude/CLAUDE.md")));
+        files
+    }
+
     /// The model last chosen with `/model`, for a start without `-m` or a configured model.
     pub fn last_model(&self) -> PathBuf {
         self.state.join("last-model")

@@ -1123,6 +1123,7 @@ name = "wick-agent"
 version = "0.0.1-a"
 dependencies = [
  "serde_json",
+ "tempfile",
  "wick-wire",
 ]
 

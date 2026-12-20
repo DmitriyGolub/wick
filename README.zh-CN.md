@@ -139,6 +139,10 @@ wick --json -p "…"                            # 以 JSON 输出回答、token�
 
 服务商返回费用或价格已知时，底栏会显示本次会话的花费；可以在 `[prices."provider/model"]` 里自己设置价格。通过代理或 OpenRouter 使用的 Claude 模型会带上提示缓存标记。
 
+## 规则
+
+wick 读取从仓库根目录到当前目录每一层的 `AGENTS.md`（或 `CLAUDE.md`），离得最近的说了算。在它们之前是你自己的规则：`~/.config/wick/AGENTS.md`、`~/.codex/AGENTS.md` 和 `~/.claude/CLAUDE.md`，存在哪个读哪个。`[rules] home = false` 关掉它们。规则文件可以用 `@docs/style.md` 或 `@~/notes.md` 引入其他文件，和 Claude Code 一样：路径相对于该文件，最多三层，只限项目或主目录里的文件。
+
 ## MCP 服务器
 
 wick 启动配置里的 MCP 服务器，把它们的工具以 `mcp__server__tool` 的名字交给模型。目前只支持 stdio 服务器，只支持工具。

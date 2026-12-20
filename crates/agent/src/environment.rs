@@ -1,10 +1,6 @@
 use std::fmt::Write;
 use std::path::{Path, PathBuf};
 
-/// Per folder, the first of these that exists; `AGENTS.override.md` replaces `AGENTS.md` there,
-/// as in Codex.
-const RULE_FILES: &[&str] = &["AGENTS.override.md", "AGENTS.md", "CLAUDE.md"];
-const RULES_LIMIT: usize = 32 * 1024;
 const BASE_PROMPT: &str = include_str!("prompt.md");
 
 /// Facts about the machine that go into the system prompt. Passed in so tests stay stable.
@@ -87,7 +83,7 @@ impl Environment {
 
 /// The prompt for the whole session. `skills` is the list of skill names and descriptions; it
 /// comes last and is built once, so the start stays the same from turn to turn.
-pub fn system_prompt(environment: &Environment, project_rules: &str, skills: &str) -> String {
+pub fn system_prompt(environment: &Environment, rules: &str, skills: &str) -> String {
     let mut prompt = String::from(BASE_PROMPT);
     let _ = write!(
         prompt,
@@ -102,9 +98,9 @@ pub fn system_prompt(environment: &Environment, project_rules: &str, skills: &st
         prompt.push_str(&environment.git);
         prompt.push('\n');
     }
-    if !project_rules.is_empty() {
-        prompt.push_str("\nProject rules from the user (follow them):\n\n");
-        prompt.push_str(project_rules);
+    if !rules.is_empty() {
+        prompt.push_str("\nRules from the user (follow them):\n\n");
+        prompt.push_str(rules);
         prompt.push('\n');
     }
     if !skills.is_empty() {
@@ -113,47 +109,6 @@ pub fn system_prompt(environment: &Environment, project_rules: &str, skills: &st
         prompt.push('\n');
     }
     prompt
-}
-
-/// The rules for work in `root`: one file per folder from the repository root down to `root`,
-/// outer first, so the nearest folder has the last word (agents.md, Codex). Cut at 32 KB.
-pub fn project_rules(root: &Path) -> String {
-    let top = root
-        .ancestors()
-        .find(|folder| folder.join(".git").exists())
-        .unwrap_or(root);
-    let mut folders: Vec<&Path> = root
-        .ancestors()
-        .take_while(|folder| folder.starts_with(top))
-        .collect();
-    folders.reverse();
-    let found: Vec<(PathBuf, String)> = folders
-        .iter()
-        .filter_map(|folder| {
-            RULE_FILES.iter().find_map(|name| {
-                let path = folder.join(name);
-                std::fs::read_to_string(&path).ok().map(|text| (path, text))
-            })
-        })
-        .collect();
-    let mut text = match found.as_slice() {
-        [] => return String::new(),
-        [(_, only)] => only.clone(),
-        many => many
-            .iter()
-            .map(|(path, text)| {
-                let shown = path.strip_prefix(top).unwrap_or(path);
-                let shown = shown.to_string_lossy().replace('\\', "/");
-                format!("# {shown}\n\n{}", text.trim_end())
-            })
-            .collect::<Vec<_>>()
-            .join("\n\n"),
-    };
-    if text.len() > RULES_LIMIT {
-        text.truncate(text.floor_char_boundary(RULES_LIMIT));
-        text.push_str("\n[rules cut at 32 KB]");
-    }
-    text
 }
 
 #[cfg(test)]
@@ -173,22 +128,5 @@ mod tests {
         assert!(prompt.contains("- project: /work/app") && prompt.ends_with("use tabs\n"));
         let with_skills = system_prompt(&environment, "use tabs", "Skills:\n- pdf: PDFs");
         assert!(with_skills.starts_with(&prompt) && with_skills.ends_with("- pdf: PDFs\n"));
-    }
-
-    #[test]
-    fn rules_gather_from_the_repository_root_down_and_override_wins() {
-        let base = std::env::temp_dir().join(format!("wick-rules-{}", std::process::id()));
-        let inner = base.join("crates/app");
-        std::fs::create_dir_all(base.join(".git")).unwrap();
-        std::fs::create_dir_all(&inner).unwrap();
-        std::fs::write(base.join("AGENTS.md"), "use tabs").unwrap();
-        std::fs::write(inner.join("AGENTS.md"), "app rules").unwrap();
-        std::fs::write(inner.join("AGENTS.override.md"), "override rules").unwrap();
-        assert_eq!(
-            project_rules(&inner),
-            "# AGENTS.md\n\nuse tabs\n\n# crates/app/AGENTS.override.md\n\noverride rules"
-        );
-        assert_eq!(project_rules(&base), "use tabs");
-        std::fs::remove_dir_all(base).unwrap();
     }
 }

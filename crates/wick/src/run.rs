@@ -4,9 +4,10 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, OnceLock};
 
 use serde_json::json;
-use wick_agent::environment::{Environment, project_rules, system_prompt};
+use wick_agent::environment::{Environment, system_prompt};
 use wick_agent::hooks::HookState;
 use wick_agent::permissions::{DEFAULT_DENY, Mode, Permissions};
+use wick_agent::rules::{RuleSources, rules};
 use wick_agent::session::{self as sessions, SessionLog};
 use wick_agent::{Agent, TurnEnd};
 use wick_plugins::hooks::HookRunner;
@@ -161,9 +162,10 @@ pub fn prepare(
     let media = media::start(&config, chat, paths.state.join("media-models.json"));
     let cancel = Arc::new(AtomicBool::new(false));
     let hooks = hooks(&config, &cancel)?;
+    let rules_text = rules(&root, &rule_sources(&config, &paths));
     let mut agent = Agent {
         client,
-        system: system_prompt(&environment, &project_rules(&root), &skills.catalog()),
+        system: system_prompt(&environment, &rules_text, &skills.catalog()),
         tools,
         target,
         permissions,
@@ -193,6 +195,17 @@ pub fn prepare(
         &crate::providers::key_variables(&config),
     );
     Ok((agent, Arc::new(skills), mcp, media))
+}
+
+/// The user's rule files when `[rules] home` allows them, and the folders imports may reach.
+fn rule_sources(config: &Config, paths: &Paths) -> RuleSources {
+    let home = crate::paths::home();
+    let user_files = if config.rules.home {
+        paths.user_rule_files(home.as_deref())
+    } else {
+        Vec::new()
+    };
+    RuleSources { user_files, home }
 }
 
 /// `-m`, else the configured model, else the one last chosen with `/model` while it still

@@ -139,6 +139,10 @@ Keys saved by `wick login` live in `~/.config/wick/auth.json`, readable only by 
 
 The footer shows the session cost when the provider reports it or the price is known; set your own in `[prices."provider/model"]`. Claude models behind a proxy or OpenRouter get prompt-cache marks.
 
+## Rules
+
+wick reads `AGENTS.md` (or `CLAUDE.md`) in every folder from the repository root down to the current one; the nearest folder has the last word. Before them come your own rules: `~/.config/wick/AGENTS.md`, `~/.codex/AGENTS.md` and `~/.claude/CLAUDE.md`, whichever exist. `[rules] home = false` turns those off. A rule file can pull in another with `@docs/style.md` or `@~/notes.md`, as in Claude Code: paths are relative to the file, three levels deep at most, and only files in the project or your home folder.
+
 ## MCP servers
 
 wick starts the MCP servers from the config and gives their tools to the model as `mcp__server__tool`. Only stdio servers and only tools for now.

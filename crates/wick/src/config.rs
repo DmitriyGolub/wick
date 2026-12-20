@@ -39,6 +39,7 @@ pub struct Config {
     pub prices: BTreeMap<String, crate::pricing::Price>,
     pub web: WebConfig,
     pub trust: TrustConfig,
+    pub rules: RulesConfig,
 }
 
 /// `[remote]`: the Telegram bot behind `/remote`.
@@ -107,6 +108,21 @@ impl Config {
             mode,
             network: self.sandbox.network,
         })
+    }
+}
+
+/// `[rules]`: `home = false` leaves out the rule files in the home folder.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(default)]
+pub struct RulesConfig {
+    /// Reads `AGENTS.md` in the config folder, `~/.codex/AGENTS.md` and `~/.claude/CLAUDE.md`
+    /// before the project's rules.
+    pub home: bool,
+}
+
+impl Default for RulesConfig {
+    fn default() -> Self {
+        Self { home: true }
     }
 }
 
