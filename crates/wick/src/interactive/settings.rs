@@ -9,7 +9,17 @@ pub fn status(interface: &mut Interface) {
         .session
         .as_ref()
         .and_then(|session| session.agent.session.as_ref())
-        .map_or_else(|| "busy".to_owned(), |log| log.path.display().to_string());
+        .map_or_else(
+            || "busy".to_owned(),
+            |log| {
+                let path = log.path.display();
+                if log.is_saved() {
+                    path.to_string()
+                } else {
+                    format!("{path} (written with the first message)")
+                }
+            },
+        );
     let cache = interface.session.as_ref().map_or_else(
         || vec!["busy".to_owned()],
         |session| session.agent.cache.status(interface.usage),

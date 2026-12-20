@@ -386,6 +386,7 @@ impl Interface {
             .session
             .as_ref()
             .and_then(|session| session.agent.session.as_ref())
+            .filter(|log| log.is_saved())
             .map(|log| log.path.display().to_string());
         if let Some(path) = session {
             println!(

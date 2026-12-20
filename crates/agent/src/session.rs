@@ -21,9 +21,11 @@ pub struct Saved {
     pub messages: usize,
 }
 
-/// Append-only JSONL session: one entry per line, each synced to disk.
+/// Append-only JSONL session: one entry per line, each synced to disk. The file appears with
+/// the first entry, so a session nothing was said in leaves nothing behind.
 pub struct SessionLog {
-    file: File,
+    file: Option<File>,
+    header: Option<Value>,
     pub path: PathBuf,
     last_entry: Option<String>,
     counter: u64,
@@ -31,24 +33,29 @@ pub struct SessionLog {
 
 impl SessionLog {
     pub fn create(directory: &Path, id: &str, header: Value) -> std::io::Result<Self> {
-        std::fs::create_dir_all(directory)?;
         let path = directory.join(format!("{id}.jsonl"));
-        let file = OpenOptions::new()
-            .create_new(true)
-            .append(true)
-            .open(&path)?;
-        let mut log = Self {
-            file,
-            path,
-            last_entry: None,
-            counter: 0,
-        };
+        if path.exists() {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::AlreadyExists,
+                format!("{} already exists", path.display()),
+            ));
+        }
         let mut header = header;
         header["type"] = json!("session");
         header["schema"] = json!(1);
         header["id"] = json!(id);
-        log.write_line(&header)?;
-        Ok(log)
+        Ok(Self {
+            file: None,
+            header: Some(header),
+            path,
+            last_entry: None,
+            counter: 0,
+        })
+    }
+
+    /// Whether the file exists: something was recorded in it.
+    pub fn is_saved(&self) -> bool {
+        self.file.is_some()
     }
 
     /// Opens an existing session to add to it; entry ids go on from the last one.
@@ -62,7 +69,8 @@ impl SessionLog {
             .unwrap_or(0);
         let file = OpenOptions::new().append(true).open(path)?;
         Ok(Self {
-            file,
+            file: Some(file),
+            header: None,
             path: path.to_owned(),
             last_entry: (counter > 0).then(|| format!("e{counter}")),
             counter,
@@ -108,11 +116,36 @@ impl SessionLog {
     }
 
     fn write_line(&mut self, value: &Value) -> std::io::Result<()> {
-        let line = redact::secrets(&value.to_string());
-        self.file.write_all(line.as_bytes())?;
-        self.file.write_all(b"\n")?;
-        self.file.sync_data()
+        if self.file.is_none() {
+            self.file = Some(self.start_file()?);
+        }
+        match self.file.as_mut() {
+            Some(file) => write_synced(file, value),
+            None => Ok(()),
+        }
     }
+
+    /// Creates the file with its header line on the first entry.
+    fn start_file(&mut self) -> std::io::Result<File> {
+        if let Some(directory) = self.path.parent() {
+            std::fs::create_dir_all(directory)?;
+        }
+        let mut file = OpenOptions::new()
+            .create_new(true)
+            .append(true)
+            .open(&self.path)?;
+        if let Some(header) = self.header.take() {
+            write_synced(&mut file, &header)?;
+        }
+        Ok(file)
+    }
+}
+
+fn write_synced(file: &mut File, value: &Value) -> std::io::Result<()> {
+    let line = redact::secrets(&value.to_string());
+    file.write_all(line.as_bytes())?;
+    file.write_all(b"\n")?;
+    file.sync_data()
 }
 
 /// The conversation a session file ends with, after its rewinds and compactions. A torn last
@@ -242,13 +275,33 @@ mod tests {
     }
 
     #[test]
+    fn the_file_appears_with_the_first_message() {
+        let directory = std::env::temp_dir().join(format!("wick-lazy-{}", std::process::id()));
+        let mut log = SessionLog::create(&directory, "s3", json!({"cwd": "/work"})).unwrap();
+        assert!(!log.path.exists() && !log.is_saved());
+        log.message(&Message::user_text("hi"), None, None).unwrap();
+        assert!(log.is_saved());
+        let text = std::fs::read_to_string(&log.path).unwrap();
+        assert!(
+            text.lines()
+                .next()
+                .unwrap()
+                .contains("\"type\":\"session\"")
+        );
+        assert_eq!(read_messages(&log.path).unwrap().len(), 1);
+        std::fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
     fn reopened_session_keeps_rewinds_and_compactions() {
         let directory = std::env::temp_dir().join(format!("wick-reopen-{}", std::process::id()));
-        let path = SessionLog::create(&directory, "s2", json!({}))
-            .unwrap()
-            .path;
+        let mut created = SessionLog::create(&directory, "s2", json!({})).unwrap();
+        created
+            .message(&Message::user_text("one"), None, None)
+            .unwrap();
+        let path = created.path;
         let mut log = SessionLog::open(&path).unwrap();
-        for text in ["one", "two", "three"] {
+        for text in ["two", "three"] {
             log.message(&Message::user_text(text), None, None).unwrap();
         }
         log.rewind(2).unwrap();
