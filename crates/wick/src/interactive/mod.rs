@@ -115,7 +115,7 @@ pub fn run(options: &Options) -> ExitCode {
     };
     crate::welcome::show(true);
     let (sender, receiver) = channel();
-    let mut interface = Interface::new(agent, skills, mcp, options, sender.clone());
+    let mut interface = Interface::new(agent, skills, mcp, sender.clone());
     if !terminal::enter() {
         eprintln!("wick: this terminal does not support the interface; use wick -p");
         return ExitCode::from(2);
@@ -181,7 +181,6 @@ impl Interface {
         agent: Agent,
         skills: Arc<Skills>,
         mcp: crate::mcp::Mcp,
-        options: &Options,
         sender: Sender<Message>,
     ) -> Self {
         let tools = crate::run::tool_context(&agent).with_skills(Arc::clone(&skills));
@@ -191,7 +190,7 @@ impl Interface {
             editor: Editor::default(),
             cancel: Arc::clone(&agent.cancel),
             model: agent.target.model.clone(),
-            mode: options.mode.clone().unwrap_or_else(|| "ask".into()),
+            mode: agent.permissions.mode.name().into(),
             mode_before_plan: String::new(),
             session: Some(Box::new(Session {
                 checkpoints: wick_tools::Checkpoints::new(

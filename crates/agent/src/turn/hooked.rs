@@ -56,11 +56,15 @@ impl Agent {
     }
 
     /// Runs the `UserPromptSubmit` hooks. `Err` carries the reason when a hook blocks the prompt.
+    /// A subagent's brief is not the user's prompt, so its hooks skip it, as they skip its `Stop`.
     pub(super) fn submit(
         &mut self,
         mut message: Message,
         host: &mut dyn Host,
     ) -> Result<Message, String> {
+        if self.subagent {
+            return Ok(message);
+        }
         let prompt = message
             .content
             .iter()
@@ -96,6 +100,9 @@ impl Agent {
         answer: &str,
         continued: usize,
     ) -> Option<String> {
+        if self.subagent {
+            return None;
+        }
         let outcome = self.hook(&HookEvent::Stop {
             active: continued > 0,
             last_message: answer,

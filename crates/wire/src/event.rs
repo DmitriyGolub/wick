@@ -16,6 +16,17 @@ impl Usage {
         self.cache_write += other.cache_write;
     }
 
+    /// What was added after `earlier`, for counts that only grow.
+    #[must_use]
+    pub fn since(self, earlier: Usage) -> Usage {
+        Usage {
+            input: self.input.saturating_sub(earlier.input),
+            output: self.output.saturating_sub(earlier.output),
+            cache_read: self.cache_read.saturating_sub(earlier.cache_read),
+            cache_write: self.cache_write.saturating_sub(earlier.cache_write),
+        }
+    }
+
     /// Share of input tokens served from the prompt cache, 0.0 when nothing was sent.
     pub fn cache_hit_rate(&self) -> f64 {
         let total = self.input + self.cache_read;

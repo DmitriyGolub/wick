@@ -76,6 +76,9 @@ fn run_one(agent: &mut Agent, host: &mut dyn Host, call: &PendingCall) -> ToolRe
     if let Err(text) = allowed {
         return ToolReply::text(with_context(text, &gate.context), true);
     }
+    if agent.cancel.load(std::sync::atomic::Ordering::Relaxed) {
+        return ToolReply::text("stopped by the user before it ran", true);
+    }
     host.event(AgentEvent::ToolStart {
         id: call.id.clone(),
         name: call.name.clone(),

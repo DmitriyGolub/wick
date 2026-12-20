@@ -109,9 +109,12 @@ impl Agent {
 
     /// A turn that starts from a prepared message, for prompts with pasted images.
     pub fn run_turn_with(&mut self, message: Message, host: &mut dyn Host) -> TurnEnd {
-        self.cancel.store(false, Ordering::Relaxed);
+        if !self.subagent {
+            self.cancel.store(false, Ordering::Relaxed);
+        }
         let started = Instant::now();
         let mut turn_usage = Usage::default();
+        let usage_before = self.usage;
         let before = self.history.len();
         host.event(AgentEvent::TurnStart);
         let end = match self.submit(message, host) {
@@ -128,6 +131,7 @@ impl Agent {
             }
         }
         let elapsed_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
+        turn_usage.add(self.usage.since(usage_before).since(turn_usage));
         host.event(AgentEvent::TurnEnd {
             usage: turn_usage,
             elapsed_ms,

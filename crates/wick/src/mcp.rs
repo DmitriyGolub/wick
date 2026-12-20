@@ -75,12 +75,15 @@ pub fn start(config: &McpConfig, root: &Path, hidden_environment: &[String]) -> 
     }
 }
 
-/// The core tools and then the tools of every server that is ready by now. The list changes
-/// only when a server becomes ready, so the start of the prompt stays cached otherwise.
+const MCP_PREFIX: &str = "mcp__";
+
+/// The agent's own tools and then the tools of every server that is ready by now. The list
+/// changes only when a server becomes ready, so the start of the prompt stays cached otherwise.
 pub fn offer_tools(agent: &mut Agent, servers: &Servers) {
-    let mut tools = wick_tools::specs();
-    tools.extend(servers.tool_specs());
-    agent.tools = tools;
+    agent
+        .tools
+        .retain(|tool| !tool.name.starts_with(MCP_PREFIX));
+    agent.tools.extend(servers.tool_specs());
     agent
         .permissions
         .set_read_only_tools(servers.read_only_tools());

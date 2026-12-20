@@ -26,6 +26,15 @@ impl Mode {
             _ => None,
         }
     }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Plan => "plan",
+            Self::Ask => "ask",
+            Self::AutoEdit => "auto-edit",
+            Self::Yolo => "yolo",
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
