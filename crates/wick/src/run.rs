@@ -244,12 +244,12 @@ fn report(end: &TurnEnd, agent: &Agent, json: bool, spend: Spend) -> ExitCode {
         TurnEnd::Failed(WireError::Permanent { message, hint }) => (
             EXIT_ERROR,
             String::new(),
-            Some(format!("{message}\n  {hint}")),
+            Some(format!("{message} · {hint}")),
         ),
         TurnEnd::Failed(WireError::Transient { message, .. }) => (
             EXIT_ERROR,
             String::new(),
-            Some(format!("{message}\n  gave up after retries")),
+            Some(format!("{message} · gave up after retries")),
         ),
     };
     let session = agent

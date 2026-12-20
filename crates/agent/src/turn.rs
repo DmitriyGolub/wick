@@ -219,11 +219,12 @@ impl Agent {
                     let wait = retry_after_ms
                         .map_or(RETRY_DELAYS[attempt], Duration::from_millis)
                         .min(LONGEST_RETRY_WAIT);
+                    attempt += 1;
                     host.event(AgentEvent::Notice(format!(
-                        "{message}; retry in {}s",
+                        "{message}; retry {attempt} of {} in {}s",
+                        RETRY_DELAYS.len(),
                         wait.as_secs()
                     )));
-                    attempt += 1;
                     if self.wait_or_cancel(wait) {
                         return Ok(Draft::cancelled());
                     }

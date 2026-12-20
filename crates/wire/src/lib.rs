@@ -2,6 +2,7 @@
 
 pub mod chat;
 pub mod client;
+mod errors;
 pub mod event;
 pub mod local;
 pub mod message;

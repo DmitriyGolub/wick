@@ -15,11 +15,21 @@ use crate::permissions::{Mode, Permissions};
 
 /// A model server that answers each request with the next canned SSE body.
 pub(super) fn fake_model(replies: Vec<String>) -> (String, std::thread::JoinHandle<Vec<Value>>) {
+    fake_http(
+        replies
+            .into_iter()
+            .map(|reply| format!("HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\nconnection: close\r\n\r\n{reply}"))
+            .collect(),
+    )
+}
+
+/// A server that answers each request with the next whole HTTP response.
+fn fake_http(responses: Vec<String>) -> (String, std::thread::JoinHandle<Vec<Value>>) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let address = format!("http://{}", listener.local_addr().unwrap());
     let server = std::thread::spawn(move || {
         let mut requests = Vec::new();
-        for reply in replies {
+        for response in responses {
             let (stream, _) = listener.accept().unwrap();
             let mut reader = BufReader::new(stream.try_clone().unwrap());
             let mut length = 0;
@@ -37,7 +47,7 @@ pub(super) fn fake_model(replies: Vec<String>) -> (String, std::thread::JoinHand
             reader.read_exact(&mut body).unwrap();
             requests.push(serde_json::from_slice(&body).unwrap());
             let mut stream = stream;
-            write!(stream, "HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\nconnection: close\r\n\r\n{reply}").unwrap();
+            stream.write_all(response.as_bytes()).unwrap();
         }
         requests
     });
@@ -243,6 +253,31 @@ fn compaction_replaces_history_with_the_summary_and_sends_no_tools() {
             .get("tools")
             .is_none_or(|tools| tools.as_array().is_some_and(Vec::is_empty))
     );
+}
+
+#[test]
+fn a_rate_limit_is_retried_after_the_wait_the_server_asks_for() {
+    let answer =
+        sse(&[json!({"choices": [{"delta": {"content": "done"}, "finish_reason": "stop"}]})]);
+    let (address, server) = fake_http(vec![
+        "HTTP/1.1 429 Too Many Requests\r\nretry-after: 0\r\ncontent-length: 4\r\nconnection: close\r\n\r\nbusy".into(),
+        "HTTP/1.1 503 Service Unavailable\r\nretry-after-ms: 10\r\ncontent-length: 0\r\nconnection: close\r\n\r\n".into(),
+        format!("HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\nconnection: close\r\n\r\n{answer}"),
+    ]);
+    let mut agent = agent(address, Mode::Ask);
+    let mut host = RecordingHost {
+        approvals: vec![],
+        answer: Answer::Yes,
+    };
+    let started = std::time::Instant::now();
+    assert_eq!(
+        agent.run_turn("hi", &mut host),
+        TurnEnd::Answered {
+            text: "done".into()
+        }
+    );
+    assert!(started.elapsed() < Duration::from_secs(1));
+    assert_eq!(server.join().unwrap().len(), 3);
 }
 
 #[test]
