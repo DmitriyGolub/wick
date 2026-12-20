@@ -90,6 +90,8 @@ pub(super) fn agent(address: String, mode: Mode) -> Agent {
             model: "test-model".into(),
             max_tokens: None,
             cache_breakpoints: false,
+            effort: None,
+            reasoning_field: wick_wire::ReasoningField::default(),
         },
         system: "system".into(),
         tools: vec![],

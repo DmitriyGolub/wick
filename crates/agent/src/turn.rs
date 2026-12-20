@@ -68,6 +68,9 @@ pub struct ModelTarget {
     pub max_tokens: Option<u32>,
     /// Send `cache_control` breakpoints; for providers that cache only where they are marked.
     pub cache_breakpoints: bool,
+    /// How hard the model thinks; `None` leaves the server's default.
+    pub effort: Option<wick_wire::Effort>,
+    pub reasoning_field: wick_wire::ReasoningField,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -200,6 +203,10 @@ impl Agent {
                 max_tokens: self.target.max_tokens,
                 blobs: self.sees_images.then_some(self.blobs.as_path()),
                 cache_breakpoints: self.target.cache_breakpoints,
+                effort: self
+                    .target
+                    .effort
+                    .map(|effort| (effort, self.target.reasoning_field)),
             });
             let events =
                 self.client

@@ -10,6 +10,7 @@ mod keys;
 mod mode;
 mod replay;
 mod screen;
+mod settings;
 mod skills;
 mod status;
 mod terminal;

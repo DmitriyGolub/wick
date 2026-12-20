@@ -9,7 +9,9 @@ use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use serde_json::{Value, json};
 
-use crate::{BlobRef, ContentBlock, Message, Role, StopReason, StreamEvent, ToolSpec};
+use crate::{
+    BlobRef, ContentBlock, Effort, Message, ReasoningField, Role, StopReason, StreamEvent, ToolSpec,
+};
 use usage::usage_from;
 
 pub struct ChatRequest<'a> {
@@ -25,6 +27,8 @@ pub struct ChatRequest<'a> {
     /// Mark the system prompt and the newest message with `cache_control`, for Anthropic models
     /// behind `OpenRouter` and other proxies; other servers cache on their own.
     pub cache_breakpoints: bool,
+    /// The effort and where this server reads it; `None` leaves the server's default.
+    pub effort: Option<(Effort, ReasoningField)>,
 }
 
 pub fn request_body(request: &ChatRequest) -> Value {
@@ -46,6 +50,9 @@ pub fn request_body(request: &ChatRequest) -> Value {
     }
     if let Some(max_tokens) = request.max_tokens {
         body["max_tokens"] = json!(max_tokens);
+    }
+    if let Some((effort, field)) = request.effort {
+        crate::reasoning::apply(&mut body, effort, field);
     }
     body
 }

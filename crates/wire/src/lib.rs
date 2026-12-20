@@ -5,9 +5,11 @@ pub mod client;
 pub mod event;
 pub mod local;
 pub mod message;
+pub mod reasoning;
 pub mod sse;
 
 pub use client::{Client, Endpoint};
 pub use event::{StopReason, StreamEvent, Usage, WireError};
 pub use local::{LocalServer, ModelFacts};
 pub use message::{BlobRef, ContentBlock, Message, Role, ToolSpec};
+pub use reasoning::{Effort, ReasoningField};

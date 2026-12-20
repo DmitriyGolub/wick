@@ -4,6 +4,7 @@ use std::time::{Duration, Instant};
 
 use super::Interface;
 use super::host;
+use super::settings;
 use super::skills;
 use crate::paths::Paths;
 use crate::render;
@@ -37,7 +38,9 @@ pub fn run(interface: &mut Interface, line: &str) {
     let mut words = line.split_whitespace();
     let name = words.next().unwrap_or_default();
     let argument = words.next();
-    let needs_session = ["/new", "/resume", "/undo", "/compact", "/model", "/plan"];
+    let needs_session = [
+        "/new", "/resume", "/undo", "/compact", "/model", "/plan", "/effort",
+    ];
     if needs_session.contains(&name) && interface.session.is_none() {
         interface.say("wait for the turn to end");
         return;
@@ -46,7 +49,8 @@ pub fn run(interface: &mut Interface, line: &str) {
         "/quit" | "/exit" | "/q" => interface.quit = true,
         "/help" => help(interface),
         "/new" => new_conversation(interface),
-        "/status" => status(interface),
+        "/status" => settings::status(interface),
+        "/effort" => settings::effort(interface, argument),
         "/resume" => resume(interface, argument),
         "/undo" => propose_undo(interface, argument),
         "/compact" if argument == Some("summary") => compact(interface),
@@ -100,45 +104,6 @@ fn new_conversation(interface: &mut Interface) {
     interface.context = 0;
     interface.say("new conversation");
     interface.finished.push(String::new());
-}
-
-fn status(interface: &mut Interface) {
-    let session = interface
-        .session
-        .as_ref()
-        .and_then(|session| session.agent.session.as_ref())
-        .map_or_else(|| "busy".to_owned(), |log| log.path.display().to_string());
-    let lines = [
-        format!("model    {}", interface.model),
-        format!("mode     {}", interface.mode),
-        format!(
-            "tokens   {} in · {} out · cache {:.0}% · context {}",
-            render::thousands(interface.usage.input + interface.usage.cache_read),
-            render::thousands(interface.usage.output),
-            interface.usage.cache_hit_rate() * 100.0,
-            render::thousands(interface.context)
-        ),
-        format!("cost     {}", cost_line(interface)),
-        format!("session  {session}"),
-    ];
-    let lines = lines
-        .into_iter()
-        .chain(crate::mcp::status_lines(&interface.mcp))
-        .chain([String::new()]);
-    for line in lines {
-        interface.say(&line);
-    }
-}
-
-fn cost_line(interface: &Interface) -> String {
-    if let Some(label) = interface.spend.label() {
-        return label;
-    }
-    if interface.spend.unpriced {
-        "unknown: no price for this model; [prices] in the config sets one".into()
-    } else {
-        "nothing yet".into()
-    }
 }
 
 fn resume(interface: &mut Interface, wanted: Option<&str>) {
@@ -331,7 +296,10 @@ fn model(interface: &mut Interface, wanted: Option<&str>) {
         Err(String::new())
     };
     match target {
-        Ok(target) => session.agent.target = target,
+        Ok(mut target) => {
+            target.effort = session.agent.target.effort;
+            session.agent.target = target;
+        }
         Err(error) if !error.is_empty() && !is_model_path(&name, &config) => {
             interface.say(&error);
             return;

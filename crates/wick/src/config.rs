@@ -8,7 +8,8 @@ use wick_tools::{Sandbox, SandboxMode};
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(default)]
 pub struct Config {
-    pub model: Option<String>,
+    /// `model = "provider/model"`, or a `[model]` table with `name` and `effort`.
+    pub model: Option<ModelSetting>,
     pub providers: BTreeMap<String, ProviderConfig>,
     pub permissions: PermissionConfig,
     pub limits: LimitConfig,
@@ -30,7 +31,42 @@ pub struct Config {
     pub prices: BTreeMap<String, crate::pricing::Price>,
 }
 
+#[derive(Debug, Clone, Deserialize)]
+#[serde(untagged)]
+pub enum ModelSetting {
+    Name(String),
+    Table(ModelTable),
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct ModelTable {
+    pub name: Option<String>,
+    /// `off`, `low`, `medium` or `high`; unset leaves the provider's default.
+    pub effort: Option<String>,
+}
+
 impl Config {
+    pub fn model_name(&self) -> Option<&str> {
+        match self.model.as_ref()? {
+            ModelSetting::Name(name) => Some(name),
+            ModelSetting::Table(table) => table.name.as_deref(),
+        }
+    }
+
+    /// The configured effort; an unknown word is an error that names it.
+    pub fn effort(&self) -> Result<Option<wick_wire::Effort>, String> {
+        let Some(ModelSetting::Table(ModelTable {
+            effort: Some(name), ..
+        })) = &self.model
+        else {
+            return Ok(None);
+        };
+        wick_wire::Effort::parse(name).map(Some).ok_or_else(|| {
+            format!("unknown effort '{name}' in [model]; use off, low, medium or high")
+        })
+    }
+
     pub fn sandbox(&self) -> Result<Sandbox, String> {
         let mode = SandboxMode::parse(&self.sandbox.mode).ok_or_else(|| {
             format!(
@@ -192,10 +228,21 @@ mod tests {
             "model = \"local/qwen\"\n[providers.local]\nbase_url = \"http://127.0.0.1:8080/v1\"\n[permissions]\nallow = [\"bash(cargo test*)\"]\n",
         )
         .unwrap();
-        assert_eq!(config.model.as_deref(), Some("local/qwen"));
+        assert_eq!(config.model_name(), Some("local/qwen"));
         assert_eq!(config.permissions.mode, "ask");
         assert_eq!(config.limits.stream_idle_secs, 120);
         assert_eq!(config.sandbox().unwrap(), Sandbox::default());
+    }
+
+    #[test]
+    fn reads_the_model_as_a_name_or_a_table_with_effort() {
+        let table: Config =
+            toml::from_str("[model]\nname = \"openrouter/x\"\neffort = \"high\"\n").unwrap();
+        assert_eq!(table.model_name(), Some("openrouter/x"));
+        assert_eq!(table.effort(), Ok(Some(wick_wire::Effort::High)));
+        let broken: Config = toml::from_str("[model]\neffort = \"max\"\n").unwrap();
+        assert!(broken.effort().unwrap_err().contains("max"));
+        assert_eq!(Config::default().effort(), Ok(None));
     }
 
     #[test]

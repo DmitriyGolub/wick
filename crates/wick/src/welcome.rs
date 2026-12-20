@@ -128,7 +128,7 @@ fn git_branch(root: &Path) -> Option<String> {
 fn model_line() -> String {
     let configured = config::load(&Paths::detect().config_file())
         .ok()
-        .and_then(|config| config.model);
+        .and_then(|config| config.model_name().map(str::to_owned));
     if let Some(model) = configured {
         return format!("{model} · from config");
     }

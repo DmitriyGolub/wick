@@ -90,6 +90,7 @@ pub fn prepare(options: &Options) -> Result<(Agent, Arc<Skills>, crate::mcp::Mcp
     let root = std::env::current_dir().map_err(|error| format!("no working folder: {error}"))?;
     let permissions = permissions(options, &config)?;
     config.sandbox()?;
+    config.effort()?;
     let environment = Environment::detect(root.clone(), clock::today());
     let session = open_session(&root, &target.model)?;
     let skills = Skills::discover(&paths.skill_folders(&root, home().as_deref()));

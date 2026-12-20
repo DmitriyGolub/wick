@@ -29,7 +29,14 @@ pub const COMMANDS: &[(&str, &str)] = &[
         "list the server's models, or switch to NAME or a number",
     ),
     ("/plan", "plan without changing anything; again to go back"),
-    ("/status", "model, mode, tokens and the session file"),
+    (
+        "/effort [LEVEL]",
+        "how hard the model thinks: low, medium, high, off or default",
+    ),
+    (
+        "/status",
+        "model, mode, effort, tokens, cost and the session file",
+    ),
     ("/skills", "the skills found here and in your home folder"),
     ("/help", "keys and commands"),
     ("/quit", "leave (Ctrl+D also works)"),

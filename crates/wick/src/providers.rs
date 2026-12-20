@@ -2,7 +2,7 @@ use std::fmt::Write;
 use std::time::Duration;
 
 use wick_agent::ModelTarget;
-use wick_wire::{Client, Endpoint};
+use wick_wire::{Client, Endpoint, ReasoningField};
 
 use crate::config::Config;
 
@@ -44,7 +44,7 @@ pub fn resolve(
     config: &Config,
     client: &Client,
 ) -> Result<ModelTarget, String> {
-    let Some(wanted) = wanted.or(config.model.as_deref()) else {
+    let Some(wanted) = wanted.or(config.model_name()) else {
         return local_target(config, client);
     };
     let (provider, model) = wanted
@@ -62,6 +62,9 @@ pub fn resolve(
     let local = is_local(&base_url);
     let mut target = target(base_url, api_key, model.to_owned(), local, config);
     provider.clone_into(&mut target.endpoint.provider);
+    if provider == "openrouter" {
+        target.reasoning_field = ReasoningField::OpenRouter;
+    }
     target.cache_breakpoints = cache_breakpoints(provider, model, config);
     Ok(target)
 }
@@ -147,6 +150,11 @@ fn target(
     local: bool,
     config: &Config,
 ) -> ModelTarget {
+    let reasoning_field = if local {
+        ReasoningField::LocalTemplate
+    } else {
+        ReasoningField::ReasoningEffort
+    };
     let idle = if local {
         config.limits.stream_idle_local_secs
     } else {
@@ -162,6 +170,8 @@ fn target(
         model,
         max_tokens: config.limits.max_output_tokens,
         cache_breakpoints: false,
+        effort: config.effort().ok().flatten(),
+        reasoning_field,
     }
 }
 
@@ -229,5 +239,24 @@ mod tests {
         assert!(!cached("hub/deepseek-v4"));
         assert!(!cached("plain/claude-opus-5-5"));
         assert!(cached("ollama/anthropic/claude"));
+    }
+
+    #[test]
+    fn each_provider_reads_the_effort_where_it_expects_it() {
+        let config: Config = toml::from_str(
+            "[model]\neffort = \"low\"\n[providers.hub]\nbase_url = \"https://hub.example/v1\"\n",
+        )
+        .unwrap();
+        let field = |wanted: &str| {
+            let target = resolve(Some(wanted), &config, &Client::new()).unwrap();
+            assert_eq!(target.effort, Some(wick_wire::Effort::Low));
+            target.reasoning_field
+        };
+        assert_eq!(field("ollama/qwen3"), ReasoningField::LocalTemplate);
+        assert_eq!(field("lmstudio/qwen3"), ReasoningField::LocalTemplate);
+        assert_eq!(
+            field("hub/claude-opus-5-5"),
+            ReasoningField::ReasoningEffort
+        );
     }
 }
