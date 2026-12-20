@@ -24,25 +24,20 @@ pub fn spec(backend: &VideoBackend) -> ToolSpec {
     let size = backend
         .size
         .map_or_else(|| "the model's default".to_owned(), |size| size.to_string());
-    ToolSpec {
-        name: NAME.into(),
-        description: "Generate a short video from a prompt and save it as an MP4 file in the \
+    crate::spec::tool(
+        NAME,
+        "Generate a short video from a prompt and save it as an MP4 file in the \
 project. Call it only when the user asks for a video: it takes minutes and costs money. You get \
-back the path, length and size, not the frames."
-            .into(),
-        parameters: json!({
-            "type": "object",
-            "properties": {
-                "prompt": {"type": "string", "description": "The scene, the motion and the sound."},
-                "path": {"type": "string", "description": "Where to save it in the project, such as media/intro.mp4."},
-                "seconds": {"type": "integer", "description": format!("Length in seconds, default {seconds}.")},
-                "size": {"type": "string", "description": format!("WIDTHxHEIGHT such as 1280x720, default {size}.")},
-                "input_image": {"type": "string", "description": "A project image to use as the first frame."},
-            },
-            "required": ["prompt", "path"],
-            "additionalProperties": false,
+back the path, length and size, not the frames.",
+        &json!({
+            "prompt": {"type": "string", "description": "The scene, the motion and the sound."},
+            "path": {"type": "string", "description": "Where to save it in the project, such as media/intro.mp4."},
+            "seconds": {"type": "integer", "description": format!("Length in seconds, default {seconds}.")},
+            "size": {"type": "string", "description": format!("WIDTHxHEIGHT such as 1280x720, default {size}.")},
+            "input_image": {"type": "string", "description": "A project image to use as the first frame."},
         }),
-    }
+        &["prompt", "path"],
+    )
 }
 
 pub fn run(arguments: &Value, context: &ToolContext) -> ToolOutput {

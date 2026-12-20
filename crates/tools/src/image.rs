@@ -20,28 +20,23 @@ const MOST_INPUTS: usize = 16;
 
 /// The tool as the model sees it; offered only when a backend is set up.
 pub fn spec(backend: &ImageBackend) -> ToolSpec {
-    ToolSpec {
-        name: NAME.into(),
-        description: "Generate an image from a prompt and save it as a file in the project, or \
+    crate::spec::tool(
+        NAME,
+        "Generate an image from a prompt and save it as a file in the project, or \
 edit the images in `input_images`. Call it only when the user asks for an image. One image per \
-call."
-            .into(),
-        parameters: json!({
-            "type": "object",
-            "properties": {
-                "prompt": {"type": "string", "description": "What to draw, or for edits, what to change."},
-                "path": {"type": "string", "description": "Where to save it in the project, such as assets/logo.png."},
-                "size": {"type": "string", "description": format!("WIDTHxHEIGHT, default {}.", backend.size)},
-                "input_images": {
-                    "type": "array",
-                    "items": {"type": "string"},
-                    "description": "Project images to edit or use as references.",
-                },
+call.",
+        &json!({
+            "prompt": {"type": "string", "description": "What to draw, or for edits, what to change."},
+            "path": {"type": "string", "description": "Where to save it in the project, such as assets/logo.png."},
+            "size": {"type": "string", "description": format!("WIDTHxHEIGHT, default {}.", backend.size)},
+            "input_images": {
+                "type": "array",
+                "items": {"type": "string"},
+                "description": "Project images to edit or use as references.",
             },
-            "required": ["prompt", "path"],
-            "additionalProperties": false,
         }),
-    }
+        &["prompt", "path"],
+    )
 }
 
 pub fn run(arguments: &Value, context: &ToolContext) -> ToolOutput {

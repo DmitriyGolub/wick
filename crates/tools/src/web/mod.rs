@@ -14,7 +14,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
-use serde_json::{Value, json};
+use serde_json::json;
 use ureq::Agent;
 use wick_wire::ToolSpec;
 
@@ -72,7 +72,7 @@ impl Web {
     pub fn specs(&self) -> Vec<ToolSpec> {
         let mut specs = Vec::new();
         if self.settings.fetch {
-            specs.push(spec(
+            specs.push(crate::spec::tool(
                 "web_fetch",
                 FETCH,
                 &json!({"url": {"type": "string"}, "query": {"type": "string"}}),
@@ -80,7 +80,7 @@ impl Web {
             ));
         }
         if self.settings.search.is_some() {
-            specs.push(spec(
+            specs.push(crate::spec::tool(
                 "web_search",
                 SEARCH,
                 &json!({
@@ -123,19 +123,6 @@ impl Web {
             cache.remove(&oldest);
         }
         cache.insert(url.to_owned(), (Instant::now(), Arc::clone(page)));
-    }
-}
-
-fn spec(name: &str, description: &str, properties: &Value, required: &[&str]) -> ToolSpec {
-    ToolSpec {
-        name: name.into(),
-        description: description.into(),
-        parameters: json!({
-            "type": "object",
-            "properties": properties,
-            "required": required,
-            "additionalProperties": false,
-        }),
     }
 }
 

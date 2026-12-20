@@ -7,7 +7,13 @@ cuts the network. Set `unsandboxed` only after the sandbox blocked a command tha
 the user is asked first. Servers and watchers go with `run_in_background`: the call returns \
 a job id at once.";
 
-fn tool(name: &str, description: &str, properties: &Value, required: &[&str]) -> ToolSpec {
+/// A tool whose arguments are one object with `properties`, of which `required` must be given.
+pub(crate) fn tool(
+    name: &str,
+    description: &str,
+    properties: &Value,
+    required: &[&str],
+) -> ToolSpec {
     ToolSpec {
         name: name.into(),
         description: description.into(),
