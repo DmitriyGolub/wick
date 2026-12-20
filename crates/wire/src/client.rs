@@ -9,7 +9,6 @@ use std::time::Duration;
 use serde_json::Value;
 use ureq::Agent;
 use ureq::config::AutoHeaderValue;
-use ureq::tls::{RootCerts, TlsConfig, TlsProvider};
 
 use crate::chat::ChunkDecoder;
 use crate::errors::{network_error, retry_after_ms, status_error, transient};
@@ -34,12 +33,8 @@ pub struct Client {
 
 impl Client {
     pub fn new() -> Self {
-        let tls = TlsConfig::builder()
-            .provider(TlsProvider::Rustls)
-            .root_certs(RootCerts::PlatformVerifier)
-            .build();
         let agent = Agent::config_builder()
-            .tls_config(tls)
+            .tls_config(crate::tls::config())
             .http_status_as_error(false)
             .accept_encoding(AutoHeaderValue::None)
             .timeout_connect(Some(Duration::from_secs(15)))

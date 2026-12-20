@@ -9,7 +9,8 @@ license.workspace = true
 base64 = "0.23.1"
 serde.workspace = true
 serde_json.workspace = true
-ureq = { version = "3.6.0", default-features = false, features = ["rustls", "platform-verifier"] }
+rustls = { version = "0.23.49", default-features = false, features = ["ring", "std", "tls12"] }
+ureq = { version = "3.6.0", default-features = false, features = ["rustls-no-provider", "platform-verifier"] }
 
 [features]
 # A local HTTP server for the tests of other crates.

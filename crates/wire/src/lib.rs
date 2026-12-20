@@ -14,6 +14,7 @@ mod message;
 mod prefix;
 mod reasoning;
 mod sse;
+pub mod tls;
 pub mod video;
 pub mod windows;
 
