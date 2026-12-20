@@ -24,6 +24,11 @@ pub enum Message {
     },
     Update(String),
     Model(wick_wire::ModelFacts),
+    /// The `/model` list, gathered in the background.
+    Models {
+        lines: Vec<String>,
+        choices: Vec<String>,
+    },
     Approve {
         tool: String,
         summary: String,

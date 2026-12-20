@@ -264,6 +264,12 @@ impl Interface {
                 is_error,
             } => self.tool_done(summary, &name, &output, is_error),
             Message::Update(text) => self.update = Some(text),
+            Message::Models { lines, choices } => {
+                for line in &lines {
+                    self.say(line);
+                }
+                self.model_choices = choices;
+            }
             Message::Model(facts) => {
                 self.window = self.window.or(facts.window);
                 self.sees_images = facts.sees_images;

@@ -321,7 +321,21 @@ fn model(interface: &mut Interface, wanted: Option<&str>) {
             interface.say(&error);
             return;
         }
-        Err(_) => session.agent.target.model.clone_from(&name),
+        Err(_) => {
+            let endpoint = &session.agent.target.endpoint;
+            let known = session.agent.client.list_models(
+                &endpoint.base_url,
+                endpoint.api_key.as_deref(),
+                MODEL_LIST_TIMEOUT,
+            );
+            if known.is_some_and(|models| !models.is_empty() && !models.contains(&name)) {
+                interface.say(&format!(
+                    "{name} is not a model of this server; /model lists them"
+                ));
+                return;
+            }
+            session.agent.target.model.clone_from(&name);
+        }
     }
     interface.model.clone_from(&session.agent.target.model);
     interface.say(&format!("model is now {}", interface.model));
@@ -340,6 +354,17 @@ fn list_models(interface: &mut Interface) {
         return;
     };
     let client = session.agent.client.clone();
+    let current = interface.model.clone();
+    let sender = interface.sender.clone();
+    interface.say("asking the providers for their models…");
+    std::thread::spawn(move || {
+        let (lines, choices) = gather_models(&client, &current);
+        let _ = sender.send(host::Message::Models { lines, choices });
+    });
+}
+
+/// Asks every reachable provider at once and lays out the numbered list.
+fn gather_models(client: &wick_wire::Client, current: &str) -> (Vec<String>, Vec<String>) {
     let config = crate::config::load(&Paths::detect().config_file()).unwrap_or_default();
     let askers: Vec<_> = crate::providers::reachable(&config)
         .into_iter()
@@ -353,34 +378,34 @@ fn list_models(interface: &mut Interface) {
             })
         })
         .collect();
-    let current = interface.model.clone();
+    let mut lines = Vec::new();
     let mut choices = Vec::new();
-    for asker in askers {
-        let Ok((provider, models)) = asker.join() else {
-            continue;
-        };
+    for (provider, models) in askers.into_iter().filter_map(|asker| asker.join().ok()) {
         if models.is_empty() {
             continue;
         }
-        interface.say(&provider);
+        lines.push(provider.clone());
         for model in models.iter().take(MODELS_PER_PROVIDER) {
             choices.push(format!("{provider}/{model}"));
-            let mark = if *model == current { "•" } else { " " };
-            interface.say(&format!("{mark} {:>3}  {model}", choices.len()));
+            let mark = if model == current { "•" } else { " " };
+            lines.push(format!("{mark} {:>3}  {model}", choices.len()));
         }
         if models.len() > MODELS_PER_PROVIDER {
-            interface.say(&format!(
+            lines.push(format!(
                 "       … {} more: /model {provider}/NAME",
                 models.len() - MODELS_PER_PROVIDER
             ));
         }
     }
     if choices.is_empty() {
-        interface.say("no provider answered; /model provider/name switches anyway, wick login PROVIDER saves a key");
-        return;
+        lines.push(
+            "no provider answered; /model provider/name switches anyway, wick login PROVIDER saves a key"
+                .into(),
+        );
+    } else {
+        lines.push("/model N switches · wick login PROVIDER adds a provider's key".into());
     }
-    interface.say("/model N switches · wick login PROVIDER adds a provider's key");
-    interface.model_choices = choices;
+    (lines, choices)
 }
 
 /// Learns the model's context size, from the config or the local server, and whether it takes
