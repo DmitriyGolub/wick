@@ -6,6 +6,7 @@ mod cli;
 mod clock;
 mod config;
 mod interactive;
+mod markdown;
 mod paths;
 mod print;
 mod providers;
@@ -31,6 +32,7 @@ fn main() -> ExitCode {
             welcome::show(false);
         }
         Ok(Command::Version) => println!("wick {}", env!("CARGO_PKG_VERSION")),
+        Ok(Command::Update) => return update::install_latest(),
         Ok(Command::Run(options)) => return run::print_mode(&options),
         Err(message) => {
             eprintln!("wick: {message}");

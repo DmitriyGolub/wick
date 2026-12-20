@@ -29,9 +29,13 @@ pub enum Command {
     Interactive(Options),
     Help,
     Version,
+    Update,
 }
 
 pub fn parse(arguments: &[String]) -> Result<Command, String> {
+    if arguments.first().is_some_and(|word| word == "update") && arguments.len() == 1 {
+        return Ok(Command::Update);
+    }
     let mut options = Options::default();
     let mut words = arguments.iter();
     while let Some(word) = words.next() {
@@ -83,5 +87,10 @@ mod tests {
             panic!()
         };
         assert_eq!(options.mode.as_deref(), Some("yolo"));
+        assert_eq!(parse(&words("update")), Ok(Command::Update));
+        assert!(matches!(
+            parse(&words("update the readme")),
+            Ok(Command::Run(_))
+        ));
     }
 }

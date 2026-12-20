@@ -8,7 +8,7 @@ use wick_wire::{StreamEvent, WireError};
 
 use super::host::Session;
 use super::screen::terminal_width;
-use super::{Interface, Thinking};
+use super::{Block, Interface, Thinking};
 use crate::render;
 use crate::style::Color;
 
@@ -18,19 +18,32 @@ const ANSWER_INDENT: usize = 2;
 impl Interface {
     pub(super) fn agent_event(&mut self, event: AgentEvent) {
         match event {
-            AgentEvent::Stream(StreamEvent::TextDelta(text)) => self.answer_text(&text),
-            AgentEvent::Stream(StreamEvent::ThinkingDelta(text)) => self.think(&text),
+            AgentEvent::Stream(StreamEvent::TextDelta(text)) => {
+                self.streamed_characters += text.chars().count();
+                self.answer_text(&text);
+            }
+            AgentEvent::Stream(StreamEvent::ThinkingDelta(text)) => {
+                self.streamed_characters += text.chars().count();
+                self.think(&text);
+            }
             AgentEvent::Stream(StreamEvent::Usage(usage)) => {
                 self.usage.add(usage);
+                self.turn_tokens += usage.output;
+                self.streamed_characters = 0;
                 self.context = usage.input + usage.cache_read + usage.output;
             }
             AgentEvent::ToolStart { name, summary, .. } => {
                 self.end_answer();
+                self.running_tool = Some(name.clone());
+                self.separate(Block::Work);
                 self.finished
                     .push(render::tool_line(self.painter, &name, &summary));
             }
-            AgentEvent::ToolEnd { is_error: true, .. } => {
-                self.finished.push(render::failed_line(self.painter));
+            AgentEvent::ToolEnd { is_error, .. } => {
+                self.running_tool = None;
+                if is_error {
+                    self.finished.push(render::failed_line(self.painter));
+                }
             }
             AgentEvent::Notice(text) => {
                 self.end_answer();
@@ -38,9 +51,11 @@ impl Interface {
             }
             AgentEvent::TurnEnd { usage, elapsed_ms } => {
                 self.end_answer();
+                self.separate(Block::Work);
                 self.finished
                     .push(render::finish_line(self.painter, usage, elapsed_ms));
                 self.finished.push(String::new());
+                self.previous = None;
             }
             _ => {}
         }
@@ -66,6 +81,7 @@ impl Interface {
     pub(super) fn end_thinking(&mut self) {
         if let Some(thinking) = self.thinking.take() {
             let seconds = thinking.started.elapsed().as_secs();
+            self.separate(Block::Work);
             self.finished
                 .push(render::thought_line(self.painter, seconds));
         }
@@ -97,11 +113,22 @@ impl Interface {
         for _ in 0..std::mem::take(&mut self.held_blanks) {
             self.finished.push(String::new());
         }
+        if !self.in_answer {
+            self.separate(Block::Answer);
+        }
         let width = terminal_width().saturating_sub(ANSWER_INDENT);
-        for piece in render::wrap(line, width) {
+        for piece in self.markdown.line(self.painter, line, width) {
             let piece = self.answer_prefix() + &piece;
             self.finished.push(piece);
         }
+    }
+
+    /// A blank line between the answer and the work around it, as in a chat.
+    pub(super) fn separate(&mut self, block: Block) {
+        if self.previous.is_some_and(|previous| previous != block) {
+            self.finished.push(String::new());
+        }
+        self.previous = Some(block);
     }
 
     pub(super) fn answer_prefix(&mut self) -> String {
@@ -118,6 +145,7 @@ impl Interface {
         let rest = std::mem::take(&mut self.partial);
         self.answer_line(rest.trim_end());
         self.held_blanks = 0;
+        self.markdown.reset();
         self.in_answer = false;
     }
 

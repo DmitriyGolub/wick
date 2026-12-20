@@ -1,6 +1,7 @@
 //! Tells the user when a newer wick is out: a GitHub check at most once a day, in the background.
 
 use std::path::{Path, PathBuf};
+use std::process::ExitCode;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde_json::{Value, json};
@@ -70,7 +71,33 @@ fn newest(releases: &Value) -> Option<String> {
 
 fn notice(latest: &str) -> Option<String> {
     is_newer(latest, env!("CARGO_PKG_VERSION"))
-        .then(|| format!("wick {latest} is out · {}", upgrade_command()))
+        .then(|| format!("wick {latest} is out · wick update"))
+}
+
+/// `wick update`: the same way wick was installed, brew or the install script.
+pub fn install_latest() -> ExitCode {
+    let command = upgrade_command();
+    println!("running: {command}");
+    let status = if cfg!(windows) {
+        std::process::Command::new("powershell")
+            .args(["-ExecutionPolicy", "ByPass", "-c", command])
+            .status()
+    } else {
+        std::process::Command::new("sh")
+            .args(["-c", command])
+            .status()
+    };
+    match status {
+        Ok(status) if status.success() => {
+            let _ = std::fs::remove_file(cache_file());
+            ExitCode::SUCCESS
+        }
+        Ok(_) => ExitCode::FAILURE,
+        Err(error) => {
+            eprintln!("wick: cannot run the update: {error}");
+            ExitCode::FAILURE
+        }
+    }
 }
 
 fn disabled() -> bool {

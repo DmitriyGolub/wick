@@ -4,6 +4,7 @@ mod editor;
 mod host;
 mod keys;
 mod screen;
+mod status;
 mod transcript;
 mod view;
 
@@ -38,6 +39,14 @@ struct Approval {
     asking_reason: bool,
 }
 
+/// What the last lines in the scrollback were, to space the next ones.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Block {
+    Prompt,
+    Answer,
+    Work,
+}
+
 /// The thought the model is having now: when it began and its last words.
 struct Thinking {
     started: Instant,
@@ -58,8 +67,14 @@ struct Interface {
     partial: String,
     in_answer: bool,
     held_blanks: usize,
+    markdown: crate::markdown::Markdown,
+    previous: Option<Block>,
     thinking: Option<Thinking>,
     turn_started: Option<Instant>,
+    turns: usize,
+    turn_tokens: u64,
+    streamed_characters: usize,
+    running_tool: Option<String>,
     approval: Option<Approval>,
     usage: Usage,
     context: u64,
@@ -134,8 +149,14 @@ impl Interface {
             partial: String::new(),
             in_answer: false,
             held_blanks: 0,
+            markdown: crate::markdown::Markdown::default(),
+            previous: None,
             thinking: None,
             turn_started: None,
+            turns: 0,
+            turn_tokens: 0,
+            streamed_characters: 0,
+            running_tool: None,
             approval: None,
             usage: Usage::default(),
             context: 0,
@@ -191,12 +212,14 @@ impl Interface {
         if prompt.is_empty() {
             return;
         }
-        let echo = format!(
-            "{} {}",
-            self.painter.paint(Color::Dim, "›"),
-            prompt.replace('\n', " ↵ ")
-        );
-        self.finished.push(echo);
+        let width = screen::terminal_width().saturating_sub(2);
+        let flat = prompt.replace('\n', " ↵ ");
+        for (index, piece) in crate::markdown::wrap_plain(&flat, width).iter().enumerate() {
+            let mark = if index == 0 { "›" } else { " " };
+            let line = format!("{} {piece}", self.painter.paint(Color::Dim, mark));
+            self.finished.push(line);
+        }
+        self.previous = Some(Block::Prompt);
         if prompt.starts_with('/') {
             view::command(self, prompt);
             return;
@@ -206,6 +229,10 @@ impl Interface {
         };
         self.cancel.store(false, Ordering::Relaxed);
         self.turn_started = Some(Instant::now());
+        self.turns += 1;
+        self.turn_tokens = 0;
+        self.streamed_characters = 0;
+        self.running_tool = None;
         host::start_turn(session, prompt.to_owned(), self.sender.clone());
     }
 

@@ -35,6 +35,13 @@ impl Painter {
         Self::detect(std::io::stdout().is_terminal())
     }
 
+    #[cfg(test)]
+    pub fn plain() -> Self {
+        Self {
+            depth: Depth::Plain,
+        }
+    }
+
     fn detect(is_terminal: bool) -> Self {
         let no_color = std::env::var_os("NO_COLOR").is_some_and(|value| !value.is_empty());
         let dumb = std::env::var("TERM").is_ok_and(|term| term == "dumb");
@@ -67,6 +74,15 @@ impl Painter {
                 self.foreground(foreground),
                 palette_256(background)
             ),
+        };
+        self.wrap(&code, text)
+    }
+
+    /// Bold, in a color or in the terminal's own.
+    pub fn bold(self, color: Option<Color>, text: &str) -> String {
+        let code = match color {
+            Some(color) => format!("1;{}", self.foreground(color)),
+            None => "1".to_owned(),
         };
         self.wrap(&code, text)
     }

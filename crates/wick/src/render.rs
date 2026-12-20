@@ -2,8 +2,6 @@
 
 use std::time::Duration;
 
-use unicode_width::UnicodeWidthChar;
-
 use wick_wire::Usage;
 
 use crate::style::{Color, Painter};
@@ -99,57 +97,9 @@ pub fn thousands(count: u64) -> String {
     format!("{:.1}k", count as f64 / 1000.0)
 }
 
-/// Splits a line at spaces to fit `width` columns. Continuations keep the line's indent, and a
-/// word longer than the line is cut where it must be.
-pub fn wrap(line: &str, width: usize) -> Vec<String> {
-    let width = width.max(10);
-    let indent: String = line
-        .chars()
-        .take_while(|character| *character == ' ')
-        .collect();
-    let mut pieces = Vec::new();
-    let mut current = String::new();
-    let mut used = 0;
-    for word in line.split_inclusive(' ') {
-        let word_width = text_width(word.trim_end());
-        if used > indent.len() && used + word_width > width {
-            pieces.push(current.trim_end().to_owned());
-            current.clone_from(&indent);
-            used = indent.len();
-        }
-        for character in word.chars() {
-            let character_width = character.width().unwrap_or(0);
-            if used + character_width > width && character != ' ' {
-                pieces.push(std::mem::take(&mut current));
-                used = 0;
-            }
-            current.push(character);
-            used += character_width;
-        }
-    }
-    pieces.push(current.trim_end().to_owned());
-    pieces
-}
-
-fn text_width(text: &str) -> usize {
-    text.chars()
-        .map(|character| character.width().unwrap_or(0))
-        .sum()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn wraps_at_spaces_and_keeps_the_indent() {
-        assert_eq!(
-            wrap("  one two three four", 12),
-            ["  one two", "  three four"]
-        );
-        assert_eq!(wrap("short", 40), ["short"]);
-        assert_eq!(wrap("abcdefghijklmn", 10), ["abcdefghij", "klmn"]);
-    }
 
     #[test]
     fn counts_read_short() {

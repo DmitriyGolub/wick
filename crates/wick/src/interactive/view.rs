@@ -7,11 +7,8 @@ use super::screen::{Live, terminal_width};
 use crate::render;
 use crate::style::Color;
 
-const SPROUT: [&str; 13] = [
-    "⡀", "⡄", "⡆", "⡇", "⣇", "⣧", "⣷", "⣿", "⣾", "⣶", "⣦", "⣤", "⣀",
-];
-const SPROUT_CYCLE_MS: u128 = 1600;
 const PROMPT: &str = "❯ ";
+const RULE: &str = "─";
 const HELP: [&str; 7] = [
     "Enter sends · Shift+Enter or Ctrl+J new line · ↑ ↓ history",
     "Esc stops the turn · Ctrl+C clears the input, then quits",
@@ -51,13 +48,22 @@ pub fn live(interface: &Interface) -> Live {
     if let Some(status) = status_line(interface) {
         lines.extend(status.split('\n').map(str::to_owned));
     }
+    let width = terminal_width();
+    if let Some(news) = &interface.update {
+        let pad = width.saturating_sub(news.chars().count() + 2);
+        lines.push(format!(
+            "{}{}",
+            " ".repeat(pad),
+            painter.paint(Color::Amber, news)
+        ));
+    }
+    let rule = painter.paint(Color::Stem, &RULE.repeat(width.saturating_sub(1)));
+    lines.push(rule.clone());
     let cursor_row = lines.len();
     let (input, cursor_column) = input_line(interface);
     lines.push(format!("{}{input}", painter.paint(Color::Moss, PROMPT)));
+    lines.push(rule);
     lines.push(footer(interface));
-    if let Some(news) = &interface.update {
-        lines.push(format!("  {}", painter.paint(Color::Amber, news)));
-    }
     Live {
         lines,
         cursor_row,
@@ -87,26 +93,7 @@ fn status_line(interface: &Interface) -> Option<String> {
         };
         return Some(format!("{call}\n{question}"));
     }
-    let started = interface.turn_started?;
-    let elapsed = started.elapsed();
-    let frame = (elapsed.as_millis() % SPROUT_CYCLE_MS) * SPROUT.len() as u128 / SPROUT_CYCLE_MS;
-    let sprout = SPROUT[usize::try_from(frame).unwrap_or(0)];
-    Some(format!(
-        "{} {}",
-        painter.paint(Color::Leaf, sprout),
-        painter.paint(
-            Color::Dim,
-            &format!(
-                "{} {}s · esc to stop",
-                if interface.thinking.is_some() {
-                    "thinking"
-                } else {
-                    "working"
-                },
-                elapsed.as_secs()
-            )
-        )
-    ))
+    super::status::working_lines(interface)
 }
 
 /// The input text, scrolled so the cursor stays visible, and the cursor column.
