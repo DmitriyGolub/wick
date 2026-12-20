@@ -8,7 +8,7 @@ use std::fmt::Write as _;
 use wick_wire::{ContentBlock, Message, Role};
 
 use super::Agent;
-use super::compact::{CONTINUE, Compaction, SUMMARY_HEADER, cut_point, estimate};
+use super::compact::{CONTINUE, Compaction, SUMMARY_HEADER, cut_point, estimate, is_prompt};
 
 /// The first line of the message that replaces folded turns.
 pub const FOLD_HEADER: &str = "Earlier conversation, folded by wick:";
@@ -20,7 +20,18 @@ impl Agent {
     /// Folds everything older than the newest turns that fit in `keep_tokens`. Returns `None`
     /// when there is nothing older to fold.
     pub fn fold(&mut self, keep_tokens: u64) -> Option<Compaction> {
-        let cut = cut_point(&self.history, keep_tokens);
+        self.fold_at(cut_point(&self.history, keep_tokens))
+    }
+
+    /// Folds as `fold` does, but never the prompt of the turn in progress or what came after it.
+    pub(super) fn fold_older_turns(&mut self, keep_tokens: u64) -> Option<Compaction> {
+        let current = (0..self.history.len())
+            .rev()
+            .find(|index| is_prompt(&self.history[*index]))?;
+        self.fold_at(cut_point(&self.history, keep_tokens).min(current))
+    }
+
+    fn fold_at(&mut self, cut: usize) -> Option<Compaction> {
         if cut == 0 || cut > self.history.len() {
             return None;
         }
@@ -46,6 +57,7 @@ impl Agent {
             let _ = session.compaction(&kept, before);
         }
         self.history = kept;
+        self.budget.forget();
         self.cache.expect("the conversation was folded");
         Some(Compaction {
             before,

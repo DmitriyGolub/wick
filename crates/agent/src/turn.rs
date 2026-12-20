@@ -1,9 +1,11 @@
+pub mod budget;
 mod calls;
 pub mod compact;
 mod draft;
 pub mod fold;
 mod hooked;
 mod parallel;
+mod room;
 pub mod subagent;
 
 use std::path::PathBuf;
@@ -21,6 +23,7 @@ use crate::hooks::HookState;
 use crate::permissions::Permissions;
 use crate::session::SessionLog;
 
+pub use budget::ContextBudget;
 pub use calls::{summary, summary_in};
 use draft::Draft;
 
@@ -122,6 +125,8 @@ pub struct Agent {
     /// True for an agent started by the `agent` tool; it cannot start another.
     pub subagent: bool,
     pub cache: CacheDoctor,
+    /// The model's window and when to free room in it.
+    pub budget: ContextBudget,
 }
 
 impl Agent {
@@ -168,10 +173,8 @@ impl Agent {
         let mut nudges = 0;
         let mut continued = 0;
         for _ in 0..MAX_STEPS {
-            let body = self.request(&self.history, &self.tools);
-            let mut early = self.speculation(host);
-            let draft = match self.send_checked(host, &body, early.as_mut()) {
-                Ok(draft) => draft,
+            let (draft, early) = match self.reply_within_budget(host) {
+                Ok(reply) => reply,
                 Err(error) => return TurnEnd::Failed(error),
             };
             let reply_usage = draft.usage;
@@ -183,6 +186,7 @@ impl Agent {
             let message = draft.into_message();
             if !message.content.is_empty() {
                 self.remember(message, Some(reply_usage));
+                self.budget.measure(&self.history, reply_usage);
             }
             if stop == StopReason::Cancelled {
                 return TurnEnd::Cancelled;

@@ -87,6 +87,8 @@ impl Interface {
             role: Role::User,
             content,
         };
+        session.agent.budget.window = self.window;
+        session.agent.budget.compact_at = self.compact_at;
         host::start_turn(session, message, self.sender.clone());
     }
 

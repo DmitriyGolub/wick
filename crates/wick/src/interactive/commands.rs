@@ -16,17 +16,6 @@ const KEYS: [&str; 3] = [
     "Esc stops the turn · Ctrl+C clears the input, twice quits · Shift+Tab switches the mode",
     "Ctrl+G or Ctrl+X Ctrl+E opens $EDITOR · Ctrl+K Ctrl+Y cut and paste · Ctrl+Z suspends",
 ];
-/// Newest turns kept word for word when compacting, as Codex (20 000 tokens of user messages)
-/// and pi (`keepRecentTokens` 20 000) do; at most a quarter of a small window.
-const KEEP_RECENT_TOKENS: u64 = 20_000;
-/// Room left free for the next replies and tool outputs: opencode keeps 15% of the window and at
-/// least 16 000 tokens (`RESERVE_SHARE`, `RESERVE_MIN`), pi 16 384. One `read` alone can bring
-/// 50 KiB, about 12 000 tokens.
-const RESERVE_PERCENT: u64 = 15;
-const RESERVE_MIN: u64 = 16_000;
-/// Clearing old outputs changes the cached prefix, so it happens only when this much comes
-/// free, as opencode's `PRUNE_MINIMUM`; at most a tenth of a small window.
-const CLEAR_AT_LEAST: u64 = 20_000;
 
 /// A question the interface asks before doing something that changes files.
 pub enum Confirm {
@@ -281,10 +270,12 @@ fn fold(interface: &mut Interface) -> bool {
     true
 }
 
+fn budget(interface: &Interface) -> wick_agent::ContextBudget {
+    wick_agent::ContextBudget::new(interface.window, interface.compact_at)
+}
+
 fn keep_tokens(interface: &Interface) -> u64 {
-    interface.window.map_or(KEEP_RECENT_TOKENS, |window| {
-        (window / 4).min(KEEP_RECENT_TOKENS)
-    })
+    budget(interface).keep_tokens()
 }
 
 pub fn compact(interface: &mut Interface) {
@@ -303,37 +294,22 @@ pub fn compact(interface: &mut Interface) {
     host::start_compact(session, keep, interface.sender.clone());
 }
 
-/// The context size at which wick frees room: `limits.compact_at` of the window when set,
-/// otherwise the window less the reserve. A window smaller than twice the reserve keeps half.
-#[expect(
-    clippy::cast_possible_truncation,
-    clippy::cast_sign_loss,
-    reason = "a share of the window, clamped to it"
-)]
-fn limit(interface: &Interface, window: u64) -> u64 {
-    if let Some(share) = interface.compact_at {
-        return (window as f64 * share.clamp(0.0, 1.0)) as u64;
-    }
-    let reserve = (window * RESERVE_PERCENT / 100).max(RESERVE_MIN);
-    window.saturating_sub(reserve).max(window / 2)
-}
-
 /// After a turn, once the context passes the limit, frees room in steps and stops as soon as it
 /// is below: old tool outputs are cleared, then older turns are folded, and only then does the
 /// model summarize. Every step rewrites the cached prefix, so the cheapest goes first.
 pub fn relieve_context(interface: &mut Interface) {
-    let Some(window) = interface.window.filter(|window| *window > 0) else {
+    let budget = budget(interface);
+    let (Some(window), Some(limit)) = (interface.window, budget.limit()) else {
         return;
     };
-    let limit = limit(interface, window);
     if interface.context < limit {
         return;
     }
-    let keep = keep_tokens(interface);
+    let keep = budget.keep_tokens();
     if let Some(session) = interface.session.as_mut() {
         let masked = session
             .agent
-            .mask_old_outputs(keep, CLEAR_AT_LEAST.min(window / 10));
+            .mask_old_outputs(keep, budget.clear_at_least());
         if masked.outputs > 0 {
             interface.context = interface.context.saturating_sub(masked.tokens);
             interface.say(&format!(

@@ -11,7 +11,7 @@ const ASK_FOR_SUMMARY: &str = "Write a handoff summary of this conversation so t
 pub const SUMMARY_HEADER: &str = "Summary of the conversation so far:";
 /// The assistant reply that follows the summary.
 pub const CONTINUE: &str = "Understood. I will continue from this summary.";
-const CHARACTERS_PER_TOKEN: usize = 4;
+pub(super) const CHARACTERS_PER_TOKEN: usize = 4;
 const MASK_SMALLEST_CHARS: usize = 400;
 const MASKED_PREFIX: &str = "[output cleared to save context:";
 
@@ -81,6 +81,7 @@ impl Agent {
             let _ = session.compaction(&kept, before);
         }
         self.history = kept;
+        self.budget.forget();
         self.cache.expect("the conversation was summarized");
         self.start_session("compact");
         Ok(Compaction {
@@ -104,6 +105,17 @@ impl Agent {
     /// so it happens only when at least `minimum_tokens` come free.
     pub fn mask_old_outputs(&mut self, protect_tokens: u64, minimum_tokens: u64) -> Masked {
         let boundary = protected_from(&self.history, protect_tokens);
+        self.mask_outputs_before(boundary, minimum_tokens)
+    }
+
+    /// Clears outputs older than the newest `protect_tokens`, the current turn included, for
+    /// a turn that alone grew past the limit.
+    pub(super) fn mask_all_but(&mut self, protect_tokens: u64) -> Masked {
+        let boundary = fits_from(&self.history, protect_tokens);
+        self.mask_outputs_before(boundary, 1)
+    }
+
+    fn mask_outputs_before(&mut self, boundary: usize, minimum_tokens: u64) -> Masked {
         let calls = call_summaries(&self.history[..boundary]);
         let mut masked = Masked::default();
         let mut cleared = self.history.clone();
@@ -131,6 +143,7 @@ impl Agent {
             return Masked::default();
         }
         self.history = cleared;
+        self.budget.forget();
         self.cache.expect("old tool outputs were cleared");
         masked
     }
@@ -142,10 +155,14 @@ fn protected_from(history: &[Message], protect_tokens: u64) -> usize {
         .filter(|index| is_prompt(&history[*index]))
         .collect();
     let last_two = prompts.iter().rev().nth(1).copied().unwrap_or(0);
-    let fits = (0..history.len())
+    last_two.min(fits_from(history, protect_tokens))
+}
+
+/// The oldest message from which the rest fits in `protect_tokens`.
+fn fits_from(history: &[Message], protect_tokens: u64) -> usize {
+    (0..history.len())
         .find(|index| estimate(&history[*index..]) <= protect_tokens)
-        .unwrap_or(history.len());
-    last_two.min(fits)
+        .unwrap_or(history.len())
 }
 
 fn call_summaries(history: &[Message]) -> std::collections::HashMap<&str, String> {
@@ -198,7 +215,7 @@ pub(super) fn cut_point(history: &[Message], keep_tokens: u64) -> usize {
     cut
 }
 
-fn is_prompt(message: &Message) -> bool {
+pub(super) fn is_prompt(message: &Message) -> bool {
     message.role == Role::User
         && message.content.iter().any(|block| {
             matches!(block, ContentBlock::Text { text } if !crate::permissions::is_wick_note(text))

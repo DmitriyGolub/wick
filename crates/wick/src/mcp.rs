@@ -298,6 +298,7 @@ mod tests {
             hooks: wick_agent::hooks::HookState::default(),
             subagent: false,
             cache: wick_agent::cache::CacheDoctor::default(),
+            budget: wick_agent::ContextBudget::default(),
         };
         offer_tools(&mut agent, &Servers::start_with(Vec::new(), PathBuf::new()));
         let names: Vec<&str> = agent.tools.iter().map(|tool| tool.name.as_str()).collect();

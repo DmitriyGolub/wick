@@ -173,6 +173,7 @@ pub fn prepare(
         sees_images: true,
         subagent: false,
         cache: wick_agent::cache::CacheDoctor::default(),
+        budget: wick_agent::ContextBudget::default(),
         root,
         history: Vec::new(),
         session: Some(session),

@@ -111,6 +111,7 @@ pub(super) fn agent(address: String, mode: Mode) -> Agent {
         sees_images: true,
         subagent: false,
         cache: crate::cache::CacheDoctor::default(),
+        budget: crate::ContextBudget::default(),
         history: vec![],
         session: None,
         cancel: Arc::new(AtomicBool::new(false)),

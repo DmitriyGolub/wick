@@ -77,6 +77,7 @@ impl Agent {
             },
             subagent: true,
             cache: crate::cache::CacheDoctor::default(),
+            budget: crate::ContextBudget::new(self.budget.window, self.budget.compact_at),
         };
         let message = Message {
             role: Role::User,
