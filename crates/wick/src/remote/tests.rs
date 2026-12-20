@@ -289,7 +289,23 @@ fn a_long_answer_comes_in_escaped_pieces_under_the_limit() {
     remote.text("<b>a & b</b>\n");
     remote.text(&"word ".repeat(2000));
     remote.turn_end(None);
-    let sent = fake.wait_for("sendMessage", 4);
+    let words = |sent: &[Value]| {
+        sent.iter()
+            .map(|body| {
+                body["text"]
+                    .as_str()
+                    .unwrap_or_default()
+                    .matches("word")
+                    .count()
+            })
+            .sum::<usize>()
+    };
+    let started = Instant::now();
+    let mut sent = fake.wait_for("sendMessage", 4);
+    while words(&sent) < 2000 && started.elapsed() < WAIT {
+        std::thread::sleep(Duration::from_millis(10));
+        sent = fake.calls_to("sendMessage");
+    }
     assert_eq!(sent[0]["text"], "✓ bash cargo test");
     assert_eq!(sent[1]["parse_mode"], "HTML");
     assert!(
