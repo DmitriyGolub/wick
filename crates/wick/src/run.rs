@@ -113,6 +113,7 @@ pub fn prepare(options: &Options) -> Result<(Agent, Arc<Skills>, crate::mcp::Mcp
         blobs: paths.blobs(),
         sees_images: true,
         subagent: false,
+        cache: wick_agent::cache::CacheDoctor::default(),
         root,
         history: Vec::new(),
         session: Some(session),
@@ -219,6 +220,7 @@ fn web_settings(config: &Config) -> Result<WebSettings, String> {
 pub fn restart(agent: &mut Agent) {
     agent.history.clear();
     agent.usage = Usage::default();
+    agent.cache.forget();
     agent.session = open_session(&agent.root, &agent.target.model).ok();
     agent.start_session("clear");
 }

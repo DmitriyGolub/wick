@@ -76,6 +76,7 @@ impl Agent {
                 ..crate::hooks::HookState::default()
             },
             subagent: true,
+            cache: crate::cache::CacheDoctor::default(),
         };
         let message = Message {
             role: Role::User,
@@ -86,6 +87,7 @@ impl Agent {
         };
         let end = child.run_turn_with(message, &mut Relay { parent: host });
         self.hooks.runner = child.hooks.runner.take();
+        self.cache.shared_with_subagent();
         self.usage.add(child.usage);
         self.permissions = child.permissions;
         match end {
@@ -158,6 +160,7 @@ impl Host for Relay<'_> {
             AgentEvent::ToolStart { .. }
             | AgentEvent::ToolEnd { .. }
             | AgentEvent::Approval { .. }
+            | AgentEvent::CacheMiss(_)
             | AgentEvent::Stream(StreamEvent::Usage(_)) => self.parent.event(event),
             _ => {}
         }

@@ -24,6 +24,11 @@ pub fn tool_line(painter: Painter, name: &str, summary: &str) -> String {
     stem(painter, &format!("{name} {summary}"))
 }
 
+/// The cache doctor's finding: dim, since it explains a slow request rather than asks for action.
+pub fn cache_line(painter: Painter, text: &str) -> String {
+    format!("  {}", painter.paint(Color::Dim, text))
+}
+
 pub fn failed_line(painter: Painter) -> String {
     stem(
         painter,

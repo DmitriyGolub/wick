@@ -296,6 +296,7 @@ fn model(interface: &mut Interface, wanted: Option<&str>) {
     } else {
         Err(String::new())
     };
+    session.agent.cache.expect("the model was switched");
     match target {
         Ok(mut target) => {
             target.effort = session.agent.target.effort;

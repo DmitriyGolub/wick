@@ -185,8 +185,13 @@ pub struct ChunkDecoder {
 impl ChunkDecoder {
     pub fn decode(&mut self, chunk: &Value) -> Vec<StreamEvent> {
         let mut events = Vec::new();
-        if let Some(usage) = chunk.get("usage").filter(|usage| usage.is_object()) {
-            events.push(StreamEvent::Usage(usage_from(usage)));
+        let usage = chunk.get("usage").filter(|usage| usage.is_object());
+        let timings = chunk.get("timings").filter(|timings| timings.is_object());
+        if usage.is_some() || timings.is_some() {
+            events.push(StreamEvent::Usage(usage::with_timings(
+                usage_from(usage.unwrap_or(&Value::Null)),
+                timings.unwrap_or(&Value::Null),
+            )));
         }
         let Some(choice) = chunk["choices"].get(0) else {
             return events;

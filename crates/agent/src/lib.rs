@@ -1,6 +1,7 @@
 //! Agent loop and the event bus between the agent and the interface.
 
 pub mod bus;
+pub mod cache;
 pub mod environment;
 pub mod hooks;
 pub mod permissions;

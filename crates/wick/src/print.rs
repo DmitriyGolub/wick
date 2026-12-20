@@ -99,6 +99,10 @@ impl Host for PrintHost {
                 self.end_answer();
                 eprintln!("{}", render::notice_line(self.err, &text));
             }
+            AgentEvent::CacheMiss(text) => {
+                self.end_answer();
+                eprintln!("{}", render::cache_line(self.err, &text));
+            }
             AgentEvent::TurnEnd { usage, elapsed_ms } => self.finish(usage, elapsed_ms),
             _ => {}
         }

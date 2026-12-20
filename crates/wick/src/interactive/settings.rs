@@ -10,6 +10,14 @@ pub fn status(interface: &mut Interface) {
         .as_ref()
         .and_then(|session| session.agent.session.as_ref())
         .map_or_else(|| "busy".to_owned(), |log| log.path.display().to_string());
+    let cache = interface.session.as_ref().map_or_else(
+        || vec!["busy".to_owned()],
+        |session| session.agent.cache.status(interface.usage),
+    );
+    let cache = cache.into_iter().enumerate().map(|(index, line)| {
+        let label = if index == 0 { "cache" } else { "" };
+        format!("{label:<9}{line}")
+    });
     let lines = [
         format!("model    {}", interface.model),
         format!("mode     {}", interface.mode),
@@ -26,6 +34,7 @@ pub fn status(interface: &mut Interface) {
     ];
     let lines = lines
         .into_iter()
+        .chain(cache)
         .chain(crate::mcp::status_lines(&interface.mcp))
         .chain([String::new()]);
     for line in lines {

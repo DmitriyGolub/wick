@@ -15,6 +15,7 @@ use wick_wire::chat::{ChatRequest, request_body};
 use wick_wire::{Client, ContentBlock, Endpoint, Message, StopReason, ToolSpec, Usage, WireError};
 
 use crate::bus::{AgentEvent, Answer};
+use crate::cache::CacheDoctor;
 use crate::hooks::HookState;
 use crate::permissions::Permissions;
 use crate::session::SessionLog;
@@ -105,6 +106,7 @@ pub struct Agent {
     pub hooks: HookState,
     /// True for an agent started by the `agent` tool; it cannot start another.
     pub subagent: bool,
+    pub cache: CacheDoctor,
 }
 
 impl Agent {
@@ -148,7 +150,8 @@ impl Agent {
         let mut nudges = 0;
         let mut continued = 0;
         for _ in 0..MAX_STEPS {
-            let draft = match self.stream_with_retries(host, &self.history, &self.tools) {
+            let body = self.request(&self.history, &self.tools);
+            let draft = match self.send_checked(host, &body) {
                 Ok(draft) => draft,
                 Err(error) => return TurnEnd::Failed(error),
             };
@@ -191,30 +194,43 @@ impl Agent {
         TurnEnd::StepLimit
     }
 
-    fn stream_with_retries(
-        &self,
-        host: &mut dyn Host,
-        messages: &[Message],
-        tools: &[ToolSpec],
-    ) -> Result<Draft, WireError> {
+    fn request(&self, messages: &[Message], tools: &[ToolSpec]) -> Value {
+        request_body(&ChatRequest {
+            model: &self.target.model,
+            system: &self.system,
+            messages,
+            tools,
+            max_tokens: self.target.max_tokens,
+            blobs: self.sees_images.then_some(self.blobs.as_path()),
+            cache_breakpoints: self.target.cache_breakpoints,
+            effort: self
+                .target
+                .effort
+                .map(|effort| (effort, self.target.reasoning_field)),
+        })
+    }
+
+    /// Sends `body` with the cache doctor watching: it compares the request with the last one
+    /// and the reply's cached tokens with what could have been reused.
+    fn send_checked(&mut self, host: &mut dyn Host, body: &Value) -> Result<Draft, WireError> {
+        if let Some(line) = self.cache.before_request(body) {
+            host.event(AgentEvent::CacheMiss(line));
+        }
+        let draft = self.stream_with_retries(host, body)?;
+        if let Some(line) = self.cache.after_reply(draft.usage) {
+            host.event(AgentEvent::CacheMiss(line));
+        }
+        Ok(draft)
+    }
+
+    fn stream_with_retries(&self, host: &mut dyn Host, body: &Value) -> Result<Draft, WireError> {
         let mut attempt = 0;
         loop {
-            let body = request_body(&ChatRequest {
-                model: &self.target.model,
-                system: &self.system,
-                messages,
-                tools,
-                max_tokens: self.target.max_tokens,
-                blobs: self.sees_images.then_some(self.blobs.as_path()),
-                cache_breakpoints: self.target.cache_breakpoints,
-                effort: self
-                    .target
-                    .effort
-                    .map(|effort| (effort, self.target.reasoning_field)),
-            });
-            let events =
-                self.client
-                    .stream_chat(&self.target.endpoint, body, Arc::clone(&self.cancel));
+            let events = self.client.stream_chat(
+                &self.target.endpoint,
+                body.clone(),
+                Arc::clone(&self.cancel),
+            );
             match draft::collect(&events, host, &self.cancel) {
                 Err(WireError::Transient {
                     message,
