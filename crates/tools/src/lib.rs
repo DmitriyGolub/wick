@@ -4,6 +4,7 @@ mod bash;
 mod context;
 mod edit;
 mod files;
+mod generated;
 mod glob;
 mod grep;
 mod image;

@@ -2,10 +2,9 @@
 //! the project.
 
 use std::fmt::Write;
-use std::path::{Component, Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{RecvTimeoutError, channel};
-use std::time::Duration;
+use std::path::Path;
+use std::sync::atomic::AtomicBool;
+use std::sync::mpsc::channel;
 
 use serde_json::{Value, json};
 use wick_wire::images::{media_type, png_size};
@@ -13,12 +12,11 @@ use wick_wire::{
     BlobRef, Client, ContentBlock, ImageBackend, ImageRequest, InputImage, Size, ToolSpec,
 };
 
+use crate::generated::{prompt_and_target, read_input, wait_for, with_real_extension, write_file};
 use crate::{ToolContext, ToolOutput};
 
 pub const NAME: &str = "image_generate";
 const MOST_INPUTS: usize = 16;
-const LARGEST_INPUT: u64 = 20 * 1024 * 1024;
-const CANCEL_CHECK: Duration = Duration::from_millis(100);
 
 /// The tool as the model sees it; offered only when a backend is set up.
 pub fn spec(backend: &ImageBackend) -> ToolSpec {
@@ -59,56 +57,14 @@ fn generate_and_save(arguments: &Value, context: &ToolContext) -> Result<ToolOut
         .get()
         .and_then(|media| media.image.as_deref())
         .ok_or("no backend that makes images; /status says why")?;
-    let prompt = arguments["prompt"]
-        .as_str()
-        .map(str::trim)
-        .filter(|prompt| !prompt.is_empty())
-        .ok_or("prompt and path are required")?;
-    let path = arguments["path"]
-        .as_str()
-        .ok_or("prompt and path are required")?;
+    let (prompt, target) = prompt_and_target(arguments, context, None)?;
     let size = match arguments["size"].as_str() {
         Some(text) => Size::parse(text)?,
         None => backend.size,
     };
-    let target = inside_project(context, path)?;
-    if target.is_dir() {
-        return Err(format!(
-            "{} is a folder; give a file name",
-            context.show(&target)
-        ));
-    }
     let inputs = read_inputs(&arguments["input_images"], context)?;
     let bytes = generate(backend, prompt, size, inputs, &context.cancel)?;
     save(context, &target, &bytes, size, backend)
-}
-
-/// The path inside the project, with `..` resolved; links that lead out are refused too.
-pub(crate) fn inside_project(context: &ToolContext, raw: &str) -> Result<PathBuf, String> {
-    let mut path = PathBuf::new();
-    for part in context.resolve(raw).components() {
-        match part {
-            Component::ParentDir => {
-                path.pop();
-            }
-            Component::CurDir => {}
-            other => path.push(other),
-        }
-    }
-    let real_root = context.root.canonicalize().unwrap_or(context.root.clone());
-    let real_existing = path
-        .ancestors()
-        .find(|ancestor| ancestor.exists())
-        .and_then(|ancestor| ancestor.canonicalize().ok());
-    let inside = path.starts_with(&context.root)
-        && real_existing.is_none_or(|existing| existing.starts_with(&real_root));
-    if inside {
-        Ok(path)
-    } else {
-        Err(format!(
-            "{raw} is outside the project; generated files go inside it"
-        ))
-    }
 }
 
 fn read_inputs(list: &Value, context: &ToolContext) -> Result<Vec<InputImage>, String> {
@@ -121,21 +77,6 @@ fn read_inputs(list: &Value, context: &ToolContext) -> Result<Vec<InputImage>, S
     list.iter()
         .map(|entry| read_input(entry.as_str().ok_or("input_images are paths")?, context))
         .collect()
-}
-
-/// A project image to send along, up to 20 MB.
-pub(crate) fn read_input(raw: &str, context: &ToolContext) -> Result<InputImage, String> {
-    let path = inside_project(context, raw)?;
-    let length = std::fs::metadata(&path)
-        .map_err(|error| format!("{raw}: {error}"))?
-        .len();
-    if length > LARGEST_INPUT {
-        return Err(format!("{raw} is larger than 20 MB"));
-    }
-    let bytes = std::fs::read(&path).map_err(|error| format!("{raw}: {error}"))?;
-    let media_type =
-        media_type(&bytes).ok_or_else(|| format!("{raw} is not a PNG, JPEG, WebP or GIF image"))?;
-    Ok(InputImage { media_type, bytes })
 }
 
 /// Runs the request on its own thread so Esc can stop waiting for it.
@@ -157,18 +98,7 @@ fn generate(
         };
         let _ = sender.send(Client::new().generate_image(&backend, &request));
     });
-    loop {
-        match receiver.recv_timeout(CANCEL_CHECK) {
-            Ok(result) => return result,
-            Err(RecvTimeoutError::Timeout) if cancel.load(Ordering::Relaxed) => {
-                return Err("cancelled; nothing was saved".into());
-            }
-            Err(RecvTimeoutError::Timeout) => {}
-            Err(RecvTimeoutError::Disconnected) => {
-                return Err("image generation stopped without an answer".into());
-            }
-        }
-    }
+    wait_for(&receiver, cancel, "image")
 }
 
 fn save(
@@ -219,27 +149,6 @@ fn save(
             .into_iter()
             .collect(),
     })
-}
-
-pub(crate) fn with_real_extension(target: &Path, extension: &str) -> PathBuf {
-    let current = target
-        .extension()
-        .map(|current| current.to_string_lossy().to_lowercase());
-    match current.as_deref() {
-        Some(current) if current == extension || (current == "jpeg" && extension == "jpg") => {
-            target.to_path_buf()
-        }
-        _ => target.with_extension(extension),
-    }
-}
-
-pub(crate) fn write_file(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
-    if let Some(folder) = path.parent() {
-        std::fs::create_dir_all(folder)?;
-    }
-    let partial = path.with_extension("wick-partial");
-    std::fs::write(&partial, bytes)?;
-    std::fs::rename(&partial, path)
 }
 
 #[cfg(test)]

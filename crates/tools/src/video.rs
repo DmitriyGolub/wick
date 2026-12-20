@@ -2,20 +2,18 @@
 //! MP4 in the project. The model hears the path, length and size, never the frames.
 
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{RecvTimeoutError, channel};
+use std::sync::mpsc::channel;
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
 
 use serde_json::{Value, json};
 use wick_wire::video::mp4_facts;
 use wick_wire::{Client, InputImage, Size, ToolSpec, Video, VideoBackend, VideoRequest};
 
-use crate::image::{inside_project, read_input, with_real_extension, write_file};
+use crate::generated::{prompt_and_target, read_input, wait_for, write_file};
 use crate::{ToolContext, ToolOutput};
 
 pub const NAME: &str = "video_generate";
 const LONGEST_SECONDS: u64 = 60;
-const CANCEL_CHECK: Duration = Duration::from_millis(100);
 
 /// The tool as the model sees it; offered only when a backend makes videos.
 pub fn spec(backend: &VideoBackend) -> ToolSpec {
@@ -59,14 +57,7 @@ fn generate_and_save(arguments: &Value, context: &ToolContext) -> Result<ToolOut
         .get()
         .and_then(|media| media.video.clone())
         .ok_or("no backend that makes videos; /status says why")?;
-    let prompt = arguments["prompt"]
-        .as_str()
-        .map(str::trim)
-        .filter(|prompt| !prompt.is_empty())
-        .ok_or("prompt and path are required")?;
-    let path = arguments["path"]
-        .as_str()
-        .ok_or("prompt and path are required")?;
+    let (prompt, target) = prompt_and_target(arguments, context, Some("mp4"))?;
     let seconds = match arguments["seconds"].as_u64() {
         Some(seconds) if (1..=LONGEST_SECONDS).contains(&seconds) => u32::try_from(seconds).ok(),
         Some(_) => return Err(format!("seconds goes from 1 to {LONGEST_SECONDS}")),
@@ -76,13 +67,6 @@ fn generate_and_save(arguments: &Value, context: &ToolContext) -> Result<ToolOut
         Some(text) => Some(Size::parse(text)?),
         None => backend.size,
     };
-    let target = with_real_extension(&inside_project(context, path)?, "mp4");
-    if target.is_dir() {
-        return Err(format!(
-            "{} is a folder; give a file name",
-            context.show(&target)
-        ));
-    }
     let input = arguments["input_image"]
         .as_str()
         .map(|raw| read_input(raw, context))
@@ -132,19 +116,11 @@ fn generate(job: Job, context: &ToolContext) -> Result<Video, String> {
         let result = client.generate_video(&job.backend, &request, &worker_stop, &mut report);
         let _ = sender.send(result);
     });
-    loop {
-        match receiver.recv_timeout(CANCEL_CHECK) {
-            Ok(result) => return result,
-            Err(RecvTimeoutError::Timeout) if context.cancel.load(Ordering::Relaxed) => {
-                stop.store(true, Ordering::Relaxed);
-                return Err("cancelled; nothing was saved".into());
-            }
-            Err(RecvTimeoutError::Timeout) => {}
-            Err(RecvTimeoutError::Disconnected) => {
-                return Err("video generation stopped without an answer".into());
-            }
-        }
+    let result = wait_for(&receiver, &context.cancel, "video");
+    if result.is_err() {
+        stop.store(true, Ordering::Relaxed);
     }
+    result
 }
 
 fn save(
