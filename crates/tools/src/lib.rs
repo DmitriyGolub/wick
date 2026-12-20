@@ -13,6 +13,7 @@ mod sandbox;
 mod skills;
 mod spec;
 mod undo;
+mod web;
 mod write;
 
 pub use context::{Limits, ToolContext};
@@ -22,6 +23,7 @@ pub use sandbox::{Sandbox, SandboxMode};
 pub use skills::{Scope, Skill, Skills};
 pub use spec::specs;
 pub use undo::{Checkpoints, Plan};
+pub use web::{Backend, SearchSettings, Web, WebSettings};
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct ToolOutput {
@@ -79,8 +81,11 @@ pub fn run(name: &str, arguments: &serde_json::Value, context: &ToolContext) -> 
         "glob" => glob::run(arguments, context),
         "skill" => skills::run(arguments, context),
         image::NAME => image::run(arguments, context),
+        "web_fetch" => web::run_fetch(arguments, context),
+        "web_search" => web::run_search(arguments, context),
         other => ToolOutput::error(format!(
-            "unknown tool {other}; available: read, write, edit, bash, grep, glob, skill"
+            "unknown tool {other}; available: read, write, edit, bash, grep, glob, skill, \
+             web_fetch, web_search"
         )),
     }
 }

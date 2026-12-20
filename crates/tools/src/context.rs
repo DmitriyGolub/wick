@@ -7,8 +7,8 @@ use std::time::SystemTime;
 
 use wick_wire::ImageBackend;
 
-use crate::Sandbox;
 use crate::skills::Skills;
+use crate::{Sandbox, Web};
 
 #[derive(Debug, Clone)]
 pub struct Limits {
@@ -19,6 +19,8 @@ pub struct Limits {
     pub mcp_output_chars: usize,
     pub bash_timeout_secs: u64,
     pub bash_timeout_max_secs: u64,
+    pub web_output_chars: usize,
+    pub web_timeout_secs: u64,
 }
 
 impl Default for Limits {
@@ -30,6 +32,8 @@ impl Default for Limits {
             mcp_output_chars: 12_000,
             bash_timeout_secs: 120,
             bash_timeout_max_secs: 600,
+            web_output_chars: 20_000,
+            web_timeout_secs: 30,
         }
     }
 }
@@ -64,6 +68,8 @@ pub struct ToolContext {
     pub images: Option<Arc<ImageBackend>>,
     /// Where copies of made images are kept for the model, as MCP images are.
     pub blobs: Option<PathBuf>,
+    /// Web settings, the HTTP agents and the page cache, shared with subagents.
+    pub web: Arc<Web>,
     reads: Mutex<HashMap<PathBuf, Stamp>>,
 }
 
@@ -78,6 +84,7 @@ impl ToolContext {
             sandbox: Sandbox::default(),
             images: None,
             blobs: None,
+            web: Arc::new(Web::default()),
             reads: Mutex::new(HashMap::new()),
         }
     }
@@ -104,6 +111,12 @@ impl ToolContext {
     pub fn with_images(mut self, images: Option<Arc<ImageBackend>>, blobs: PathBuf) -> Self {
         self.images = images;
         self.blobs = Some(blobs);
+        self
+    }
+
+    #[must_use]
+    pub fn with_web(mut self, web: Arc<Web>) -> Self {
+        self.web = web;
         self
     }
 
