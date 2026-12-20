@@ -132,7 +132,7 @@ fn tool_returns_body_folder_and_files_but_not_their_text() {
     assert!(
         output
             .text
-            .contains(&format!("Skill folder: {}", skill_folder.display()))
+            .contains(&format!("Skill folder: {}", crate::slashed(&skill_folder)))
     );
     assert!(output.text.contains("- scripts/extract.py"));
     assert!(!output.text.contains("secret source") && !output.text.contains("description"));
