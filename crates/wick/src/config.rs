@@ -1,7 +1,8 @@
 use std::collections::BTreeMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
+use wick_plugins::hooks::settings::HookSettings;
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(default)]
@@ -10,6 +11,17 @@ pub struct Config {
     pub providers: BTreeMap<String, ProviderConfig>,
     pub permissions: PermissionConfig,
     pub limits: LimitConfig,
+    /// Hook commands in the Claude Code format, so existing scripts run unchanged:
+    /// `[[hooks.PreToolUse]]` with `matcher = "Bash"`, then `[[hooks.PreToolUse.hooks]]` with
+    /// `command`, `timeout` (seconds) and `onFailure` (`continue` or `block`). wick runs
+    /// `SessionStart`, `UserPromptSubmit`, `PreToolUse`, `PostToolUse`, `PostToolUseFailure` and
+    /// `Stop`. Matchers see both names of a tool: `Bash` and `bash`, `Edit` and `edit`.
+    pub hooks: HookSettings,
+    /// JSON settings files whose `hooks` key runs too, such as `~/.claude/settings.json`.
+    /// Absolute or `~/` paths only: hooks run any command, so wick never reads a project's own
+    /// `.claude/settings.json` or `.codex/hooks.json`, and a relative path here would trust every
+    /// project at once.
+    pub hook_files: Vec<String>,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -76,6 +88,27 @@ pub fn load(path: &Path) -> Result<Config, String> {
     }
 }
 
+impl Config {
+    /// `hook_files` with `~/` expanded; a relative path is an error that names it.
+    pub fn hook_paths(&self, home: &Path) -> Result<Vec<PathBuf>, String> {
+        self.hook_files
+            .iter()
+            .map(|file| {
+                let path = file
+                    .strip_prefix("~/")
+                    .map_or_else(|| PathBuf::from(file), |rest| home.join(rest));
+                if path.is_absolute() {
+                    Ok(path)
+                } else {
+                    Err(format!(
+                        "hook_files: '{file}' must be an absolute path or start with ~/"
+                    ))
+                }
+            })
+            .collect()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -89,5 +122,26 @@ mod tests {
         assert_eq!(config.model.as_deref(), Some("local/qwen"));
         assert_eq!(config.permissions.mode, "ask");
         assert_eq!(config.limits.stream_idle_secs, 120);
+    }
+
+    #[test]
+    fn reads_hooks_in_the_claude_code_shape() {
+        let config: Config = toml::from_str(
+            "hook_files = [\"~/.claude/settings.json\"]\n[[hooks.PreToolUse]]\nmatcher = \"Bash\"\n[[hooks.PreToolUse.hooks]]\ntype = \"command\"\ncommand = \"guard.sh\"\ntimeout = 5\n",
+        )
+        .unwrap();
+        let group = &config.hooks["PreToolUse"][0];
+        assert_eq!(group.matcher, "Bash");
+        assert_eq!(group.hooks[0].command, "guard.sh");
+        assert_eq!(group.hooks[0].timeout, Some(5));
+        assert_eq!(
+            config.hook_paths(Path::new("/home/me")).unwrap(),
+            [PathBuf::from("/home/me/.claude/settings.json")]
+        );
+        let relative = Config {
+            hook_files: vec![".claude/settings.json".into()],
+            ..Config::default()
+        };
+        assert!(relative.hook_paths(Path::new("/home/me")).is_err());
     }
 }

@@ -4,9 +4,12 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use serde_json::json;
 use wick_agent::environment::{Environment, project_rules, system_prompt};
+use wick_agent::hooks::HookState;
 use wick_agent::permissions::{DEFAULT_DENY, Mode, Permissions};
 use wick_agent::session::{self as sessions, SessionLog};
 use wick_agent::{Agent, TurnEnd};
+use wick_plugins::hooks::HookRunner;
+use wick_plugins::hooks::settings::read_file;
 use wick_tools::{Skills, ToolContext};
 use wick_wire::{Client, Usage, WireError};
 
@@ -76,6 +79,7 @@ pub fn prepare(options: &Options) -> Result<(Agent, Arc<Skills>), String> {
     let mut tools = wick_tools::specs();
     tools.push(wick_agent::turn::subagent::spec());
     tools.extend(skills.spec());
+    let hooks = hooks(&config)?;
     let mut agent = Agent {
         client,
         system: system_prompt(&environment, &project_rules(&root), &skills.catalog()),
@@ -90,9 +94,32 @@ pub fn prepare(options: &Options) -> Result<(Agent, Arc<Skills>), String> {
         session: Some(session),
         cancel: Arc::new(AtomicBool::new(false)),
         usage: Usage::default(),
+        hooks,
     };
     resume(&mut agent, options.resume.as_ref())?;
+    let source = if agent.history.is_empty() {
+        "startup"
+    } else {
+        "resume"
+    };
+    agent.start_session(source);
     Ok((agent, Arc::new(skills)))
+}
+
+/// Hooks from the config and from the settings files it names.
+fn hooks(config: &Config) -> Result<HookState, String> {
+    let home =
+        std::env::var_os("HOME").map_or_else(std::path::PathBuf::new, std::path::PathBuf::from);
+    let mut sources = vec![config.hooks.clone()];
+    for path in config.hook_paths(&home)? {
+        sources.push(read_file(&path)?);
+    }
+    let runner = HookRunner::new(&sources)?;
+    Ok(if runner.is_empty() {
+        HookState::default()
+    } else {
+        HookState::new(Box::new(runner))
+    })
 }
 
 fn list_for_print() -> ExitCode {
@@ -140,6 +167,7 @@ pub fn restart(agent: &mut Agent) {
     agent.history.clear();
     agent.usage = Usage::default();
     agent.session = open_session(&agent.root, &agent.target.model).ok();
+    agent.start_session("clear");
 }
 
 fn permissions(options: &Options, config: &Config) -> Result<Permissions, String> {
@@ -176,6 +204,11 @@ fn report(end: &TurnEnd, agent: &Agent, json: bool) -> ExitCode {
             EXIT_ERROR,
             String::new(),
             Some("stopped after too many steps".to_owned()),
+        ),
+        TurnEnd::Blocked { reason } => (
+            EXIT_ERROR,
+            String::new(),
+            Some(format!("blocked by a hook: {reason}")),
         ),
         TurnEnd::Failed(WireError::Permanent { message, hint }) => (
             EXIT_ERROR,

@@ -4,8 +4,10 @@ use serde_json::{Value, json};
 use wick_wire::{ContentBlock, Message, Role};
 
 use super::draft::PendingCall;
+use super::hooked::hook_context;
 use super::{Agent, Host, ToolReply};
 use crate::bus::{AgentEvent, Answer};
+use crate::hooks::HookDecision;
 use crate::permissions::Decision;
 
 const CUT_BY_LIMIT: &str =
@@ -48,7 +50,7 @@ pub fn run_all(
 }
 
 fn run_one(agent: &mut Agent, host: &mut dyn Host, call: &PendingCall) -> ToolReply {
-    let arguments = match parse_arguments(&call.arguments) {
+    let mut arguments = match parse_arguments(&call.arguments) {
         Ok(arguments) => arguments,
         Err(error) => {
             return ToolReply {
@@ -57,18 +59,27 @@ fn run_one(agent: &mut Agent, host: &mut dyn Host, call: &PendingCall) -> ToolRe
             };
         }
     };
+    let gate = agent.pre_tool(&call.name, &call.id, &arguments);
+    if let Some(replaced) = gate.input {
+        arguments = replaced;
+    }
     let summary = summary(&call.name, &arguments);
-    let allowed = match agent
-        .permissions
-        .decide(&call.name, &arguments, &agent.root)
-    {
-        Decision::Allow => Ok(()),
-        Decision::Deny(reason) => Err(format!("denied: {reason}")),
-        Decision::Ask => ask(agent, host, call, &arguments, &summary),
+    let allowed = match (
+        gate.decision,
+        agent
+            .permissions
+            .decide(&call.name, &arguments, &agent.root),
+    ) {
+        (Some(HookDecision::Block), _) => Err(format!("denied by a hook: {}", gate.reason)),
+        (_, Decision::Deny(reason)) => Err(format!("denied: {reason}")),
+        (Some(HookDecision::Allow), _) | (None, Decision::Allow) => Ok(()),
+        (Some(HookDecision::Ask), _) | (None, Decision::Ask) => {
+            ask(agent, host, call, &arguments, &summary)
+        }
     };
     if let Err(text) = allowed {
         return ToolReply {
-            text,
+            text: with_context(text, &gate.context),
             is_error: true,
         };
     }
@@ -77,17 +88,45 @@ fn run_one(agent: &mut Agent, host: &mut dyn Host, call: &PendingCall) -> ToolRe
         name: call.name.clone(),
         summary: summary.clone(),
     });
-    let reply = if call.name == super::subagent::NAME {
-        let reply = agent.run_subagent(host, &arguments);
-        host.subagent_done(&summary, &reply);
-        reply
-    } else {
-        host.run_tool(&call.name, &arguments)
-    };
+    let reply = execute(agent, host, &call.name, &arguments, &summary);
     host.event(AgentEvent::ToolEnd {
         id: call.id.clone(),
         is_error: reply.is_error,
     });
+    let mut context = gate.context;
+    context.extend(agent.post_tool(
+        &call.name,
+        &call.id,
+        &arguments,
+        &reply.text,
+        reply.is_error,
+    ));
+    ToolReply {
+        text: with_context(reply.text, &context),
+        is_error: reply.is_error,
+    }
+}
+
+fn with_context(text: String, context: &[String]) -> String {
+    if context.is_empty() {
+        return text;
+    }
+    format!("{text}\n\n{}", hook_context(&context.join("\n")))
+}
+
+/// The subagent runs inside the agent; every other tool runs in the host.
+fn execute(
+    agent: &mut Agent,
+    host: &mut dyn Host,
+    name: &str,
+    arguments: &Value,
+    summary: &str,
+) -> ToolReply {
+    if name != super::subagent::NAME {
+        return host.run_tool(name, arguments);
+    }
+    let reply = agent.run_subagent(host, arguments);
+    host.subagent_done(summary, &reply);
     reply
 }
 

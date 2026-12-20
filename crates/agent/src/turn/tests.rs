@@ -10,10 +10,11 @@ use serde_json::{Value, json};
 use wick_wire::{Client, ContentBlock, Endpoint, Usage};
 
 use super::*;
+use crate::hooks::HookState;
 use crate::permissions::{Mode, Permissions};
 
 /// A model server that answers each request with the next canned SSE body.
-fn fake_model(replies: Vec<String>) -> (String, std::thread::JoinHandle<Vec<Value>>) {
+pub(super) fn fake_model(replies: Vec<String>) -> (String, std::thread::JoinHandle<Vec<Value>>) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let address = format!("http://{}", listener.local_addr().unwrap());
     let server = std::thread::spawn(move || {
@@ -43,7 +44,7 @@ fn fake_model(replies: Vec<String>) -> (String, std::thread::JoinHandle<Vec<Valu
     (address, server)
 }
 
-fn sse(chunks: &[Value]) -> String {
+pub(super) fn sse(chunks: &[Value]) -> String {
     let mut body = String::new();
     for chunk in chunks {
         let _ = write!(
@@ -58,9 +59,9 @@ fn sse(chunks: &[Value]) -> String {
 "
 }
 
-struct RecordingHost {
-    approvals: Vec<String>,
-    answer: Answer,
+pub(super) struct RecordingHost {
+    pub(super) approvals: Vec<String>,
+    pub(super) answer: Answer,
 }
 
 impl Host for RecordingHost {
@@ -79,7 +80,7 @@ impl Host for RecordingHost {
     }
 }
 
-fn agent(address: String, mode: Mode) -> Agent {
+pub(super) fn agent(address: String, mode: Mode) -> Agent {
     Agent {
         client: Client::new(),
         target: ModelTarget {
@@ -102,17 +103,18 @@ fn agent(address: String, mode: Mode) -> Agent {
         session: None,
         cancel: Arc::new(AtomicBool::new(false)),
         usage: Usage::default(),
+        hooks: HookState::default(),
     }
 }
 
-fn tool_call_reply(name: &str, arguments: &str) -> String {
+pub(super) fn tool_call_reply(name: &str, arguments: &str) -> String {
     sse(&[
         json!({"choices": [{"delta": {"tool_calls": [{"index": 0, "id": "c1", "function": {"name": name, "arguments": arguments}}]}}]}),
         json!({"choices": [{"delta": {}, "finish_reason": "tool_calls"}], "usage": {"prompt_tokens": 50, "completion_tokens": 5}}),
     ])
 }
 
-fn text_reply(text: &str) -> String {
+pub(super) fn text_reply(text: &str) -> String {
     sse(&[json!({"choices": [{"delta": {"content": text}, "finish_reason": "stop"}]})])
 }
 

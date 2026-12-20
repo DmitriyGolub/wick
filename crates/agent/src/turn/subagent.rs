@@ -70,6 +70,10 @@ impl Agent {
             session: None,
             cancel: Arc::clone(&self.cancel),
             usage: wick_wire::Usage::default(),
+            hooks: crate::hooks::HookState {
+                runner: self.hooks.runner.take(),
+                ..crate::hooks::HookState::default()
+            },
             subagent: true,
         };
         let message = Message {
@@ -80,6 +84,7 @@ impl Agent {
             ],
         };
         let end = child.run_turn_with(message, &mut Relay { parent: host });
+        self.hooks.runner = child.hooks.runner.take();
         self.usage.add(child.usage);
         self.permissions = child.permissions;
         match end {
@@ -89,6 +94,9 @@ impl Agent {
             },
             TurnEnd::Cancelled => refused("the subagent was stopped by the user"),
             TurnEnd::StepLimit => refused("the subagent stopped after too many steps"),
+            TurnEnd::Blocked { reason } => {
+                refused(&format!("a hook stopped the subagent: {reason}"))
+            }
             TurnEnd::Failed(
                 wick_wire::WireError::Permanent { message, .. }
                 | wick_wire::WireError::Transient { message, .. },

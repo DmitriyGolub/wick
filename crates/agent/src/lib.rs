@@ -2,6 +2,7 @@
 
 pub mod bus;
 pub mod environment;
+pub mod hooks;
 pub mod permissions;
 mod redact;
 pub mod session;
