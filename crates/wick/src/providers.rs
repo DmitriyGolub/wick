@@ -174,6 +174,15 @@ pub fn context_window(config: &Config, target: &ModelTarget, reported: Option<u6
         })
 }
 
+/// The port in `http://127.0.0.1:1234/v1`.
+pub fn port(base_url: &str) -> &str {
+    base_url
+        .rsplit(':')
+        .next()
+        .unwrap_or_default()
+        .trim_end_matches("/v1")
+}
+
 pub fn is_local(base_url: &str) -> bool {
     ["//127.0.0.1", "//localhost", "//[::1]"]
         .iter()

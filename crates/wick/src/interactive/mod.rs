@@ -34,9 +34,6 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::time::Duration;
 
-use wick_agent::Agent;
-use wick_tools::Skills;
-
 use crate::cli::Options;
 use crate::style::{Color, Painter};
 use editor::Editor;
@@ -77,16 +74,16 @@ struct Interface {
 }
 
 pub fn run(options: &Options) -> ExitCode {
-    let (agent, skills, mcp, media) = match crate::run::prepare(options, true) {
-        Ok(prepared) => prepared,
+    let setup = match crate::setup::prepare(options, true) {
+        Ok(setup) => setup,
         Err(message) => {
             eprintln!("wick: {message}");
             return ExitCode::from(2);
         }
     };
-    crate::welcome::show(true, options.model.as_deref());
+    crate::welcome::show(true, Some(&setup.model_line));
     let (sender, receiver) = channel();
-    let mut interface = Interface::new(agent, skills, mcp, media, sender.clone());
+    let mut interface = Interface::new(setup, sender.clone());
     if !terminal::enter() {
         eprintln!("wick: this terminal does not support the interface; use wick -p");
         return ExitCode::from(2);
@@ -159,30 +156,19 @@ fn read_keys(sender: Sender<Message>, paused: Arc<AtomicBool>) {
     });
 }
 
-fn tool_context(
-    agent: &Agent,
-    media: &crate::run::MediaSlot,
-    skills: &Arc<Skills>,
-) -> Arc<wick_tools::ToolContext> {
-    Arc::new(crate::run::tool_context(agent, Arc::clone(media)).with_skills(Arc::clone(skills)))
-}
-
 impl Interface {
-    fn new(
-        agent: Agent,
-        skills: Arc<Skills>,
-        mcp: crate::mcp::Mcp,
-        media: crate::run::MediaSlot,
-        sender: Sender<Message>,
-    ) -> Self {
-        let tools = tool_context(&agent, &media, &skills);
+    fn new(setup: crate::setup::Setup, sender: Sender<Message>) -> Self {
+        let crate::setup::Setup {
+            agent, tools, mcp, ..
+        } = setup;
+        let tools = Arc::new(tools);
         let mcp_servers = mcp.servers.clone();
         let services = Services {
-            skills,
+            skills: Arc::clone(&tools.skills),
             keys_paused: Arc::new(AtomicBool::new(false)),
             requests: agent.client.gate().clone(),
             mcp,
-            media,
+            media: Arc::clone(&tools.media),
             progress: Arc::clone(&tools.progress),
             jobs: Arc::clone(&tools.jobs),
             remote: None,

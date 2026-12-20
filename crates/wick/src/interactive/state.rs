@@ -122,7 +122,7 @@ pub struct Services {
     pub requests: RequestGate,
     pub mcp: crate::mcp::Mcp,
     /// The media backends, shared with the turn thread.
-    pub media: crate::run::MediaSlot,
+    pub media: crate::setup::MediaSlot,
     /// What a long tool is doing now, written by the tool.
     pub progress: Arc<Mutex<String>>,
     /// Commands the model started in the background; they stop when wick leaves.

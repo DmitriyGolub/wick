@@ -29,7 +29,7 @@ const HINT_COLUMN: usize = 24;
 
 /// The start screen for `wick` without a prompt: mascot, where it is, which model it would use.
 /// Every line fits the terminal; on a narrow one the mascot goes and the hints break in two.
-pub fn show(interactive: bool, chosen: Option<&str>) {
+pub fn show(interactive: bool, model: Option<&str>) {
     let painter = Painter::for_stdout();
     let width = crossterm::terminal::size().map_or(80, |(columns, _)| usize::from(columns));
     let root = std::env::current_dir().unwrap_or_default();
@@ -51,7 +51,10 @@ pub fn show(interactive: bool, chosen: Option<&str>) {
         format!(
             "{}  {}",
             painter.paint(Color::Dim, "model  "),
-            cut(&model_line(chosen), room.saturating_sub(9))
+            cut(
+                &model.map_or_else(model_line, str::to_owned),
+                room.saturating_sub(9),
+            )
         ),
     ];
     println!();
@@ -168,12 +171,9 @@ fn git_branch(root: &Path) -> Option<String> {
         .map(str::to_owned)
 }
 
-/// The model the session starts with: `-m`, the config, the last `/model` choice or a local
+/// The model a session would start with: the config, the last `/model` choice or a local
 /// server.
-fn model_line(chosen: Option<&str>) -> String {
-    if let Some(model) = chosen {
-        return format!("{model} · from -m");
-    }
+fn model_line() -> String {
     let paths = Paths::detect();
     let configured = config::load(&paths.config_file())
         .ok()
@@ -187,12 +187,7 @@ fn model_line(chosen: Option<&str>) -> String {
     match Client::new().find_local_server() {
         Some(server) => {
             let model = server.models.first().cloned().unwrap_or_default();
-            let port = server
-                .base_url
-                .rsplit(':')
-                .next()
-                .unwrap_or_default()
-                .trim_end_matches("/v1");
+            let port = crate::providers::port(&server.base_url);
             format!("{model} · local server on :{port}")
         }
         None => "none yet · start a local server or pass -m".into(),

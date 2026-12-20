@@ -6,7 +6,7 @@ use wick_agent::session::{self as sessions, LISTED};
 
 pub fn new_conversation(interface: &mut Interface) {
     if let Some(session) = interface.session.as_mut() {
-        crate::run::restart(&mut session.agent);
+        crate::setup::restart(&mut session.agent);
         session.checkpoints.clear();
     }
     interface.meter.usage = wick_wire::Usage::default();
