@@ -106,7 +106,7 @@ In the conversation, type `/` for the list of commands; it narrows as you type, 
 | `/mode [MODE]` | shows the mode, or switches to ask, auto-edit, plan or yolo |
 | `/undo [N]` | takes back the last turns, messages and file changes |
 | `/compact` | folds older turns; wick also does it by itself near the context limit |
-| `/status` | model, mode, tokens, cost, cache and MCP servers |
+| `/status` | model, provider and host, context used, cost, cache, sandbox and MCP servers |
 | `/remote` | drive this session from Telegram |
 
 ## Keys

@@ -2,6 +2,7 @@
 
 use super::Interface;
 use crate::render;
+use wick_tools::SandboxMode;
 use wick_wire::Effort;
 
 pub fn status(interface: &mut Interface) {
@@ -30,16 +31,21 @@ pub fn status(interface: &mut Interface) {
     });
     let lines = [
         format!("model    {}", interface.model),
+        format!("provider {}", provider_line(interface)),
         format!("mode     {}", interface.mode),
         format!("effort   {}", effort_name(interface)),
         format!(
-            "tokens   {} in · {} out · cache {:.0}% · context {}",
+            "context  {}",
+            context_line(interface.context, interface.window)
+        ),
+        format!(
+            "tokens   {} in · {} out · cache {:.0}%",
             render::thousands(interface.usage.input + interface.usage.cache_read),
             render::thousands(interface.usage.output),
             interface.usage.cache_hit_rate() * 100.0,
-            render::thousands(interface.context)
         ),
         format!("cost     {}", cost_line(interface)),
+        format!("sandbox  {}", sandbox_line(interface)),
         format!("session  {session}"),
         format!("requests {}", requests_line(interface)),
     ];
@@ -52,6 +58,62 @@ pub fn status(interface: &mut Interface) {
     for line in lines {
         interface.say(&line);
     }
+}
+
+fn provider_line(interface: &Interface) -> String {
+    interface.session.as_ref().map_or_else(
+        || "busy".to_owned(),
+        |session| {
+            let endpoint = &session.agent.target.endpoint;
+            format!("{} · {}", endpoint.provider, host(&endpoint.base_url))
+        },
+    )
+}
+
+/// `https://openrouter.ai/api/v1` as `openrouter.ai`.
+fn host(base_url: &str) -> &str {
+    let rest = base_url
+        .split_once("://")
+        .map_or(base_url, |(_, rest)| rest);
+    rest.split('/').next().unwrap_or(rest)
+}
+
+fn context_line(context: u64, window: Option<u64>) -> String {
+    match window.filter(|window| *window > 0) {
+        Some(window) => format!(
+            "{} of {} · {}% used",
+            render::thousands(context),
+            super::models::window_label(window),
+            context * 100 / window
+        ),
+        None => format!(
+            "{} · window unknown; [limits] context_window sets it",
+            render::thousands(context)
+        ),
+    }
+}
+
+fn sandbox_line(interface: &Interface) -> String {
+    let Some(session) = interface.session.as_ref() else {
+        return "busy".to_owned();
+    };
+    let sandbox = session.tools.sandbox;
+    let mode = match sandbox.mode {
+        SandboxMode::Off => return "off: commands run with your full rights".to_owned(),
+        SandboxMode::ReadOnly => "read-only",
+        SandboxMode::WorkspaceWrite => "workspace-write",
+    };
+    let network = if sandbox.network {
+        "network on"
+    } else {
+        "no network"
+    };
+    let system = if cfg!(any(target_os = "macos", target_os = "linux")) {
+        ""
+    } else {
+        " · not available on this system yet"
+    };
+    format!("{mode} · {network}{system}")
 }
 
 fn requests_line(interface: &Interface) -> String {
@@ -109,4 +171,20 @@ fn effort_name(interface: &Interface) -> String {
             || "the provider's default".into(),
             |effort| effort.name().into(),
         )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn shows_the_host_and_the_share_of_the_window() {
+        assert_eq!(host("https://openrouter.ai/api/v1"), "openrouter.ai");
+        assert_eq!(host("http://127.0.0.1:1234/v1"), "127.0.0.1:1234");
+        assert_eq!(
+            context_line(32_768, Some(131_072)),
+            "32.8k of 128K · 25% used"
+        );
+        assert!(context_line(10, None).contains("unknown"));
+    }
 }

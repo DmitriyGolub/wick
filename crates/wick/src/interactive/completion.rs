@@ -42,7 +42,7 @@ pub const COMMANDS: &[(&str, &str)] = &[
     ),
     (
         "/status",
-        "model, mode, effort, tokens, cost and the session file",
+        "model, provider, context, cost, cache, sandbox, MCP and the session",
     ),
     (
         "/skills",
