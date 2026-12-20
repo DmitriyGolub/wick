@@ -123,6 +123,8 @@ pub fn prepare(
     options: &Options,
     interactive: bool,
 ) -> Result<(Agent, Arc<Skills>, crate::mcp::Mcp, MediaSlot), String> {
+    let root = std::env::current_dir().map_err(|error| format!("no working folder: {error}"))?;
+    let detecting = detect_environment(root.clone());
     let paths = Paths::detect();
     let config = config::load(&paths.config_file())?;
     let client = Client::new();
@@ -132,11 +134,9 @@ pub fn prepare(
         &target.endpoint.base_url,
         None,
     ));
-    let root = std::env::current_dir().map_err(|error| format!("no working folder: {error}"))?;
     let permissions = permissions(options, &config)?;
     config.sandbox()?;
     config.effort()?;
-    let environment = Environment::detect(root.clone(), clock::today());
     let session = open_session(&root, &target.model)?;
     let (skills, trusted) = trust::skills(&root, &config, &paths, interactive);
     let mut tools = wick_tools::specs();
@@ -148,6 +148,7 @@ pub fn prepare(
     let hooks = hooks(&config, &cancel)?;
     let rules_text = rules(&root, &rule_sources(&config, &paths));
     let window = context_window(&config, &target, &client, interactive);
+    let environment = detected(detecting)?;
     let mut agent = Agent {
         client,
         system: system_prompt(&environment, &rules_text, &skills.catalog()),
@@ -181,6 +182,17 @@ pub fn prepare(
         &crate::providers::key_variables(&config),
     );
     Ok((agent, Arc::new(skills), mcp, media))
+}
+
+/// The project's git state takes two `git` runs, so it is read while the rest starts up.
+fn detect_environment(root: std::path::PathBuf) -> std::thread::JoinHandle<Environment> {
+    std::thread::spawn(move || Environment::detect(root, clock::today()))
+}
+
+fn detected(detecting: std::thread::JoinHandle<Environment>) -> Result<Environment, String> {
+    detecting
+        .join()
+        .map_err(|_| "reading the project's git state failed".to_owned())
 }
 
 /// The user's rule files when `[rules] home` allows them, and the folders imports may reach.
