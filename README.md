@@ -107,6 +107,7 @@ In the conversation, type `/` for the list of commands; it narrows as you type, 
 | `/undo [N]` | takes back the last turns, messages and file changes |
 | `/compact` | folds older turns; wick also does it by itself near the context limit |
 | `/status` | model, provider and host, context used, cost, cache, sandbox and MCP servers |
+| `/init` | the model studies the project and writes `AGENTS.md`, or updates the one there |
 | `/remote` | drive this session from Telegram |
 
 ## Keys

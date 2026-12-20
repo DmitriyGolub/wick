@@ -107,6 +107,7 @@ wick --json -p "…"                            # 以 JSON 输出回答、token�
 | `/undo [N]` | 撤销最近几轮：消息和文件改动 |
 | `/compact` | 折叠较早的轮次；接近上下文上限时 wick 会自动做 |
 | `/status` | 模型、服务商和主机、已用上下文、费用、缓存、沙箱和 MCP 服务器 |
+| `/init` | 模型研究项目并写出 `AGENTS.md`，已有的则更新它 |
 | `/remote` | 用 Telegram 操作这个会话 |
 
 ## 按键

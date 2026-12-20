@@ -37,6 +37,10 @@ pub const COMMANDS: &[(&str, &str)] = &[
         "show the mode, or switch to ask, auto-edit, plan or yolo",
     ),
     (
+        "/init",
+        "let the model study the project and write or update AGENTS.md",
+    ),
+    (
         "/effort [LEVEL]",
         "how hard the model thinks: low, medium, high, off or default",
     ),

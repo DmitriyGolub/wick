@@ -1,5 +1,6 @@
 //! `wick` with no prompt: a conversation in the terminal with the input pinned at the bottom.
 
+mod assist;
 mod clipboard;
 mod commands;
 mod completion;
