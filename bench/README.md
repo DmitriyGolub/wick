@@ -54,3 +54,16 @@ Each change was run 3 times on the fix task (DeepSeek V4 Flash) and the 12-file 
 | `read` takes several `paths`; branch, changed files and last 5 commits go into the environment | 5 → 4 requests, 4.9k → 3.3k input tokens | no change: 27 requests | yes |
 
 Qwen3 Coder reads and edits one file per response whatever the prompt says. DeepSeek reads both files in one call once it can, and skips `ls` when the changed files are already in the prompt.
+
+## Local model, 2026-12-20
+
+Qwen3.5 9B (MLX 4-bit) in LM Studio with a 64k context, on the same 24 GB MacBook. One run per agent. Codex goes through `meter.py drop`, which removes the `namespace` tools LM Studio rejects; without it Codex fails on the first request.
+
+| Agent | Fix task | 12-file task |
+|---|---|---|
+| wick | done, 27 s, 4 requests, 5.2k input tokens, 8 MB | done, 88 s, 4 requests, 10k input tokens, 9 MB |
+| Codex CLI | done, 25 s, 5 requests, 33k, 151 MB | done, 172 s, 27 requests, 258k, 147 MB |
+| Claude Code | done, 54 s, 8 requests, 98k, 159 MB | done, 138 s, 8 requests, 106k, 149 MB |
+| opencode | done, 388 s, 5 requests, 83k, 934 MB | missed one file, 589 s, 9 requests, 185k, 845 MB |
+
+On a 24 GB Mac, Qwen3.5 9B answered a 167k-token prompt correctly with a 200k context, but free system memory fell to 7%. 128k is the safe ceiling there.
