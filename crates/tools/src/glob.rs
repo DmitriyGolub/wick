@@ -52,6 +52,24 @@ pub fn run(arguments: &Value, context: &ToolContext) -> ToolOutput {
     ToolOutput::ok(output.join("\n"))
 }
 
+/// Files under `root` that the ignore and hidden rules let through, relative to it, at most
+/// `limit` of them; for `@` mentions in the interface.
+pub fn project_files(root: &Path, limit: usize) -> Vec<String> {
+    WalkBuilder::new(root)
+        .build()
+        .flatten()
+        .filter(|entry| entry.file_type().is_some_and(|kind| kind.is_file()))
+        .filter_map(|entry| {
+            entry
+                .path()
+                .strip_prefix(root)
+                .ok()
+                .map(|path| path.to_string_lossy().replace('\\', "/"))
+        })
+        .take(limit)
+        .collect()
+}
+
 pub fn overrides(base: &Path, pattern: &str) -> Result<Override, String> {
     let mut builder = OverrideBuilder::new(base);
     builder

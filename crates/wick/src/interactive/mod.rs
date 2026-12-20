@@ -104,6 +104,7 @@ struct Interface {
     mcp: crate::mcp::Mcp,
     quit: bool,
     pending: Option<keys::Pending>,
+    mention_files: Vec<String>,
     exit_status: u8,
 }
 
@@ -242,6 +243,7 @@ impl Interface {
             mcp,
             quit: false,
             pending: None,
+            mention_files: Vec::new(),
             exit_status: 0,
         }
     }

@@ -172,6 +172,23 @@ impl Editor {
         }
     }
 
+    /// The text from the last whitespace before the cursor up to the cursor.
+    pub fn word_before_cursor(&self) -> String {
+        let start = self.text[..self.cursor]
+            .iter()
+            .rposition(|character| character.is_whitespace())
+            .map_or(0, |space| space + 1);
+        self.text[start..self.cursor].iter().collect()
+    }
+
+    /// Puts `text` in place of `word_before_cursor`.
+    pub fn replace_word_before_cursor(&mut self, text: &str) {
+        let start = self.cursor - self.word_before_cursor().chars().count();
+        self.text.drain(start..self.cursor);
+        self.cursor = start;
+        self.insert(text);
+    }
+
     pub fn left(&mut self) {
         self.cursor = self.cursor.saturating_sub(1);
     }

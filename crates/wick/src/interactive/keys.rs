@@ -22,6 +22,7 @@ pub fn handle(interface: &mut Interface, event: &Event) {
         Event::Key(key) if key.kind != KeyEventKind::Release => {
             if !answer_confirm(interface, key) && !answer_question(interface, key) {
                 edit(interface, key);
+                interface.refresh_mentions();
             }
         }
         Event::Paste(text) => interface.editor.paste(text),

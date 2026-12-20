@@ -1,5 +1,6 @@
 //! The list that opens above the input while a `/` command is typed: commands and skills whose
 //! names start with the typed text, ↑ ↓ to pick, Tab to complete, Enter to run, Esc to close.
+//! An `@` word opens the same list with project files; Tab or Enter puts the path in.
 
 use crossterm::event::{KeyCode, KeyEvent};
 
@@ -35,6 +36,8 @@ pub const COMMANDS: &[(&str, &str)] = &[
     ("/quit", "leave (Ctrl+D also works)"),
 ];
 const SHOWN: usize = 8;
+/// Files read for `@` mentions, so a huge tree does not stall the input.
+const MENTION_FILES: usize = 20_000;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Choice {
@@ -46,6 +49,12 @@ impl Interface {
     /// What the list shows now: empty unless the input is one `/word` and the list is open.
     pub(super) fn choices(&self) -> Vec<Choice> {
         let typed = self.editor.text();
+        if self.completion_closed_at.as_deref() == Some(typed.as_str()) {
+            return Vec::new();
+        }
+        if let Some(query) = self.editor.word_before_cursor().strip_prefix('@') {
+            return mentions(&self.mention_files, query);
+        }
         if !typed.starts_with('/')
             || typed.contains(char::is_whitespace)
             || self.completion_closed_at.as_deref() == Some(typed.as_str())
@@ -90,6 +99,11 @@ impl Interface {
                 self.completion_index = selected.checked_sub(1).unwrap_or(choices.len() - 1);
             }
             KeyCode::Down => self.completion_index = (selected + 1) % choices.len(),
+            KeyCode::Tab | KeyCode::Enter if choices[selected].name.starts_with('@') => {
+                let path = format!("{} ", choices[selected].name);
+                self.editor.replace_word_before_cursor(&path);
+                self.completion_index = 0;
+            }
             KeyCode::Tab => self.take_choice(&choices[selected].name, " "),
             KeyCode::Enter => {
                 self.take_choice(&choices[selected].name, "");
@@ -101,11 +115,57 @@ impl Interface {
         true
     }
 
+    /// Reads the project's files when an `@` word starts, for the list to match against.
+    pub(super) fn refresh_mentions(&mut self) {
+        let word = self.editor.word_before_cursor();
+        if word == "@" || (word.starts_with('@') && self.mention_files.is_empty()) {
+            let root = self
+                .session
+                .as_ref()
+                .map(|session| session.agent.root.clone())
+                .or_else(|| std::env::current_dir().ok())
+                .unwrap_or_default();
+            self.mention_files = wick_tools::project_files(&root, MENTION_FILES);
+        }
+    }
+
     fn take_choice(&mut self, name: &str, after: &str) {
         self.editor.clear();
         self.editor.insert(&format!("{name}{after}"));
         self.completion_index = 0;
     }
+}
+
+/// Paths that start with `query` first, then those whose file name does, then any that
+/// contain it; shorter paths first within each.
+fn mentions(files: &[String], query: &str) -> Vec<Choice> {
+    let query = query.to_lowercase();
+    let mut found: Vec<(usize, &String)> = files
+        .iter()
+        .filter_map(|path| {
+            let lower = path.to_lowercase();
+            let name = lower.rsplit('/').next().unwrap_or_default();
+            let rank = if lower.starts_with(&query) {
+                0
+            } else if name.starts_with(&query) {
+                1
+            } else if lower.contains(&query) {
+                2
+            } else {
+                return None;
+            };
+            Some((rank, path))
+        })
+        .collect();
+    found.sort_by_key(|(rank, path)| (*rank, path.len()));
+    found
+        .into_iter()
+        .take(SHOWN)
+        .map(|(_, path)| Choice {
+            name: format!("@{path}"),
+            hint: String::new(),
+        })
+        .collect()
 }
 
 fn first_line(text: &str) -> String {
@@ -114,5 +174,31 @@ fn first_line(text: &str) -> String {
         line.chars().take(59).collect::<String>() + "…"
     } else {
         line.to_owned()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn mentions_rank_path_prefix_then_name_then_substring() {
+        let files: Vec<String> = ["docs/main.md", "src/main.rs", "main.rs", "src/domain.rs"]
+            .map(str::to_owned)
+            .to_vec();
+        let names: Vec<String> = mentions(&files, "Main")
+            .into_iter()
+            .map(|choice| choice.name)
+            .collect();
+        assert_eq!(
+            names,
+            [
+                "@main.rs",
+                "@src/main.rs",
+                "@docs/main.md",
+                "@src/domain.rs"
+            ]
+        );
+        assert_eq!(mentions(&files, "zzz").len(), 0);
     }
 }

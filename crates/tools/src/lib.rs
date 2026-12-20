@@ -15,6 +15,7 @@ mod undo;
 mod write;
 
 pub use context::{Limits, ToolContext};
+pub use glob::project_files;
 pub use output::shorten;
 pub use sandbox::{Sandbox, SandboxMode};
 pub use skills::{Scope, Skill, Skills};
