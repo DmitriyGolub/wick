@@ -161,16 +161,7 @@ impl Host for ChannelHost<'_> {
         let change = matches!(name, "edit" | "write")
             .then(|| super::preview::change(name, arguments, self.tools))
             .flatten();
-        let reply = if is_mcp {
-            self.servers.call(name, arguments, self.tools)
-        } else {
-            let output = wick_tools::run(name, arguments, self.tools);
-            ToolReply {
-                text: output.text,
-                is_error: output.is_error,
-                images: output.images,
-            }
-        };
+        let reply = crate::reader::run_tool(name, arguments, self.tools, self.servers);
         let _ = self.sender.send(Message::ToolDone {
             summary: None,
             name: name.to_owned(),

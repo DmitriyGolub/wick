@@ -4,7 +4,7 @@ use std::sync::Arc;
 use serde_json::Value;
 use wick_agent::bus::{AgentEvent, Answer};
 use wick_agent::{Host, ToolReply, ToolRunner};
-use wick_plugins::mcp::{PREFIX, Servers};
+use wick_plugins::mcp::Servers;
 use wick_tools::ToolContext;
 use wick_wire::{StreamEvent, Usage};
 
@@ -188,20 +188,13 @@ impl Host for PrintHost {
     }
 
     fn run_tool(&mut self, name: &str, arguments: &Value) -> ToolReply {
-        if name.starts_with(PREFIX) {
-            return self.servers.call(name, arguments, &self.tools);
-        }
-        let output = wick_tools::run(name, arguments, &self.tools);
-        if !self.quiet && name == "edit" && !output.is_error {
-            for line in render::diff_lines(self.err, &output.text) {
+        let reply = crate::reader::run_tool(name, arguments, &self.tools, &self.servers);
+        if !self.quiet && name == "edit" && !reply.is_error {
+            for line in render::diff_lines(self.err, &reply.text) {
                 eprintln!("{line}");
             }
         }
-        ToolReply {
-            text: output.text,
-            is_error: output.is_error,
-            images: output.images,
-        }
+        reply
     }
 }
 
