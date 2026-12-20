@@ -7,6 +7,7 @@ mod hooked;
 mod parallel;
 mod room;
 pub mod subagent;
+mod summary;
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -24,8 +25,8 @@ use crate::permissions::Permissions;
 use crate::session::SessionLog;
 
 pub use budget::ContextBudget;
-pub use calls::{summary, summary_in};
 use draft::Draft;
+pub use summary::{summary, summary_in};
 
 const MAX_STEPS: usize = 200;
 const MAX_NUDGES: usize = 2;

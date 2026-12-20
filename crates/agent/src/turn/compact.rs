@@ -176,7 +176,7 @@ fn call_summaries(history: &[Message]) -> std::collections::HashMap<&str, String
                 arguments,
             } => Some((
                 id.as_str(),
-                format!("{name} {}", super::calls::summary(name, arguments)),
+                format!("{name} {}", super::summary::summary(name, arguments)),
             )),
             _ => None,
         })

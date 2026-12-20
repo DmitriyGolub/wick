@@ -104,7 +104,7 @@ fn record(history: &[Message], session: Option<&std::path::PathBuf>) -> String {
                         name, arguments, ..
                     },
                 ) => {
-                    format!("\n  [{name} {}]", super::calls::summary(name, arguments))
+                    format!("\n  [{name} {}]", super::summary::summary(name, arguments))
                 }
                 (_, ContentBlock::ToolResult { is_error: true, .. }) => "  (failed)".into(),
                 (_, ContentBlock::Image { .. }) => "\n  [an image]".into(),

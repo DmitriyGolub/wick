@@ -1,0 +1,136 @@
+//! The one line a tool call is shown by: the path, command, pattern or address it works on.
+
+use serde_json::Value;
+
+/// How much of an MCP call's arguments the one-line summary shows.
+const SUMMARY_CHARS: usize = 120;
+
+pub fn summary(tool: &str, arguments: &Value) -> String {
+    if let Some(paths) = arguments["paths"].as_array() {
+        return paths
+            .iter()
+            .filter_map(Value::as_str)
+            .collect::<Vec<_>>()
+            .join(", ");
+    }
+    if tool.starts_with("mcp__") {
+        let compact = arguments.to_string();
+        return match compact.char_indices().nth(SUMMARY_CHARS) {
+            Some((end, _)) => format!("{}…", &compact[..end]),
+            None => compact,
+        };
+    }
+    if tool == "bash" {
+        let command = one_line(arguments["command"].as_str().unwrap_or_default());
+        return if arguments["run_in_background"].as_bool() == Some(true) {
+            format!("{command}  (in the background)")
+        } else if arguments["unsandboxed"].as_bool() == Some(true) {
+            format!("{command}  (without sandbox)")
+        } else {
+            command
+        };
+    }
+    if tool == "web_fetch" {
+        let url = arguments["url"].as_str().unwrap_or_default();
+        return match arguments["query"]
+            .as_str()
+            .filter(|query| !query.is_empty())
+        {
+            Some(query) => format!("{url}  ({query})"),
+            None => url.to_owned(),
+        };
+    }
+    if tool == "web_search" && arguments["read"].as_u64().unwrap_or(0) > 0 {
+        return format!(
+            "{}  (and read the top {})",
+            arguments["query"].as_str().unwrap_or_default(),
+            arguments["read"]
+        );
+    }
+    let key = match tool {
+        "web_search" => "query",
+        "grep" | "glob" => "pattern",
+        "agent" => "task",
+        "skill" => "name",
+        "bash_output" | "bash_kill" => "id",
+        _ => "path",
+    };
+    arguments[key].as_str().unwrap_or_default().to_owned()
+}
+
+/// The summary with paths inside `root` shown from it, as models often pass absolute ones.
+/// A command stays as the model wrote it.
+pub fn summary_in(tool: &str, arguments: &Value, root: &std::path::Path) -> String {
+    let summary = summary(tool, arguments);
+    if tool == "bash" {
+        return summary;
+    }
+    let root = root.display().to_string();
+    let inside = summary.replace(&format!("{root}/"), "");
+    if inside == root {
+        ".".to_owned()
+    } else {
+        inside
+    }
+}
+
+/// The first line of a command, and how many lines it has when there are more.
+fn one_line(command: &str) -> String {
+    let command = command.trim();
+    let count = command.lines().count();
+    match command.lines().next() {
+        Some(first) if count > 1 => format!("{first} … ({count} lines)"),
+        _ => command.to_owned(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    #[test]
+    fn marks_commands_that_leave_the_sandbox() {
+        assert_eq!(summary("bash", &json!({"command": "ls"})), "ls");
+        assert_eq!(
+            summary("bash", &json!({"command": "ls", "unsandboxed": true})),
+            "ls  (without sandbox)"
+        );
+        assert_eq!(
+            summary("bash", &json!({"command": "cd x\nmake\nmake test\n"})),
+            "cd x … (3 lines)"
+        );
+    }
+
+    #[test]
+    fn shows_paths_inside_the_project_from_its_root() {
+        let root = std::path::Path::new("/work/app");
+        let read = json!({"path": "/work/app/src/main.rs"});
+        assert_eq!(summary_in("read", &read, root), "src/main.rs");
+        let both = json!({"paths": ["/work/app/a.rs", "/etc/hosts"]});
+        assert_eq!(summary_in("read", &both, root), "a.rs, /etc/hosts");
+        assert_eq!(
+            summary_in("glob", &json!({"pattern": "/work/app"}), root),
+            "."
+        );
+        let command = json!({"command": "cat /work/app/a.rs"});
+        assert_eq!(summary_in("bash", &command, root), "cat /work/app/a.rs");
+    }
+
+    #[test]
+    fn shows_the_address_and_the_query_of_web_calls() {
+        assert_eq!(
+            summary(
+                "web_fetch",
+                &json!({"url": "https://a.example/x", "query": "cache"})
+            ),
+            "https://a.example/x  (cache)"
+        );
+        assert_eq!(summary("web_search", &json!({"query": "rust"})), "rust");
+        assert_eq!(
+            summary("web_search", &json!({"query": "rust", "read": 3})),
+            "rust  (and read the top 3)"
+        );
+    }
+}
