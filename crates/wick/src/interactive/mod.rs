@@ -103,6 +103,7 @@ struct Interface {
     keys_paused: Arc<AtomicBool>,
     mcp: crate::mcp::Mcp,
     quit: bool,
+    exit_status: u8,
 }
 
 pub fn run(options: &Options) -> ExitCode {
@@ -121,6 +122,10 @@ pub fn run(options: &Options) -> ExitCode {
         return ExitCode::from(2);
     }
     restore_terminal_on_panic();
+    let signalled = sender.clone();
+    terminal::watch_signals(move |signal| {
+        let _ = signalled.send(Message::Signal(signal));
+    });
     let news = sender.clone();
     crate::update::check_in_background(move |text| {
         let _ = news.send(Message::Update(text));
@@ -142,7 +147,7 @@ pub fn run(options: &Options) -> ExitCode {
     terminal::leave();
     interface.mcp.servers.shutdown();
     interface.goodbye();
-    ExitCode::SUCCESS
+    ExitCode::from(interface.exit_status)
 }
 
 fn restore_terminal_on_panic() {
@@ -235,6 +240,7 @@ impl Interface {
             keys_paused: Arc::new(AtomicBool::new(false)),
             mcp,
             quit: false,
+            exit_status: 0,
         }
     }
 
@@ -264,6 +270,11 @@ impl Interface {
                 is_error,
             } => self.tool_done(summary, &name, &output, is_error),
             Message::Update(text) => self.update = Some(text),
+            Message::Signal(signal) => {
+                self.cancel.store(true, Ordering::Relaxed);
+                self.exit_status = u8::try_from(128 + signal).unwrap_or(1);
+                self.quit = true;
+            }
             Message::Model(facts) => {
                 self.window = self.window.or(facts.window);
                 self.sees_images = facts.sees_images;
@@ -290,6 +301,12 @@ impl Interface {
         let finished = std::mem::take(&mut self.finished);
         let live = view::live(self);
         self.screen.draw(&finished, &live);
+    }
+
+    /// Ctrl+Z: the live area goes away before the shell takes over, and comes back on `fg`.
+    fn suspend(&mut self) {
+        self.screen.close();
+        terminal::suspend();
     }
 
     fn goodbye(&self) {

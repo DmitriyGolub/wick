@@ -23,6 +23,8 @@ pub enum Message {
         is_error: bool,
     },
     Update(String),
+    /// SIGTERM or SIGHUP arrived: leave as on quit, with the signal's exit status.
+    Signal(i32),
     Model(wick_wire::ModelFacts),
     Approve {
         tool: String,

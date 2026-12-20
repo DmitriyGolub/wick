@@ -13,6 +13,10 @@ use crossterm::terminal::{disable_raw_mode, enable_raw_mode};
 
 static ENHANCED: AtomicBool = AtomicBool::new(false);
 
+/// How long the interface has to wind down after SIGTERM or SIGHUP before the terminal is
+/// restored from the signal thread.
+const SIGNAL_GRACE: Duration = Duration::from_secs(2);
+
 /// A turn at least this long ends with a desktop notification (OSC 9), for a user who looked away.
 pub const NOTIFY_AFTER: Duration = Duration::from_secs(30);
 
@@ -34,6 +38,41 @@ pub fn leave() {
     let _ = execute!(std::io::stdout(), DisableBracketedPaste);
     let _ = disable_raw_mode();
 }
+
+/// Ctrl+Z: gives the terminal back to the shell, stops the process with SIGTSTP and takes the
+/// terminal again when the shell continues it.
+#[cfg(unix)]
+pub fn suspend() {
+    leave();
+    let _ = signal_hook::low_level::raise(signal_hook::consts::SIGTSTP);
+    let _ = enable_raw_mode();
+    let _ = execute!(std::io::stdout(), EnableBracketedPaste);
+    resume_keyboard();
+}
+
+#[cfg(not(unix))]
+pub fn suspend() {}
+
+/// SIGTERM and SIGHUP call `on_signal`, which ends the interface the usual way; if it has not
+/// finished after a grace period, the terminal is restored here and the process exits.
+#[cfg(unix)]
+pub fn watch_signals(on_signal: impl Fn(i32) + Send + 'static) {
+    use signal_hook::consts::{SIGHUP, SIGTERM};
+    let Ok(mut signals) = signal_hook::iterator::Signals::new([SIGTERM, SIGHUP]) else {
+        return;
+    };
+    std::thread::spawn(move || {
+        if let Some(signal) = signals.forever().next() {
+            on_signal(signal);
+            std::thread::sleep(SIGNAL_GRACE);
+            leave();
+            std::process::exit(128 + signal);
+        }
+    });
+}
+
+#[cfg(not(unix))]
+pub fn watch_signals(_on_signal: impl Fn(i32) + Send + 'static) {}
 
 /// Back to plain keys and cooked input, for an editor that runs in this terminal.
 pub fn pause() {

@@ -95,6 +95,7 @@ fn edit(interface: &mut Interface, key: &KeyEvent) {
         KeyCode::Char('d') if control && editor.is_empty() && interface.turn_started.is_none() => {
             interface.quit = true;
         }
+        KeyCode::Char('z') if control => interface.suspend(),
         KeyCode::Char('g') if control => super::external::edit_in_editor(interface),
         KeyCode::Char('r') if control => editor.search_back(),
         KeyCode::Char('v') if control => interface.paste_image(),
