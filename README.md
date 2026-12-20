@@ -101,7 +101,8 @@ In the conversation, type `/` for the list of commands; it narrows as you type, 
 |---|---|
 | `/model` | lists the models of every provider you can reach; `/model N` switches |
 | `/effort low\|medium\|high` | how hard a reasoning model thinks |
-| `/plan` or Shift+Tab | plan without changing files; Shift+Tab also cycles ask → auto-edit |
+| `/plan` or Shift+Tab | plan without changing files; after the plan, Enter carries it out in auto-edit |
+| `/mode [ask\|auto-edit\|plan\|yolo]` | show or set the mode; Shift+Tab cycles them |
 | `/mode [MODE]` | shows the mode, or switches to ask, auto-edit, plan or yolo |
 | `/undo [N]` | takes back the last turns, messages and file changes |
 | `/compact` | folds older turns; wick also does it by itself near the context limit |
@@ -190,7 +191,7 @@ wick runs hooks in the Claude Code format, so your scripts work unchanged: `Sess
 
 ## Permissions
 
-wick asks before anything that can change your project. Reading files and commands like `ls`, `git status` or `rg` run without asking. Commands run in an OS sandbox that writes only inside the project and has no network: Seatbelt on macOS, bubblewrap on Linux, none yet on Windows. Modes, rules, the sandbox and `--no-ask` are in [docs/permissions.md](docs/permissions.md).
+wick asks before anything that can change your project, and the question shows the diff, the new file or the whole command. Reading files and commands like `ls`, `git status` or `rg` run without asking. Commands run in an OS sandbox that writes only inside the project and has no network: Seatbelt on macOS, bubblewrap on Linux, none yet on Windows. Modes, rules, the sandbox and `--no-ask` are in [docs/permissions.md](docs/permissions.md).
 
 ## Skills
 

@@ -101,7 +101,8 @@ wick --json -p "…"                            # 以 JSON 输出回答、token�
 |---|---|
 | `/model` | 列出所有可用服务的模型；`/model N` 切换 |
 | `/effort low\|medium\|high` | 推理模型思考的力度 |
-| `/plan` 或 Shift+Tab | 只做计划、不改文件；Shift+Tab 还会在 ask → auto-edit 之间切换 |
+| `/plan` 或 Shift+Tab | 只做计划、不改文件；计划给出后按 Enter 即在 auto-edit 下执行 |
+| `/mode [ask\|auto-edit\|plan\|yolo]` | 查看或切换模式；Shift+Tab 依次切换 |
 | `/mode [MODE]` | 显示当前模式，或切换到 ask、auto-edit、plan 或 yolo |
 | `/undo [N]` | 撤销最近几轮：消息和文件改动 |
 | `/compact` | 折叠较早的轮次；接近上下文上限时 wick 会自动做 |
@@ -190,7 +191,7 @@ wick 运行 Claude Code 格式的钩子，现有脚本无需修改：`SessionSta
 
 ## 权限
 
-任何可能改动项目的操作，wick 都会先询问。读取文件以及 `ls`、`git status`、`rg` 这类命令不需要确认。命令在操作系统沙箱中运行，只能写项目内的文件且无网络：macOS 用 Seatbelt，Linux 用 bubblewrap，Windows 暂无。模式、规则、沙箱和 `--no-ask` 见 [docs/permissions.md](docs/permissions.md)（英文）。
+任何可能改动项目的操作，wick 都会先询问，并在提问中显示 diff、新文件内容或完整命令。读取文件以及 `ls`、`git status`、`rg` 这类命令不需要确认。命令在操作系统沙箱中运行，只能写项目内的文件且无网络：macOS 用 Seatbelt，Linux 用 bubblewrap，Windows 暂无。模式、规则、沙箱和 `--no-ask` 见 [docs/permissions.md](docs/permissions.md)（英文）。
 
 ## 技能
 
