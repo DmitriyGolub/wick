@@ -166,6 +166,21 @@ impl Permissions {
         self.read_only = tools.into_iter().collect();
     }
 
+    /// A call that only reads: it may run next to others and before the reply ends.
+    pub fn reads_only(&self, tool: &str, arguments: &Value) -> bool {
+        match tool {
+            "read" | "grep" | "glob" => true,
+            "bash" => {
+                arguments["unsandboxed"].as_bool() != Some(true)
+                    && arguments["command"]
+                        .as_str()
+                        .and_then(split_command)
+                        .is_some_and(|parts| parts.iter().all(|part| is_read_only(part)))
+            }
+            _ => mcp::is_mcp(tool) && self.read_only.contains(tool),
+        }
+    }
+
     pub fn decide(&self, tool: &str, arguments: &Value, root: &Path) -> Decision {
         if let Some(paths) = arguments["paths"].as_array()
             && !mcp::is_mcp(tool)

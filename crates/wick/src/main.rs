@@ -15,6 +15,7 @@ mod paths;
 mod pricing;
 mod print;
 mod providers;
+mod reader;
 mod remote;
 mod render;
 mod run;

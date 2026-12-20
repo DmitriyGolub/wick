@@ -52,7 +52,7 @@ impl Agent {
         let body = self.request(&request, &self.tools);
         self.cache
             .expect("a summary of the older turns was asked for");
-        let draft = self.send_checked(&mut Silent, &body)?;
+        let draft = self.send_checked(&mut Silent, &body, None)?;
         self.usage.add(draft.usage);
         if draft.stop == StopReason::Cancelled {
             return Err(WireError::Permanent {

@@ -177,6 +177,14 @@ impl Host for Relay<'_> {
     fn subagent_done(&mut self, summary: &str, reply: &ToolReply) {
         self.parent.subagent_done(summary, reply);
     }
+
+    fn reader(&self) -> Option<Arc<dyn super::ToolRunner>> {
+        self.parent.reader()
+    }
+
+    fn show_result(&mut self, name: &str, summary: &str, reply: &ToolReply) {
+        self.parent.show_result(name, summary, reply);
+    }
 }
 
 fn refused(text: &str) -> ToolReply {

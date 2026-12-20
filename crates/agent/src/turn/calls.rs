@@ -5,6 +5,7 @@ use wick_wire::{ContentBlock, Message, Role};
 
 use super::draft::PendingCall;
 use super::hooked::hook_context;
+use super::parallel::{self, Started};
 use super::{Agent, Host, ToolReply};
 use crate::bus::{AgentEvent, Answer};
 use crate::hooks::HookDecision;
@@ -16,23 +17,62 @@ const SUMMARY_CHARS: usize = 120;
 const CUT_BY_LIMIT: &str =
     "your reply was cut at the output token limit; call the tool again with shorter arguments";
 
-/// Runs every call from one reply and returns one user message with all results.
+/// A call that passed its hooks and permissions and waits to run.
+pub struct Ready {
+    pub id: String,
+    pub name: String,
+    pub arguments: Value,
+    pub summary: String,
+    context: Vec<String>,
+    /// It only reads, so it may run next to the calls around it.
+    pub reads_only: bool,
+}
+
+/// Runs every call from one reply and returns one user message with all results. Calls that
+/// only read and follow each other run at once; any other call runs alone, in its place.
+/// `early` holds calls started while the reply streamed; they count only until a call that
+/// may change something has run.
 pub fn run_all(
     agent: &mut Agent,
     host: &mut dyn Host,
     calls: &[PendingCall],
     cut: bool,
+    mut early: Started,
 ) -> Message {
+    let mut replies: Vec<Option<ToolReply>> = calls.iter().map(|_| None).collect();
+    let mut batch = Vec::new();
+    for (index, call) in calls.iter().enumerate() {
+        if cut {
+            replies[index] = Some(ToolReply::text(CUT_BY_LIMIT, true));
+            continue;
+        }
+        if agent.cancel.load(Ordering::Relaxed) {
+            break;
+        }
+        match prepare(agent, host, call) {
+            Err(reply) => replies[index] = Some(reply),
+            Ok(ready) if ready.reads_only => batch.push((index, ready)),
+            Ok(ready) => {
+                parallel::run_batch(
+                    agent,
+                    host,
+                    std::mem::take(&mut batch),
+                    &mut early,
+                    &mut replies,
+                );
+                early = Started::default();
+                replies[index] = Some(run_alone(agent, host, ready));
+            }
+        }
+    }
+    if !agent.cancel.load(Ordering::Relaxed) {
+        parallel::run_batch(agent, host, batch, &mut early, &mut replies);
+    }
     let content = calls
         .iter()
-        .map(|call| {
-            let reply = if cut {
-                ToolReply::text(CUT_BY_LIMIT, true)
-            } else if agent.cancel.load(Ordering::Relaxed) {
-                ToolReply::text("cancelled by the user", true)
-            } else {
-                run_one(agent, host, call)
-            };
+        .zip(replies)
+        .map(|(call, reply)| {
+            let reply = reply.unwrap_or_else(|| ToolReply::text("cancelled by the user", true));
             let mut content = vec![ContentBlock::Text { text: reply.text }];
             content.extend(reply.images);
             ContentBlock::ToolResult {
@@ -48,13 +88,11 @@ pub fn run_all(
     }
 }
 
-fn run_one(agent: &mut Agent, host: &mut dyn Host, call: &PendingCall) -> ToolReply {
-    let mut arguments = match parse_arguments(&call.arguments) {
-        Ok(arguments) => arguments,
-        Err(error) => {
-            return ToolReply::text(error, true);
-        }
-    };
+/// Parses the arguments and asks the hooks and the permissions; `Err` is the reply for a call
+/// that will not run.
+fn prepare(agent: &mut Agent, host: &mut dyn Host, call: &PendingCall) -> Result<Ready, ToolReply> {
+    let mut arguments =
+        parse_arguments(&call.arguments).map_err(|error| ToolReply::text(error, true))?;
     let gate = agent.pre_tool(&call.name, &call.id, &arguments);
     if let Some(replaced) = gate.input {
         arguments = replaced;
@@ -74,26 +112,46 @@ fn run_one(agent: &mut Agent, host: &mut dyn Host, call: &PendingCall) -> ToolRe
         }
     };
     if let Err(text) = allowed {
-        return ToolReply::text(with_context(text, &gate.context), true);
+        return Err(ToolReply::text(with_context(text, &gate.context), true));
     }
-    if agent.cancel.load(std::sync::atomic::Ordering::Relaxed) {
-        return ToolReply::text("stopped by the user before it ran", true);
+    if agent.cancel.load(Ordering::Relaxed) {
+        return Err(ToolReply::text("stopped by the user before it ran", true));
     }
-    host.event(AgentEvent::ToolStart {
+    Ok(Ready {
+        reads_only: agent.permissions.reads_only(&call.name, &arguments),
         id: call.id.clone(),
         name: call.name.clone(),
-        summary: summary.clone(),
+        arguments,
+        summary,
+        context: gate.context,
+    })
+}
+
+pub fn announce(host: &mut dyn Host, ready: &Ready) {
+    host.event(AgentEvent::ToolStart {
+        id: ready.id.clone(),
+        name: ready.name.clone(),
+        summary: ready.summary.clone(),
     });
-    let reply = execute(agent, host, &call.name, &arguments, &summary);
+}
+
+fn run_alone(agent: &mut Agent, host: &mut dyn Host, ready: Ready) -> ToolReply {
+    announce(host, &ready);
+    let reply = execute(agent, host, &ready.name, &ready.arguments, &ready.summary);
+    finish(agent, host, ready, reply)
+}
+
+/// Ends a call that ran: tells the host, runs the `PostToolUse` hooks and adds their context.
+pub fn finish(agent: &mut Agent, host: &mut dyn Host, ready: Ready, reply: ToolReply) -> ToolReply {
     host.event(AgentEvent::ToolEnd {
-        id: call.id.clone(),
+        id: ready.id.clone(),
         is_error: reply.is_error,
     });
-    let mut context = gate.context;
+    let mut context = ready.context;
     context.extend(agent.post_tool(
-        &call.name,
-        &call.id,
-        &arguments,
+        &ready.name,
+        &ready.id,
+        &ready.arguments,
         &reply.text,
         reply.is_error,
     ));
@@ -111,7 +169,7 @@ fn with_context(text: String, context: &[String]) -> String {
 }
 
 /// The subagent runs inside the agent; every other tool runs in the host.
-fn execute(
+pub fn execute(
     agent: &mut Agent,
     host: &mut dyn Host,
     name: &str,

@@ -1,10 +1,11 @@
 //! The agent runs a turn on its own thread and talks to the interface through one channel.
 
+use std::sync::Arc;
 use std::sync::mpsc::{Sender, channel};
 
 use serde_json::Value;
 use wick_agent::bus::{AgentEvent, Answer};
-use wick_agent::{Agent, Compaction, Host, ToolReply, TurnEnd};
+use wick_agent::{Agent, Compaction, Host, ToolReply, ToolRunner, TurnEnd};
 use wick_plugins::mcp::{PREFIX, Servers};
 use wick_tools::ToolContext;
 use wick_wire::WireError;
@@ -49,14 +50,14 @@ pub enum Message {
 /// The agent and the file stamps it relies on travel together between threads.
 pub struct Session {
     pub agent: Agent,
-    pub tools: ToolContext,
+    pub tools: Arc<ToolContext>,
     pub checkpoints: Checkpoints,
     pub servers: Servers,
 }
 
 struct ChannelHost<'session> {
     sender: Sender<Message>,
-    tools: &'session ToolContext,
+    tools: &'session Arc<ToolContext>,
     checkpoints: &'session mut Checkpoints,
     servers: &'session Servers,
 }
@@ -107,6 +108,19 @@ impl Host for ChannelHost<'_> {
             is_error: reply.is_error,
         });
         reply
+    }
+
+    fn reader(&self) -> Option<Arc<dyn ToolRunner>> {
+        Some(crate::reader::Reader::shared(self.tools, self.servers))
+    }
+
+    fn show_result(&mut self, name: &str, summary: &str, reply: &ToolReply) {
+        let _ = self.sender.send(Message::ToolDone {
+            summary: Some(summary.to_owned()),
+            name: name.to_owned(),
+            output: reply.text.clone(),
+            is_error: reply.is_error,
+        });
     }
 
     fn subagent_done(&mut self, summary: &str, reply: &ToolReply) {

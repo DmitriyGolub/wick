@@ -10,4 +10,4 @@ pub mod session;
 pub mod turn;
 
 pub use turn::compact::{Compaction, Masked};
-pub use turn::{Agent, Host, ModelTarget, ToolReply, TurnEnd, summary};
+pub use turn::{Agent, Host, ModelTarget, ToolReply, ToolRunner, TurnEnd, summary};

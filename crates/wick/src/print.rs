@@ -1,8 +1,9 @@
 use std::io::{BufRead, IsTerminal, Write};
+use std::sync::Arc;
 
 use serde_json::Value;
 use wick_agent::bus::{AgentEvent, Answer};
-use wick_agent::{Host, ToolReply};
+use wick_agent::{Host, ToolReply, ToolRunner};
 use wick_plugins::mcp::{PREFIX, Servers};
 use wick_tools::ToolContext;
 use wick_wire::{StreamEvent, Usage};
@@ -12,7 +13,7 @@ use crate::style::{Color, Painter};
 
 /// Print mode: the answer streams to stdout, tool activity and questions go to stderr.
 pub struct PrintHost {
-    pub tools: ToolContext,
+    pub tools: Arc<ToolContext>,
     servers: Servers,
     quiet: bool,
     out: Painter,
@@ -25,7 +26,7 @@ pub struct PrintHost {
 impl PrintHost {
     pub fn new(tools: ToolContext, servers: Servers, quiet: bool) -> Self {
         Self {
-            tools,
+            tools: Arc::new(tools),
             servers,
             quiet,
             out: Painter::for_stdout(),
@@ -133,6 +134,10 @@ impl Host for PrintHost {
                 reason: other.trim_start_matches(['n', ' ']).to_owned(),
             },
         }
+    }
+
+    fn reader(&self) -> Option<Arc<dyn ToolRunner>> {
+        Some(crate::reader::Reader::shared(&self.tools, &self.servers))
     }
 
     fn run_tool(&mut self, name: &str, arguments: &Value) -> ToolReply {
