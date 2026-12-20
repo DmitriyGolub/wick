@@ -7,7 +7,6 @@ use wick_agent::bus::Answer;
 use super::Interface;
 use super::host::Message;
 use crate::auth;
-use crate::paths::Paths;
 use crate::remote::{Choice, Incoming, PAIRING_TIME, POLL_SECONDS, Remote, Settings};
 
 const PHONE_MODES: [&str; 3] = ["ask", "auto-edit", "plan"];
@@ -29,7 +28,7 @@ pub fn command(interface: &mut Interface, argument: Option<&str>) {
 }
 
 pub fn start(interface: &mut Interface) {
-    if interface.remote.is_some() {
+    if interface.services.remote.is_some() {
         let state = footer_text(interface).unwrap_or_default();
         interface.say(&format!("{state} · /remote off stops it"));
         return;
@@ -40,7 +39,7 @@ pub fn start(interface: &mut Interface) {
         );
         return;
     };
-    let config = crate::config::load(&Paths::detect().config_file()).unwrap_or_default();
+    let config = crate::config::load_or_default();
     let settings = Settings {
         api: config.remote.api_url,
         token,
@@ -52,12 +51,12 @@ pub fn start(interface: &mut Interface) {
     let remote = Remote::start(&settings, move |incoming| {
         sender.send(Message::Remote(incoming)).is_ok()
     });
-    interface.remote = Some(remote);
+    interface.services.remote = Some(remote);
     interface.say("remote: connecting to Telegram…");
 }
 
 fn stop(interface: &mut Interface) {
-    match interface.remote.take() {
+    match interface.services.remote.take() {
         Some(remote) => {
             remote.say("wick stopped remote control");
             interface.say("remote off");
@@ -68,14 +67,14 @@ fn stop(interface: &mut Interface) {
 
 /// Says goodbye in the chat when wick quits.
 pub fn close(interface: &mut Interface) {
-    if let Some(remote) = interface.remote.take() {
+    if let Some(remote) = interface.services.remote.take() {
         remote.close("wick quit");
     }
 }
 
 /// `remote: telegram @bot` for the footer while remote control is on.
 pub fn footer_text(interface: &Interface) -> Option<String> {
-    let remote = interface.remote.as_ref()?;
+    let remote = interface.services.remote.as_ref()?;
     let bot = remote.bot.as_deref().unwrap_or("…");
     Some(match &remote.code {
         Some(code) => format!("remote: telegram {bot} · /pair {code}"),
@@ -84,14 +83,14 @@ pub fn footer_text(interface: &Interface) -> Option<String> {
 }
 
 pub fn handle(interface: &mut Interface, incoming: Incoming) {
-    if interface.remote.is_none() {
+    if interface.services.remote.is_none() {
         return;
     }
     match incoming {
         Incoming::Started { bot } => started(interface, &bot),
         Incoming::Paired { chat } => paired(interface, chat),
         Incoming::Failed(message) | Incoming::PairingClosed(message) => {
-            interface.remote = None;
+            interface.services.remote = None;
             interface.say(&format!("remote off: {message}"));
         }
         Incoming::Notice(text) => interface.say(&format!("remote: {text}")),
@@ -149,7 +148,7 @@ fn prompt(interface: &mut Interface, text: &str) {
 
 fn phone_command(interface: &mut Interface, name: &str, argument: &str) {
     match name {
-        "/stop" if interface.turn_started.is_some() => {
+        "/stop" if interface.turn.started.is_some() => {
             interface.interrupt();
             interface.say("stopped from the phone");
             interface.reply("stopping");
@@ -167,7 +166,10 @@ fn phone_command(interface: &mut Interface, name: &str, argument: &str) {
 
 fn mode(interface: &mut Interface, wanted: &str) {
     if wanted.is_empty() {
-        let text = format!("mode: {} · /mode ask, auto-edit or plan", interface.mode);
+        let text = format!(
+            "mode: {} · /mode ask, auto-edit or plan",
+            interface.modes.current
+        );
         interface.reply(&text);
         return;
     }
@@ -179,18 +181,19 @@ fn mode(interface: &mut Interface, wanted: &str) {
         interface.reply("wait for the turn to end");
         return;
     }
-    if wanted == "plan" && interface.mode != "plan" {
-        interface.mode.clone_into(&mut interface.modes.before_plan);
-    }
     interface.set_mode(wanted.to_owned());
-    let text = format!("mode is now {}", interface.mode);
+    let text = format!("mode is now {}", interface.modes.current);
     interface.reply(&text);
 }
 
 fn button(interface: &mut Interface, approval: u64, choice: Choice, query: String) {
-    let waiting = interface.remote.as_ref().and_then(|remote| remote.pending);
+    let waiting = interface
+        .services
+        .remote
+        .as_ref()
+        .and_then(|remote| remote.pending);
     if interface.approval.is_none() || waiting != Some(approval) {
-        if let Some(remote) = &interface.remote {
+        if let Some(remote) = &interface.services.remote {
             remote.answer_button(query, "already answered");
         }
         return;
@@ -212,43 +215,31 @@ fn button(interface: &mut Interface, approval: u64, choice: Choice, query: Strin
 fn status(interface: &Interface) -> String {
     let doing = if interface.approval.is_some() {
         "waiting for an answer".to_owned()
-    } else if let Some((tool, _)) = &interface.running_tool {
+    } else if let Some((tool, _)) = &interface.turn.running_tool {
         format!("running {tool}")
-    } else if interface.turn_started.is_some() {
+    } else if interface.turn.started.is_some() {
         "working".to_owned()
     } else {
         "idle".to_owned()
     };
-    let context = match interface.window.filter(|window| *window > 0) {
-        Some(window) => format!("{}%", interface.context * 100 / window),
-        None => crate::render::thousands(interface.context),
-    };
+    let context = interface.meter.context_label(interface.model.window);
     format!(
         "folder  {}\nmodel   {}\nmode    {}\nnow     {doing}\nqueued  {}\ncontext {context}",
         folder(interface),
-        interface.model,
-        interface.mode,
+        interface.model.name,
+        interface.modes.current,
         interface.queued.len()
     )
 }
 
 fn folder(interface: &Interface) -> String {
-    interface
-        .session
-        .as_ref()
-        .map(|session| session.agent.root.display().to_string())
-        .or_else(|| {
-            std::env::current_dir()
-                .ok()
-                .map(|path| path.display().to_string())
-        })
-        .unwrap_or_default()
+    interface.root.display().to_string()
 }
 
 impl Interface {
     /// Runs `action` on the remote when it is on.
     pub(super) fn tell_phone(&mut self, action: impl FnOnce(&mut Remote)) {
-        if let Some(remote) = self.remote.as_mut() {
+        if let Some(remote) = self.services.remote.as_mut() {
             action(remote);
         }
     }

@@ -1,0 +1,170 @@
+//! The parts of the interface's state, each with the fields that change together.
+
+use std::sync::atomic::AtomicBool;
+use std::sync::mpsc::Sender;
+use std::sync::{Arc, Mutex};
+use std::time::Instant;
+
+use wick_agent::bus::Answer;
+use wick_tools::{Jobs, Skills};
+use wick_wire::{RequestGate, Usage};
+
+use crate::markdown::Markdown;
+use crate::pricing::{Price, Spend};
+
+/// A question from the agent that waits for a key.
+pub struct Approval {
+    pub reply: Sender<Answer>,
+    pub tool: String,
+    pub summary: String,
+    pub preview: super::preview::Preview,
+    pub asking_reason: bool,
+}
+
+/// What the last lines in the scrollback were, to space the next ones.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Block {
+    Prompt,
+    Answer,
+    Work,
+}
+
+/// The permission mode, and the modes to go back to: the one before `/plan`, and the one
+/// before a `/review` turn.
+#[derive(Default)]
+pub struct Modes {
+    pub current: String,
+    pub before_plan: String,
+    pub after_review: Option<wick_agent::permissions::Mode>,
+}
+
+/// The thought the model is having now: when it began and its last words.
+pub struct Thinking {
+    pub started: Instant,
+    pub tail: String,
+}
+
+/// The turn that runs now, or ran last: when it began, what it does and how far it got.
+#[derive(Default)]
+pub struct Turn {
+    /// Set to stop the running turn; the agent shares it.
+    pub cancel: Arc<AtomicBool>,
+    pub started: Option<Instant>,
+    /// Turns started in this session, to vary the working line.
+    pub count: usize,
+    pub tokens: u64,
+    pub streamed_characters: usize,
+    pub running_tool: Option<(String, String)>,
+    pub compacting: bool,
+    /// The history's length before the turn, to tell whether it added anything.
+    pub history_before: usize,
+    pub last_prompt: String,
+}
+
+/// The answer as it streams in: the unfinished line, the markdown state and the spacing.
+#[derive(Default)]
+pub struct Stream {
+    pub partial: String,
+    pub in_answer: bool,
+    pub held_blanks: usize,
+    pub markdown: Markdown,
+    pub previous: Option<Block>,
+    pub thinking: Option<Thinking>,
+}
+
+/// What the session used and cost, and how full the context is.
+pub struct Meter {
+    pub usage: Usage,
+    pub spend: Spend,
+    pub price: Option<Price>,
+    pub context: u64,
+    pub opened: Instant,
+}
+
+impl Default for Meter {
+    fn default() -> Self {
+        Self {
+            usage: Usage::default(),
+            spend: Spend::default(),
+            price: None,
+            context: 0,
+            opened: Instant::now(),
+        }
+    }
+}
+
+impl Meter {
+    /// How full the context is: a share of the window when it is known, else the token count.
+    pub fn context_label(&self, window: Option<u64>) -> String {
+        match window.filter(|window| *window > 0) {
+            Some(window) => format!("{}%", self.context * 100 / window),
+            None => crate::render::thousands(self.context),
+        }
+    }
+}
+
+/// The model in use and what is known about it.
+#[derive(Default)]
+pub struct Model {
+    pub name: String,
+    pub window: Option<u64>,
+    pub sees_images: Option<bool>,
+    pub compact_at: Option<f64>,
+    /// The numbered list `/model` showed last, for `/model N`.
+    pub choices: Vec<String>,
+}
+
+/// What runs beside the conversation and outlives a turn.
+pub struct Services {
+    pub skills: Arc<Skills>,
+    /// Set while another program has the terminal, so the key reader leaves it alone.
+    pub keys_paused: Arc<AtomicBool>,
+    pub requests: RequestGate,
+    pub mcp: crate::mcp::Mcp,
+    /// The media backends, shared with the turn thread.
+    pub media: crate::setup::MediaSlot,
+    /// What a long tool is doing now, written by the tool.
+    pub progress: Arc<Mutex<String>>,
+    /// Commands the model started in the background; they stop when wick leaves.
+    pub jobs: Arc<Jobs>,
+    pub remote: Option<crate::remote::Remote>,
+    /// News of a newer wick.
+    pub update: Option<String>,
+}
+
+/// The list above the input: the picked line, the text it was closed at, the project's files.
+#[derive(Default)]
+pub struct Completion {
+    pub index: usize,
+    pub closed_at: Option<String>,
+    pub files: Vec<String>,
+}
+
+/// What the interface remembers to explain the next question or the input.
+#[derive(Debug, Default)]
+pub struct Hints {
+    /// Why the sandbox stopped the last command, for the question to run it without.
+    pub sandbox_reason: Option<String>,
+    /// `/undo` put the prompt back in the input; a line says so until the input is emptied.
+    pub undone_prompt: bool,
+    /// An `agent` call runs: its line is shown and the calls it makes go under it.
+    pub subagent: bool,
+    /// The model answered in plan mode: Enter on an empty input carries the plan out.
+    pub plan_offer: bool,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_context_reads_as_a_share_only_when_the_window_is_known() {
+        let meter = Meter {
+            context: 32_768,
+            ..Meter::default()
+        };
+        assert_eq!(meter.context_label(Some(131_072)), "25%");
+        assert_eq!(meter.context_label(Some(0)), "32.8k");
+        assert_eq!(meter.context_label(None), "32.8k");
+    }
+}

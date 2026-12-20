@@ -23,14 +23,24 @@ impl Reader {
 
 impl ToolRunner for Reader {
     fn run(&self, name: &str, arguments: &Value) -> ToolReply {
-        if name.starts_with(PREFIX) {
-            return self.servers.call(name, arguments, &self.tools);
-        }
-        let output = wick_tools::run(name, arguments, &self.tools);
-        ToolReply {
-            text: output.text,
-            is_error: output.is_error,
-            images: output.images,
-        }
+        run_tool(name, arguments, &self.tools, &self.servers)
+    }
+}
+
+/// Runs a built-in tool, or passes an MCP tool to its server.
+pub fn run_tool(
+    name: &str,
+    arguments: &Value,
+    tools: &ToolContext,
+    servers: &Servers,
+) -> ToolReply {
+    if name.starts_with(PREFIX) {
+        return servers.call(name, arguments, tools);
+    }
+    let output = wick_tools::run(name, arguments, tools);
+    ToolReply {
+        text: output.text,
+        is_error: output.is_error,
+        images: output.images,
     }
 }

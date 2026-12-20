@@ -8,7 +8,7 @@ use super::Interface;
 
 /// Lists every skill with where it lives, then what went wrong while looking for them.
 pub fn list(interface: &mut Interface) {
-    let skills = std::sync::Arc::clone(&interface.skills);
+    let skills = std::sync::Arc::clone(&interface.services.skills);
     if skills.list.is_empty() {
         interface.say(
             "no skills; put folders with a SKILL.md in .agents/skills here or in ~/.agents/skills, \
@@ -21,7 +21,7 @@ pub fn list(interface: &mut Interface) {
         interface.say(&format!(
             "{}  {}",
             usage.trim_end(),
-            short(&skill.description)
+            crate::text::one_line(&skill.description, 80)
         ));
         interface.say(&format!("    {}", details(skill)));
     }
@@ -33,10 +33,11 @@ pub fn list(interface: &mut Interface) {
 
 /// Starts the skill a line `/name arguments` names; false when no such skill can be started.
 pub fn start(interface: &mut Interface, line: &str) -> bool {
-    match interface.skills.user_note(line) {
+    match interface.services.skills.user_note(line) {
         None => false,
         Some(Ok(note)) => {
             let started = interface
+                .services
                 .skills
                 .started_by(line)
                 .map(|skill| skill.name.clone());
@@ -72,13 +73,4 @@ fn details(skill: &Skill) -> String {
         let _ = write!(text, " · allows {}", skill.allowed_tools.join(", "));
     }
     text
-}
-
-fn short(description: &str) -> String {
-    let line = description.split_whitespace().collect::<Vec<_>>().join(" ");
-    if line.chars().count() <= 80 {
-        return line;
-    }
-    let cut: String = line.chars().take(79).collect();
-    format!("{}…", cut.trim_end())
 }

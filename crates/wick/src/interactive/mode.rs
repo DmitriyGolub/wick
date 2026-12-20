@@ -14,19 +14,21 @@ const CARRY_OUT_MODE: &str = "auto-edit";
 impl Interface {
     /// `/plan`: into plan mode, or back to the mode used before it.
     pub(super) fn toggle_plan(&mut self) {
-        let next = if self.mode == "plan" {
+        let next = if self.modes.current == "plan" {
             std::mem::take(&mut self.modes.before_plan)
         } else {
-            self.mode.clone_into(&mut self.modes.before_plan);
             "plan".to_owned()
         };
         self.set_mode(if next.is_empty() { "ask".into() } else { next });
     }
 
-    /// `/mode` shows the mode, `/mode NAME` switches to it; plan remembers the mode before it.
+    /// `/mode` shows the mode, `/mode NAME` switches to it.
     pub(super) fn mode_command(&mut self, wanted: Option<&str>) {
         let Some(wanted) = wanted else {
-            let text = format!("mode is {} · /mode ask, auto-edit, plan or yolo", self.mode);
+            let text = format!(
+                "mode is {} · /mode ask, auto-edit, plan or yolo",
+                self.modes.current
+            );
             self.say(&text);
             return;
         };
@@ -36,9 +38,6 @@ impl Interface {
             ));
             return;
         }
-        if wanted == "plan" && self.mode != "plan" {
-            self.mode.clone_into(&mut self.modes.before_plan);
-        }
         self.set_mode(wanted.to_owned());
     }
 
@@ -46,7 +45,7 @@ impl Interface {
     /// and asks the model to carry the plan out.
     pub(super) fn carry_out_plan(&mut self) {
         self.hints.plan_offer = false;
-        if self.mode == "plan" {
+        if self.modes.current == "plan" {
             self.modes.before_plan.clear();
             self.set_mode(CARRY_OUT_MODE.to_owned());
         }
@@ -55,10 +54,10 @@ impl Interface {
 
     /// The line under a plan that says what Enter does.
     pub(super) fn plan_offer_line(&self) -> Option<String> {
-        if !self.hints.plan_offer || !self.editor.is_empty() || self.turn_started.is_some() {
+        if !self.hints.plan_offer || !self.editor.is_empty() || self.turn.started.is_some() {
             return None;
         }
-        let mode = carry_out_mode(&self.mode);
+        let mode = carry_out_mode(&self.modes.current);
         Some(format!(
             "Enter: carry out this plan in {mode} · Shift+Tab: other mode · keep typing to refine"
         ))
@@ -66,14 +65,12 @@ impl Interface {
 
     /// Shift+Tab: ask → auto-edit → plan → ask.
     pub(super) fn cycle_mode(&mut self) {
-        let position = CYCLE.iter().position(|mode| *mode == self.mode);
+        let position = CYCLE.iter().position(|mode| *mode == self.modes.current);
         let next = position.map_or(CYCLE[0], |index| CYCLE[(index + 1) % CYCLE.len()]);
-        if next == "plan" {
-            self.mode.clone_into(&mut self.modes.before_plan);
-        }
         self.set_mode(next.to_owned());
     }
 
+    /// Switches the agent to `mode`; going into plan remembers the mode to go back to.
     pub(super) fn set_mode(&mut self, mode: String) {
         let Some(session) = self.session.as_mut() else {
             self.say("wait for the turn to end");
@@ -83,19 +80,23 @@ impl Interface {
             return;
         };
         session.agent.permissions.mode = parsed;
-        self.mode = mode;
+        if parsed == Mode::Plan && self.modes.current != "plan" {
+            self.modes.before_plan = std::mem::replace(&mut self.modes.current, mode);
+        } else {
+            self.modes.current = mode;
+        }
         if parsed == Mode::Plan {
             self.say(
                 "plan mode: wick reads and plans, changes nothing · /plan or Shift+Tab leaves it",
             );
         } else {
-            self.say(&format!("mode is now {}", self.mode));
+            self.say(&format!("mode is now {}", self.modes.current));
         }
     }
 
     /// The note to put before the prompt when the model does not yet know the current mode.
     pub(super) fn mode_note(&self, history: &[Message]) -> Option<&'static str> {
-        let planning = self.mode == "plan";
+        let planning = self.modes.current == "plan";
         (planning != plan_told(history)).then_some(if planning { PLAN_ON } else { PLAN_OFF })
     }
 }

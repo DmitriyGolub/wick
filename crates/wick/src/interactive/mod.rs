@@ -3,6 +3,7 @@
 mod assist;
 mod clipboard;
 mod commands;
+mod compaction;
 mod completion;
 mod diff;
 mod editor;
@@ -15,150 +16,76 @@ mod preview;
 mod remote;
 mod replay;
 mod screen;
-mod settings;
+mod sessions;
 mod share;
 mod skills;
+mod state;
 mod status;
 mod terminal;
 mod transcript;
 mod turns;
+mod undo;
 mod view;
+mod working;
 
 use std::process::ExitCode;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
-use std::time::{Duration, Instant};
-
-use wick_agent::Agent;
-use wick_agent::bus::Answer;
-use wick_tools::Skills;
-use wick_wire::Usage;
+use std::time::Duration;
 
 use crate::cli::Options;
 use crate::style::{Color, Painter};
 use editor::Editor;
 use host::{Message, Session};
 use screen::Screen;
+use state::{
+    Approval, Block, Completion, Hints, Meter, Model, Modes, Services, Stream, Thinking, Turn,
+};
 
 const TICK: Duration = Duration::from_millis(100);
 const KEY_POLL: Duration = Duration::from_millis(50);
 
-/// A question from the agent that waits for a key.
-struct Approval {
-    reply: Sender<Answer>,
-    tool: String,
-    summary: String,
-    preview: preview::Preview,
-    asking_reason: bool,
-}
-
-/// What the last lines in the scrollback were, to space the next ones.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Block {
-    Prompt,
-    Answer,
-    Work,
-}
-
-/// Modes to go back to: the one before `/plan`, and the one before a `/review` turn.
-#[derive(Default)]
-struct Modes {
-    before_plan: String,
-    after_review: Option<wick_agent::permissions::Mode>,
-}
-
-/// The thought the model is having now: when it began and its last words.
-struct Thinking {
-    started: Instant,
-    tail: String,
-}
-
 /// What is on screen and what the user is doing right now.
 struct Interface {
     screen: Screen,
+    /// The project folder the session works in.
+    root: std::path::PathBuf,
     painter: Painter,
     editor: Editor,
+    completion: Completion,
     session: Option<Box<Session>>,
-    cancel: Arc<AtomicBool>,
     sender: Sender<Message>,
-    skills: Arc<Skills>,
-    model: String,
-    mode: String,
+    model: Model,
     modes: Modes,
-    finished: Vec<String>,
-    partial: String,
-    in_answer: bool,
-    held_blanks: usize,
-    markdown: crate::markdown::Markdown,
-    previous: Option<Block>,
-    thinking: Option<Thinking>,
-    turn_started: Option<Instant>,
-    turns: usize,
-    turn_tokens: u64,
-    streamed_characters: usize,
-    running_tool: Option<(String, String)>,
-    approval: Option<Approval>,
-    usage: Usage,
-    spend: crate::pricing::Spend,
-    price: Option<crate::pricing::Price>,
-    context: u64,
-    update: Option<String>,
-    opened: Instant,
-    confirm: Option<commands::Confirm>,
-    model_choices: Vec<String>,
-    compacting: bool,
-    queued: Vec<String>,
-    completion_index: usize,
-    completion_closed_at: Option<String>,
-    images: Vec<wick_wire::BlobRef>,
-    history_before_turn: usize,
-    last_prompt: String,
-    window: Option<u64>,
-    sees_images: Option<bool>,
-    compact_at: Option<f64>,
-    keys_paused: Arc<AtomicBool>,
-    requests: wick_wire::RequestGate,
-    mcp: crate::mcp::Mcp,
-    /// The media backends and what a running generation is doing, shared with the turn thread.
-    media: crate::run::MediaSlot,
-    progress: Arc<std::sync::Mutex<String>>,
-    /// Commands the model started in the background; they stop when wick leaves.
-    jobs: Arc<wick_tools::Jobs>,
-    remote: Option<crate::remote::Remote>,
-    quit: bool,
-    pending: Option<keys::Pending>,
-    mention_files: Vec<String>,
-    title: &'static str,
-    shell_notes: Vec<String>,
-    exit_status: u8,
+    turn: Turn,
+    stream: Stream,
+    meter: Meter,
+    services: Services,
     hints: Hints,
-}
-
-/// What the interface remembers to explain the next question or the input.
-#[derive(Debug, Default)]
-struct Hints {
-    /// Why the sandbox stopped the last command, for the question to run it without.
-    sandbox_reason: Option<String>,
-    /// `/undo` put the prompt back in the input; a line says so until the input is emptied.
-    undone_prompt: bool,
-    /// An `agent` call runs: its line is shown and the calls it makes go under it.
-    subagent: bool,
-    /// The model answered in plan mode: Enter on an empty input carries the plan out.
-    plan_offer: bool,
+    finished: Vec<String>,
+    approval: Option<Approval>,
+    confirm: Option<undo::Confirm>,
+    queued: Vec<String>,
+    images: Vec<wick_wire::BlobRef>,
+    shell_notes: Vec<String>,
+    pending: Option<keys::Pending>,
+    title: &'static str,
+    quit: bool,
+    exit_status: u8,
 }
 
 pub fn run(options: &Options) -> ExitCode {
-    let (agent, skills, mcp, media) = match crate::run::prepare(options, true) {
-        Ok(prepared) => prepared,
+    let setup = match crate::setup::prepare(options, true) {
+        Ok(setup) => setup,
         Err(message) => {
             eprintln!("wick: {message}");
             return ExitCode::from(2);
         }
     };
-    crate::welcome::show(true, options.model.as_deref());
+    crate::welcome::show(true, Some(&setup.model_line));
     let (sender, receiver) = channel();
-    let mut interface = Interface::new(agent, skills, mcp, media, sender.clone());
+    let mut interface = Interface::new(setup, sender.clone());
     if !terminal::enter() {
         eprintln!("wick: this terminal does not support the interface; use wick -p");
         return ExitCode::from(2);
@@ -172,7 +99,7 @@ pub fn run(options: &Options) -> ExitCode {
     crate::update::check_in_background(move |text| {
         let _ = news.send(Message::Update(text));
     });
-    read_keys(sender, Arc::clone(&interface.keys_paused));
+    read_keys(sender, Arc::clone(&interface.services.keys_paused));
     models::detect_window(&mut interface);
     if interface
         .session
@@ -181,7 +108,7 @@ pub fn run(options: &Options) -> ExitCode {
     {
         interface.replay();
     } else if options.resume == Some(crate::cli::Resume::Choose(None)) {
-        commands::list_sessions(&mut interface);
+        sessions::list_sessions(&mut interface);
     }
     if options.remote {
         remote::start(&mut interface);
@@ -194,8 +121,8 @@ pub fn run(options: &Options) -> ExitCode {
     remote::close(&mut interface);
     interface.screen.close();
     terminal::leave();
-    interface.mcp.servers.shutdown();
-    interface.jobs.kill_all();
+    interface.services.mcp.servers.shutdown();
+    interface.services.jobs.kill_all();
     interface.goodbye();
     ExitCode::from(interface.exit_status)
 }
@@ -231,80 +158,58 @@ fn read_keys(sender: Sender<Message>, paused: Arc<AtomicBool>) {
     });
 }
 
-fn tool_context(
-    agent: &Agent,
-    media: &crate::run::MediaSlot,
-    skills: &Arc<Skills>,
-) -> Arc<wick_tools::ToolContext> {
-    Arc::new(crate::run::tool_context(agent, Arc::clone(media)).with_skills(Arc::clone(skills)))
-}
-
 impl Interface {
-    fn new(
-        agent: Agent,
-        skills: Arc<Skills>,
-        mcp: crate::mcp::Mcp,
-        media: crate::run::MediaSlot,
-        sender: Sender<Message>,
-    ) -> Self {
-        let tools = tool_context(&agent, &media, &skills);
-        let requests = agent.client.gate().clone();
-        Self {
-            screen: Screen::new(),
-            painter: Painter::for_stdout(),
-            editor: Editor::with_history(crate::paths::Paths::detect().input_history(&agent.root)),
-            cancel: Arc::clone(&agent.cancel),
-            model: agent.target.model.clone(),
-            mode: agent.permissions.mode.name().into(),
-            modes: Modes::default(),
+    fn new(setup: crate::setup::Setup, sender: Sender<Message>) -> Self {
+        let crate::setup::Setup {
+            agent, tools, mcp, ..
+        } = setup;
+        let tools = Arc::new(tools);
+        let mcp_servers = mcp.servers.clone();
+        let services = Services {
+            skills: Arc::clone(&tools.skills),
+            keys_paused: Arc::new(AtomicBool::new(false)),
+            requests: agent.client.gate().clone(),
+            mcp,
+            media: Arc::clone(&tools.media),
             progress: Arc::clone(&tools.progress),
             jobs: Arc::clone(&tools.jobs),
-            session: Some(Session::start(agent, tools, mcp.servers.clone())),
-            sender,
-            skills,
-            finished: Vec::new(),
-            partial: String::new(),
-            in_answer: false,
-            held_blanks: 0,
-            markdown: crate::markdown::Markdown::default(),
-            previous: None,
-            thinking: None,
-            turn_started: None,
-            turns: 0,
-            turn_tokens: 0,
-            streamed_characters: 0,
-            running_tool: None,
-            approval: None,
-            usage: Usage::default(),
-            spend: crate::pricing::Spend::default(),
-            price: None,
-            context: 0,
-            update: None,
-            opened: Instant::now(),
-            confirm: None,
-            model_choices: Vec::new(),
-            compacting: false,
-            queued: Vec::new(),
-            completion_index: 0,
-            completion_closed_at: None,
-            images: Vec::new(),
-            history_before_turn: 0,
-            last_prompt: String::new(),
-            window: None,
-            sees_images: None,
-            compact_at: None,
-            keys_paused: Arc::new(AtomicBool::new(false)),
-            requests,
-            mcp,
-            media,
             remote: None,
-            quit: false,
-            pending: None,
-            mention_files: Vec::new(),
-            title: "",
-            shell_notes: Vec::new(),
-            exit_status: 0,
+            update: None,
+        };
+        Self {
+            screen: Screen::new(),
+            root: agent.root.clone(),
+            painter: Painter::for_stdout(),
+            editor: Editor::with_history(crate::paths::Paths::detect().input_history(&agent.root)),
+            completion: Completion::default(),
+            model: Model {
+                name: agent.target.model.clone(),
+                ..Model::default()
+            },
+            modes: Modes {
+                current: agent.permissions.mode.name().into(),
+                ..Modes::default()
+            },
+            turn: Turn {
+                cancel: Arc::clone(&agent.cancel),
+                ..Turn::default()
+            },
+            stream: Stream::default(),
+            meter: Meter::default(),
+            services,
             hints: Hints::default(),
+            session: Some(Session::start(agent, tools, mcp_servers)),
+            sender,
+            finished: Vec::new(),
+            approval: None,
+            confirm: None,
+            queued: Vec::new(),
+            images: Vec::new(),
+            shell_notes: Vec::new(),
+            pending: None,
+            title: "",
+            quit: false,
+            exit_status: 0,
         }
     }
 
@@ -327,25 +232,19 @@ impl Interface {
         match message {
             Message::Input(event) => keys::handle(self, &event),
             Message::Agent(event) => self.agent_event(event),
-            Message::ToolDone {
-                summary,
-                name,
-                output,
-                is_error,
-                change,
-            } => self.tool_done(summary, &name, &output, is_error, change.as_ref()),
-            Message::Update(text) => self.update = Some(text),
+            Message::ToolDone(result) => self.tool_done(result),
+            Message::Update(text) => self.services.update = Some(text),
             Message::Models(found) => models::answered(self, found),
             Message::Signal(signal) => {
-                self.cancel.store(true, Ordering::Relaxed);
+                self.turn.cancel.store(true, Ordering::Relaxed);
                 self.exit_status = u8::try_from(128 + signal).unwrap_or(1);
                 self.quit = true;
             }
             Message::Model(facts) => {
-                self.window = facts.window.or(self.window);
-                self.sees_images = facts.sees_images;
+                self.model.window = facts.window.or(self.model.window);
+                self.model.sees_images = facts.sees_images;
             }
-            Message::Price(price) => self.price = price,
+            Message::Price(price) => self.meter.price = price,
             Message::Approve {
                 tool,
                 summary,
@@ -378,7 +277,7 @@ impl Interface {
     fn redraw(&mut self) {
         let title = if self.approval.is_some() || self.confirm.is_some() {
             "wick · waiting for approval"
-        } else if self.turn_started.is_some() || self.compacting {
+        } else if self.turn.started.is_some() || self.turn.compacting {
             "wick · working"
         } else {
             "wick · idle"

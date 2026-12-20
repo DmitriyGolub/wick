@@ -19,8 +19,9 @@ mod providers;
 mod reader;
 mod remote;
 mod render;
-mod run;
+mod setup;
 mod style;
+mod text;
 mod trust;
 mod update;
 mod welcome;
@@ -39,7 +40,7 @@ fn main() -> ExitCode {
             if options.opening.is_some() && !has_interface {
                 cleanup::in_background();
                 options.prompt = options.opening.take();
-                return run::print_mode(&options);
+                return print::print_mode(&options);
             }
             if let Some(problem) = no_interface() {
                 return print::fail(
@@ -60,7 +61,7 @@ fn main() -> ExitCode {
         Ok(Command::Logout(provider)) => return auth::logout(&provider),
         Ok(Command::Run(options)) => {
             cleanup::in_background();
-            return run::print_mode(&options);
+            return print::print_mode(&options);
         }
         Err(message) => {
             let json = arguments.iter().any(|word| word == "--json");

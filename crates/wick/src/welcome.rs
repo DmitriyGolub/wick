@@ -1,11 +1,12 @@
 use std::path::Path;
 
-use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
+use unicode_width::UnicodeWidthStr;
 use wick_wire::Client;
 
 use crate::config;
 use crate::paths::Paths;
 use crate::style::{Color, Painter};
+use crate::text::{cut, cut_front};
 
 /// The mascot as pixels, two per terminal row: `o` and `a` flame, `l` leaf, `s` stem.
 const MASCOT: [&str; 10] = [
@@ -28,7 +29,7 @@ const HINT_COLUMN: usize = 24;
 
 /// The start screen for `wick` without a prompt: mascot, where it is, which model it would use.
 /// Every line fits the terminal; on a narrow one the mascot goes and the hints break in two.
-pub fn show(interactive: bool, chosen: Option<&str>) {
+pub fn show(interactive: bool, model: Option<&str>) {
     let painter = Painter::for_stdout();
     let width = crossterm::terminal::size().map_or(80, |(columns, _)| usize::from(columns));
     let root = std::env::current_dir().unwrap_or_default();
@@ -50,7 +51,10 @@ pub fn show(interactive: bool, chosen: Option<&str>) {
         format!(
             "{}  {}",
             painter.paint(Color::Dim, "model  "),
-            cut(&model_line(chosen), room.saturating_sub(9))
+            cut(
+                &model.map_or_else(model_line, str::to_owned),
+                room.saturating_sub(9),
+            )
         ),
     ];
     println!();
@@ -118,29 +122,6 @@ fn hint(painter: Painter, width: usize, command: &str, what: &str) {
     );
 }
 
-/// The end of `text` in `room` columns, for paths, whose last folders say the most.
-fn cut_front(text: &str, room: usize) -> String {
-    let reversed: String = text.chars().rev().collect();
-    cut(&reversed, room).chars().rev().collect()
-}
-
-/// `text` cut to `room` columns, an ellipsis marking the cut.
-fn cut(text: &str, room: usize) -> String {
-    if UnicodeWidthStr::width(text) <= room {
-        return text.to_owned();
-    }
-    let mut used = 0;
-    let mut kept = String::new();
-    for character in text.chars() {
-        used += UnicodeWidthChar::width(character).unwrap_or(0);
-        if used + 1 > room {
-            break;
-        }
-        kept.push(character);
-    }
-    kept + "…"
-}
-
 fn pixel_color(pixel: u8) -> Option<Color> {
     match pixel {
         b'o' => Some(Color::Flame),
@@ -167,14 +148,7 @@ fn mascot_row(painter: Painter, top: &str, bottom: &str) -> String {
 }
 
 fn project_line(root: &Path) -> String {
-    let home = std::env::var_os("HOME").map(std::path::PathBuf::from);
-    let shown = match home
-        .as_deref()
-        .and_then(|home| root.strip_prefix(home).ok())
-    {
-        Some(relative) => format!("~/{}", relative.display()),
-        None => root.display().to_string(),
-    };
+    let shown = crate::paths::shown(root);
     match git_branch(root) {
         Some(branch) => format!("{shown} · {branch}"),
         None => shown,
@@ -190,12 +164,9 @@ fn git_branch(root: &Path) -> Option<String> {
         .map(str::to_owned)
 }
 
-/// The model the session starts with: `-m`, the config, the last `/model` choice or a local
+/// The model a session would start with: the config, the last `/model` choice or a local
 /// server.
-fn model_line(chosen: Option<&str>) -> String {
-    if let Some(model) = chosen {
-        return format!("{model} · from -m");
-    }
+fn model_line() -> String {
     let paths = Paths::detect();
     let configured = config::load(&paths.config_file())
         .ok()
@@ -209,27 +180,9 @@ fn model_line(chosen: Option<&str>) -> String {
     match Client::new().find_local_server() {
         Some(server) => {
             let model = server.models.first().cloned().unwrap_or_default();
-            let port = server
-                .base_url
-                .rsplit(':')
-                .next()
-                .unwrap_or_default()
-                .trim_end_matches("/v1");
+            let port = crate::providers::port(&server.base_url);
             format!("{model} · local server on :{port}")
         }
         None => "none yet · start a local server or pass -m".into(),
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn cuts_to_the_room_with_an_ellipsis() {
-        assert_eq!(cut("short", 10), "short");
-        assert_eq!(cut("~/projects/wick", 8), "~/proje…");
-        assert_eq!(cut_front("~/projects/wick", 8), "…ts/wick");
-        assert_eq!(UnicodeWidthStr::width(cut("修复测试修复", 7).as_str()), 7);
     }
 }

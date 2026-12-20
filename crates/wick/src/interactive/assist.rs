@@ -6,6 +6,7 @@ use std::path::Path;
 use wick_agent::permissions::Mode;
 
 use super::Interface;
+use super::diff::git;
 
 const INIT_PROMPT: &str = include_str!("prompts/init.md");
 const REVIEW_PROMPT: &str = include_str!("prompts/review.md");
@@ -19,10 +20,8 @@ files. Start with `git status` and `git diff HEAD`, and read new files whole.";
 
 /// `/init`: the model studies the repository and writes AGENTS.md, or updates the one there.
 pub fn init(interface: &mut Interface) {
-    let Some(root) = root(interface) else {
-        return;
-    };
-    interface.send("/init", Some(init_prompt(&root)));
+    let prompt = init_prompt(&interface.root);
+    interface.send("/init", Some(prompt));
 }
 
 fn init_prompt(root: &Path) -> String {
@@ -41,10 +40,7 @@ fn init_prompt(root: &Path) -> String {
 /// `/review [BRANCH]`: a read-only turn that reviews the uncommitted changes, or the changes of
 /// this branch against BRANCH.
 pub fn review(interface: &mut Interface, branch: Option<&str>) {
-    let Some(root) = root(interface) else {
-        return;
-    };
-    let target = match review_target(&root, branch) {
+    let target = match review_target(&interface.root, branch) {
         Ok(target) => target,
         Err(problem) => {
             interface.say(&problem);
@@ -94,27 +90,6 @@ fn review_target(root: &Path, branch: Option<&str>) -> Result<String, String> {
         return Err("no uncommitted changes; /review BRANCH compares with a branch".into());
     }
     Ok(UNCOMMITTED.into())
-}
-
-fn git(root: &Path, arguments: &[&str]) -> Option<String> {
-    let output = std::process::Command::new("git")
-        .args(arguments)
-        .current_dir(root)
-        .stdin(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .output()
-        .ok()?;
-    output
-        .status
-        .success()
-        .then(|| String::from_utf8_lossy(&output.stdout).trim().to_owned())
-}
-
-fn root(interface: &Interface) -> Option<std::path::PathBuf> {
-    interface
-        .session
-        .as_ref()
-        .map(|session| session.agent.root.clone())
 }
 
 #[cfg(test)]

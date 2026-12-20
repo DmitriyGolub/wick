@@ -27,13 +27,19 @@ pub fn edit_in_editor(interface: &mut Interface) {
         interface.say("cannot write a temporary file for the editor");
         return;
     }
-    interface.keys_paused.store(true, Ordering::Relaxed);
+    interface
+        .services
+        .keys_paused
+        .store(true, Ordering::Relaxed);
     std::thread::sleep(KEY_READER_SETTLE);
     interface.screen.close();
     super::terminal::pause();
     let status = open(&editor, &file);
     super::terminal::resume();
-    interface.keys_paused.store(false, Ordering::Relaxed);
+    interface
+        .services
+        .keys_paused
+        .store(false, Ordering::Relaxed);
     match status {
         Ok(true) => {
             if let Ok(text) = std::fs::read_to_string(&file) {

@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 use crossterm::event::{Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use wick_agent::bus::Answer;
 
-use super::{Interface, commands};
+use super::{Interface, undo};
 
 /// How long a first Ctrl+C or Ctrl+D on empty input waits for the second one.
 pub const QUIT_WINDOW: Duration = Duration::from_secs(2);
@@ -39,7 +39,7 @@ fn answer_confirm(interface: &mut Interface, key: &KeyEvent) -> bool {
         return false;
     }
     let accepted = matches!(key.code, KeyCode::Char('y' | 'Y') | KeyCode::Enter);
-    commands::confirm(interface, accepted);
+    undo::confirm(interface, accepted);
     true
 }
 
@@ -113,7 +113,7 @@ fn command(interface: &mut Interface, key: &KeyEvent, pending: Option<Pending>) 
     let control = key.modifiers.contains(KeyModifiers::CONTROL);
     let alt = key.modifiers.contains(KeyModifiers::ALT);
     let shift = key.modifiers.contains(KeyModifiers::SHIFT);
-    let idle = interface.turn_started.is_none();
+    let idle = interface.turn.started.is_none();
     match key.code {
         KeyCode::Enter if shift || alt => interface.editor.insert("\n"),
         KeyCode::Enter if interface.editor.newline_after_backslash() => {}
@@ -173,7 +173,7 @@ fn edit_text(editor: &mut super::editor::Editor, key: &KeyEvent) {
 
 /// Stops a running turn, clears typed text, or on empty input leaves after a second press.
 fn control_c(interface: &mut Interface, pending: Option<Pending>) {
-    if interface.turn_started.is_some() {
+    if interface.turn.started.is_some() {
         interface.interrupt();
     } else if interface.editor.is_empty() {
         press_to_quit(interface, "Ctrl+C", pending);

@@ -6,74 +6,10 @@ use crossterm::event::{KeyCode, KeyEvent};
 use wick_tools::{Skill, SkillKind};
 
 use super::Interface;
+use crate::text::first_line;
 
-/// The `/` commands with their arguments and what they do; `/help` prints the same list.
-pub const COMMANDS: &[(&str, &str)] = &[
-    ("/new", "start a new conversation"),
-    ("/clear", "the same as /new"),
-    (
-        "/resume [N]",
-        "list earlier conversations here, or continue number N",
-    ),
-    (
-        "/undo [N]",
-        "take back the last turn, or N turns: messages and file changes",
-    ),
-    (
-        "/compact",
-        "fold older turns: keep the words, drop tool output",
-    ),
-    (
-        "/compact summary",
-        "let the model summarize the conversation instead",
-    ),
-    (
-        "/model [TEXT]",
-        "list the models, or switch to a number, a name or the one TEXT matches",
-    ),
-    ("/plan", "plan without changing anything; again to go back"),
-    (
-        "/mode [MODE]",
-        "show the mode, or switch to ask, auto-edit, plan or yolo",
-    ),
-    (
-        "/init",
-        "let the model study the project and write or update AGENTS.md",
-    ),
-    (
-        "/diff [N]",
-        "the files this conversation changed, or git's changes; N is a page",
-    ),
-    (
-        "/review [BRANCH]",
-        "review uncommitted changes, or the branch against BRANCH, read-only",
-    ),
-    (
-        "/effort [LEVEL]",
-        "how hard the model thinks: low, medium, high, off or default",
-    ),
-    (
-        "/status",
-        "model, provider, context, cost, cache, sandbox, MCP and the session",
-    ),
-    ("/copy", "copy the last answer to the clipboard"),
-    (
-        "/export [FILE]",
-        "save the conversation as Markdown, wick-ID.md by default",
-    ),
-    ("/rename NAME", "name this conversation in /resume"),
-    (
-        "/skills",
-        "the skills and commands found here and in your home folder",
-    ),
-    (
-        "/remote [off]",
-        "drive this session from Telegram; off stops it",
-    ),
-    ("/help", "keys and commands"),
-    ("/quit", "leave (Ctrl+D also works)"),
-];
 const SHOWN: usize = 8;
+const HINT_WIDTH: usize = 60;
 /// Files read for `@` mentions, so a huge tree does not stall the input.
 const MENTION_FILES: usize = 20_000;
 
@@ -87,23 +23,24 @@ impl Interface {
     /// What the list shows now: empty unless the input is one `/word` and the list is open.
     pub(super) fn choices(&self) -> Vec<Choice> {
         let typed = self.editor.text();
-        if self.completion_closed_at.as_deref() == Some(typed.as_str()) {
+        if self.completion.closed_at.as_deref() == Some(typed.as_str()) {
             return Vec::new();
         }
         if let Some(query) = self.editor.word_before_cursor().strip_prefix('@') {
-            return mentions(&self.mention_files, query);
+            return mentions(&self.completion.files, query);
         }
         if !typed.starts_with('/')
             || typed.contains(char::is_whitespace)
-            || self.completion_closed_at.as_deref() == Some(typed.as_str())
+            || self.completion.closed_at.as_deref() == Some(typed.as_str())
         {
             return Vec::new();
         }
-        let commands = COMMANDS.iter().map(|(usage, hint)| Choice {
-            name: usage.split(' ').next().unwrap_or(usage).to_owned(),
-            hint: (*hint).to_owned(),
+        let commands = super::commands::COMMANDS.iter().map(|command| Choice {
+            name: command.name.to_owned(),
+            hint: command.help.to_owned(),
         });
         let skills = self
+            .services
             .skills
             .list
             .iter()
@@ -133,16 +70,16 @@ impl Interface {
         if choices.is_empty() {
             return false;
         }
-        let selected = self.completion_index.min(choices.len() - 1);
+        let selected = self.completion.index.min(choices.len() - 1);
         match key.code {
             KeyCode::Up => {
-                self.completion_index = selected.checked_sub(1).unwrap_or(choices.len() - 1);
+                self.completion.index = selected.checked_sub(1).unwrap_or(choices.len() - 1);
             }
-            KeyCode::Down => self.completion_index = (selected + 1) % choices.len(),
+            KeyCode::Down => self.completion.index = (selected + 1) % choices.len(),
             KeyCode::Tab | KeyCode::Enter if choices[selected].name.starts_with('@') => {
                 let path = format!("{} ", choices[selected].name);
                 self.editor.replace_word_before_cursor(&path);
-                self.completion_index = 0;
+                self.completion.index = 0;
             }
             KeyCode::Tab => self.take_choice(&choices[selected].name, " "),
             KeyCode::Enter => {
@@ -151,7 +88,7 @@ impl Interface {
                 }
                 self.submit();
             }
-            KeyCode::Esc => self.completion_closed_at = Some(self.editor.text()),
+            KeyCode::Esc => self.completion.closed_at = Some(self.editor.text()),
             _ => return false,
         }
         true
@@ -160,21 +97,15 @@ impl Interface {
     /// Reads the project's files when an `@` word starts, for the list to match against.
     pub(super) fn refresh_mentions(&mut self) {
         let word = self.editor.word_before_cursor();
-        if word == "@" || (word.starts_with('@') && self.mention_files.is_empty()) {
-            let root = self
-                .session
-                .as_ref()
-                .map(|session| session.agent.root.clone())
-                .or_else(|| std::env::current_dir().ok())
-                .unwrap_or_default();
-            self.mention_files = wick_tools::project_files(&root, MENTION_FILES);
+        if word == "@" || (word.starts_with('@') && self.completion.files.is_empty()) {
+            self.completion.files = wick_tools::project_files(&self.root, MENTION_FILES);
         }
     }
 
     fn take_choice(&mut self, name: &str, after: &str) {
         self.editor.clear();
         self.editor.insert(&format!("{name}{after}"));
-        self.completion_index = 0;
+        self.completion.index = 0;
     }
 }
 
@@ -224,17 +155,11 @@ fn skill_hint(skill: &Skill) -> String {
         SkillKind::Command => "command",
     };
     match &skill.argument_hint {
-        Some(hint) => format!("{kind} {hint} · {}", first_line(&skill.description)),
-        None => format!("{kind} · {}", first_line(&skill.description)),
-    }
-}
-
-fn first_line(text: &str) -> String {
-    let line = text.lines().next().unwrap_or_default();
-    if line.chars().count() > 60 {
-        line.chars().take(59).collect::<String>() + "…"
-    } else {
-        line.to_owned()
+        Some(hint) => format!(
+            "{kind} {hint} · {}",
+            first_line(&skill.description, HINT_WIDTH)
+        ),
+        None => format!("{kind} · {}", first_line(&skill.description, HINT_WIDTH)),
     }
 }
 

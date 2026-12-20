@@ -16,7 +16,7 @@ pub fn show(interface: &mut Interface, page: Option<&str>) {
     let Some(session) = interface.session.as_ref() else {
         return;
     };
-    let root = session.agent.root.clone();
+    let root = interface.root.clone();
     let (title, patch) = if let Some(patch) = session.checkpoints.session_diff() {
         ("changes in this conversation", patch)
     } else if let Some(patch) = git_changes(&root) {
@@ -94,7 +94,8 @@ fn git_changes(root: &Path) -> Option<String> {
     Some(patch)
 }
 
-fn git(root: &Path, arguments: &[&str]) -> Option<String> {
+/// What `git` printed, or nothing when it failed or is not there.
+pub fn git(root: &Path, arguments: &[&str]) -> Option<String> {
     let output = std::process::Command::new("git")
         .args(["-c", "core.quotepath=false"])
         .args(arguments)

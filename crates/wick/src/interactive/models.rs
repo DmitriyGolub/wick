@@ -29,7 +29,7 @@ type Listing = (String, Vec<ModelEntry>);
 pub fn command(interface: &mut Interface, wanted: Option<&str>) {
     let chosen = wanted
         .and_then(|wanted| wanted.parse::<usize>().ok())
-        .and_then(|number| interface.model_choices.get(number.wrapping_sub(1)).cloned());
+        .and_then(|number| interface.model.choices.get(number.wrapping_sub(1)).cloned());
     if let Some(name) = chosen {
         switch(interface, &name);
         return;
@@ -44,7 +44,7 @@ pub fn command(interface: &mut Interface, wanted: Option<&str>) {
     let filter = wanted.map(str::to_owned);
     interface.say("asking the providers for their models…");
     std::thread::spawn(move || {
-        let config = crate::config::load(&Paths::detect().config_file()).unwrap_or_default();
+        let config = crate::config::load_or_default();
         let mut reachable = crate::providers::reachable(&config);
         if !reachable
             .iter()
@@ -216,7 +216,7 @@ pub fn answered(interface: &mut Interface, found: Found) {
     for line in &found.lines {
         interface.say(line);
     }
-    interface.model_choices = found.choices;
+    interface.model.choices = found.choices;
 }
 
 /// Switches to `provider/model`; a provider wick has no settings for keeps the current server.
@@ -225,7 +225,7 @@ fn switch(interface: &mut Interface, name: &str) {
         interface.say("wait for the turn to end");
         return;
     };
-    let config = crate::config::load(&Paths::detect().config_file()).unwrap_or_default();
+    let config = crate::config::load_or_default();
     let provider = name.split('/').next().unwrap_or_default();
     session.agent.cache.expect("the model was switched");
     if crate::providers::is_known(provider, &config) {
@@ -246,8 +246,8 @@ fn switch(interface: &mut Interface, name: &str) {
     }
     let target = &session.agent.target;
     remember(&config, &target.endpoint.provider, &target.model);
-    interface.model.clone_from(&session.agent.target.model);
-    interface.say(&format!("model is now {}", interface.model));
+    interface.model.name.clone_from(&session.agent.target.model);
+    interface.say(&format!("model is now {}", interface.model.name));
     detect_window(interface);
 }
 
@@ -261,29 +261,24 @@ fn remember(config: &Config, provider: &str, model: &str) {
 /// Learns the model's context size, from the config, the server or the family, and whether it
 /// takes images; the server is asked in the background.
 pub fn detect_window(interface: &mut Interface) {
-    let config = crate::config::load(&Paths::detect().config_file()).unwrap_or_default();
-    interface.compact_at = config.limits.compact_at;
-    interface.sees_images = None;
+    let config = crate::config::load_or_default();
+    interface.model.compact_at = config.limits.compact_at;
+    interface.model.sees_images = None;
     let Some(session) = interface.session.as_ref() else {
         return;
     };
     let target = session.agent.target.clone();
-    interface.window = crate::providers::context_window(&config, &target, None);
+    interface.model.window = crate::providers::context_window(&config, &target, None);
     let client = session.agent.client.clone();
     let sender = interface.sender.clone();
-    interface.price = None;
-    let asker = (
-        client.clone(),
-        sender.clone(),
-        target.clone(),
-        config.clone(),
-    );
+    interface.meter.price = None;
+    let (price_client, price_sender) = (client.clone(), sender.clone());
+    let (price_target, price_config) = (target.clone(), config.clone());
     std::thread::spawn(move || {
-        let price = crate::pricing::find_price(&client, &target, &config);
-        let _ = sender.send(host::Message::Price(price));
+        let price = crate::pricing::find_price(&price_client, &price_target, &price_config);
+        let _ = price_sender.send(host::Message::Price(price));
     });
     std::thread::spawn(move || {
-        let (client, sender, target, config) = asker;
         let endpoint = &target.endpoint;
         let mut facts = client.model_facts(
             &endpoint.base_url,
