@@ -29,6 +29,7 @@ pub enum Message {
         lines: Vec<String>,
         choices: Vec<String>,
     },
+    Price(Option<crate::pricing::Price>),
     Approve {
         tool: String,
         summary: String,

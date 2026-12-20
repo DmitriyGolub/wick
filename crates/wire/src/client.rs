@@ -11,11 +11,14 @@ use ureq::Agent;
 use ureq::tls::{RootCerts, TlsConfig, TlsProvider};
 
 use crate::chat::ChunkDecoder;
+use crate::errors::{network_error, retry_after_ms, status_error, transient};
 use crate::sse::read_events;
 use crate::{StopReason, StreamEvent, WireError};
 
 #[derive(Debug, Clone)]
 pub struct Endpoint {
+    /// The provider's name for messages, such as `openrouter`.
+    pub provider: String,
     pub base_url: String,
     pub api_key: Option<String>,
     pub idle_timeout: Duration,
@@ -98,12 +101,19 @@ fn run_chat(
     }
     let response = request
         .send(body.to_string())
-        .map_err(|error| network_error(&error, &endpoint.base_url))?;
+        .map_err(|error| network_error(&endpoint.provider, &endpoint.base_url, &error))?;
     let status = response.status().as_u16();
     if status >= 400 {
         let retry_after = retry_after_ms(response.headers());
         let text = response.into_body().read_to_string().unwrap_or_default();
-        return Err(status_error(status, &text, retry_after));
+        let model = body["model"].as_str().unwrap_or_default();
+        return Err(status_error(
+            status,
+            &text,
+            retry_after,
+            &endpoint.provider,
+            model,
+        ));
     }
     let reader = BufReader::new(response.into_body().into_reader());
     let mut decoder = ChunkDecoder::default();
@@ -135,82 +145,5 @@ fn run_chat(
     Ok(())
 }
 
-fn transient(message: String, retry_after_ms: Option<u64>) -> WireError {
-    WireError::Transient {
-        message,
-        retry_after_ms,
-    }
-}
-
-/// A refused connection means nothing listens there: waiting will not help, so it is not
-/// retried, and the message names the address.
-fn network_error(error: &ureq::Error, base_url: &str) -> WireError {
-    let text = error.to_string();
-    if text.to_ascii_lowercase().contains("connection refused") {
-        return permanent(
-            format!("nothing answers at {base_url}"),
-            "start the model server, or pick another model with /model",
-        );
-    }
-    transient(format!("network ({base_url}): {text}"), None)
-}
-
-fn retry_after_ms(headers: &ureq::http::HeaderMap) -> Option<u64> {
-    let seconds: u64 = headers
-        .get("retry-after")?
-        .to_str()
-        .ok()?
-        .trim()
-        .parse()
-        .ok()?;
-    Some(seconds.saturating_mul(1000))
-}
-
-fn status_error(status: u16, body: &str, retry_after_ms: Option<u64>) -> WireError {
-    let message = format!("HTTP {status}: {}", short(body));
-    let quota_gone = body.contains("insufficient_quota") || body.contains("billing");
-    match status {
-        429 if !quota_gone => transient(message, retry_after_ms),
-        500..=599 => transient(message, retry_after_ms),
-        401 | 403 => permanent(message, "check the API key for this provider"),
-        404 => permanent(message, "check the model name and base_url"),
-        429 => permanent(message, "the plan or quota is used up"),
-        _ => permanent(message, "the provider rejected the request"),
-    }
-}
-
-fn permanent(message: String, hint: &str) -> WireError {
-    WireError::Permanent {
-        message,
-        hint: hint.into(),
-    }
-}
-
-fn short(body: &str) -> String {
-    body.chars().take(300).collect()
-}
-
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn tells_rate_limits_from_used_up_quota() {
-        assert!(matches!(
-            status_error(429, "slow down", Some(2000)),
-            WireError::Transient { .. }
-        ));
-        assert!(matches!(
-            status_error(429, "{\"code\":\"insufficient_quota\"}", None),
-            WireError::Permanent { .. }
-        ));
-        assert!(matches!(
-            status_error(503, "", None),
-            WireError::Transient { .. }
-        ));
-        assert!(matches!(
-            status_error(401, "", None),
-            WireError::Permanent { .. }
-        ));
-    }
-}
+mod tests;

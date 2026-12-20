@@ -254,12 +254,16 @@ mod tests {
             client: wick_wire::Client::new(),
             target: wick_agent::ModelTarget {
                 endpoint: wick_wire::Endpoint {
+                    provider: String::new(),
                     base_url: String::new(),
                     api_key: None,
                     idle_timeout: Duration::from_secs(1),
                 },
                 model: String::new(),
                 max_tokens: None,
+                cache_breakpoints: false,
+                effort: None,
+                reasoning_field: wick_wire::ReasoningField::default(),
             },
             system: String::new(),
             tools: vec![image, stale],

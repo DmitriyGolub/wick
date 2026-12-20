@@ -1,12 +1,18 @@
 //! `OpenAI` Chat Completions: request body and streamed chunk decoding.
 
+mod cache;
+mod usage;
+
 use std::path::Path;
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use serde_json::{Value, json};
 
-use crate::{BlobRef, ContentBlock, Message, Role, StopReason, StreamEvent, ToolSpec, Usage};
+use crate::{
+    BlobRef, ContentBlock, Effort, Message, ReasoningField, Role, StopReason, StreamEvent, ToolSpec,
+};
+use usage::usage_from;
 
 pub struct ChatRequest<'a> {
     pub model: &'a str,
@@ -18,12 +24,20 @@ pub struct ChatRequest<'a> {
     /// Where pasted images are; `None` for a model that does not take images, which then gets
     /// a note in their place, as Codex does.
     pub blobs: Option<&'a Path>,
+    /// Mark the system prompt and the newest message with `cache_control`, for Anthropic models
+    /// behind `OpenRouter` and other proxies; other servers cache on their own.
+    pub cache_breakpoints: bool,
+    /// The effort and where this server reads it; `None` leaves the server's default.
+    pub effort: Option<(Effort, ReasoningField)>,
 }
 
 pub fn request_body(request: &ChatRequest) -> Value {
     let mut messages = vec![json!({"role": "system", "content": request.system})];
     for message in request.messages {
         messages.extend(wire_messages(message, request.blobs));
+    }
+    if request.cache_breakpoints {
+        cache::mark_breakpoints(&mut messages);
     }
     let mut body = json!({
         "model": request.model,
@@ -36,6 +50,9 @@ pub fn request_body(request: &ChatRequest) -> Value {
     }
     if let Some(max_tokens) = request.max_tokens {
         body["max_tokens"] = json!(max_tokens);
+    }
+    if let Some((effort, field)) = request.effort {
+        crate::reasoning::apply(&mut body, effort, field);
     }
     body
 }
@@ -283,19 +300,6 @@ fn stop_reason(reason: &str) -> StopReason {
         "tool_calls" | "function_call" => StopReason::ToolUse,
         "length" => StopReason::MaxTokens,
         _ => StopReason::EndTurn,
-    }
-}
-
-fn usage_from(usage: &Value) -> Usage {
-    let prompt = usage["prompt_tokens"].as_u64().unwrap_or(0);
-    let cached = usage["prompt_tokens_details"]["cached_tokens"]
-        .as_u64()
-        .unwrap_or(0);
-    Usage {
-        input: prompt.saturating_sub(cached),
-        output: usage["completion_tokens"].as_u64().unwrap_or(0),
-        cache_read: cached,
-        cache_write: 0,
     }
 }
 

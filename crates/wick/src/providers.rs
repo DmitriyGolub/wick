@@ -2,7 +2,7 @@ use std::fmt::Write;
 use std::time::Duration;
 
 use wick_agent::ModelTarget;
-use wick_wire::{Client, Endpoint};
+use wick_wire::{Client, Endpoint, ReasoningField};
 
 use crate::config::Config;
 
@@ -44,7 +44,7 @@ pub fn resolve(
     config: &Config,
     client: &Client,
 ) -> Result<ModelTarget, String> {
-    let Some(wanted) = wanted.or(config.model.as_deref()) else {
+    let Some(wanted) = wanted.or(config.model_name()) else {
         return local_target(config, client);
     };
     let (provider, model) = wanted
@@ -60,7 +60,26 @@ pub fn resolve(
         ));
     }
     let local = is_local(&base_url);
-    Ok(target(base_url, api_key, model.to_owned(), local, config))
+    let mut target = target(base_url, api_key, model.to_owned(), local, config);
+    provider.clone_into(&mut target.endpoint.provider);
+    if provider == "openrouter" {
+        target.reasoning_field = ReasoningField::OpenRouter;
+    }
+    target.cache_breakpoints = cache_breakpoints(provider, model, config);
+    Ok(target)
+}
+
+/// Whether to mark cache breakpoints: the provider's `cache_control` setting, else on for Claude
+/// models, which cache only where marked. `OpenAI`, `DeepSeek` and Gemini cache by themselves.
+fn cache_breakpoints(provider: &str, model: &str, config: &Config) -> bool {
+    let configured = config
+        .providers
+        .get(provider)
+        .and_then(|custom| custom.cache_control);
+    configured.unwrap_or_else(|| {
+        let model = model.to_ascii_lowercase();
+        model.starts_with("anthropic/") || model.contains("claude")
+    })
 }
 
 fn provider_settings(provider: &str, config: &Config) -> Result<(String, Option<String>), String> {
@@ -119,7 +138,7 @@ pub fn is_known(provider: &str, config: &Config) -> bool {
     config.providers.contains_key(provider) || BUILT_IN.iter().any(|(name, _, _)| *name == provider)
 }
 
-fn is_local(base_url: &str) -> bool {
+pub fn is_local(base_url: &str) -> bool {
     ["//127.0.0.1", "//localhost", "//[::1]"]
         .iter()
         .any(|host| base_url.contains(host))
@@ -158,6 +177,11 @@ fn target(
     local: bool,
     config: &Config,
 ) -> ModelTarget {
+    let reasoning_field = if local {
+        ReasoningField::LocalTemplate
+    } else {
+        ReasoningField::ReasoningEffort
+    };
     let idle = if local {
         config.limits.stream_idle_local_secs
     } else {
@@ -165,12 +189,16 @@ fn target(
     };
     ModelTarget {
         endpoint: Endpoint {
+            provider: "local".into(),
             base_url,
             api_key,
             idle_timeout: Duration::from_secs(idle),
         },
         model,
         max_tokens: config.limits.max_output_tokens,
+        cache_breakpoints: false,
+        effort: config.effort().ok().flatten(),
+        reasoning_field,
     }
 }
 
@@ -219,6 +247,43 @@ mod tests {
             resolve(Some("nowhere/x"), &config, &Client::new())
                 .unwrap_err()
                 .contains("unknown provider")
+        );
+    }
+
+    #[test]
+    fn marks_cache_breakpoints_for_claude_models_unless_the_config_says_no() {
+        let config: Config = toml::from_str(
+            "[providers.hub]\nbase_url = \"http://127.0.0.1:9/v1\"\n[providers.plain]\nbase_url = \"http://127.0.0.1:9/v1\"\ncache_control = false\n",
+        )
+        .unwrap();
+        let client = Client::new();
+        let cached = |wanted: &str| {
+            resolve(Some(wanted), &config, &client)
+                .unwrap()
+                .cache_breakpoints
+        };
+        assert!(cached("hub/claude-opus-5-5"));
+        assert!(!cached("hub/deepseek-v4"));
+        assert!(!cached("plain/claude-opus-5-5"));
+        assert!(cached("ollama/anthropic/claude"));
+    }
+
+    #[test]
+    fn each_provider_reads_the_effort_where_it_expects_it() {
+        let config: Config = toml::from_str(
+            "[model]\neffort = \"low\"\n[providers.hub]\nbase_url = \"https://hub.example/v1\"\n",
+        )
+        .unwrap();
+        let field = |wanted: &str| {
+            let target = resolve(Some(wanted), &config, &Client::new()).unwrap();
+            assert_eq!(target.effort, Some(wick_wire::Effort::Low));
+            target.reasoning_field
+        };
+        assert_eq!(field("ollama/qwen3"), ReasoningField::LocalTemplate);
+        assert_eq!(field("lmstudio/qwen3"), ReasoningField::LocalTemplate);
+        assert_eq!(
+            field("hub/claude-opus-5-5"),
+            ReasoningField::ReasoningEffort
         );
     }
 }

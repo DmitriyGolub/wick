@@ -66,6 +66,11 @@ pub struct ModelTarget {
     pub endpoint: Endpoint,
     pub model: String,
     pub max_tokens: Option<u32>,
+    /// Send `cache_control` breakpoints; for providers that cache only where they are marked.
+    pub cache_breakpoints: bool,
+    /// How hard the model thinks; `None` leaves the server's default.
+    pub effort: Option<wick_wire::Effort>,
+    pub reasoning_field: wick_wire::ReasoningField,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -201,6 +206,11 @@ impl Agent {
                 tools,
                 max_tokens: self.target.max_tokens,
                 blobs: self.sees_images.then_some(self.blobs.as_path()),
+                cache_breakpoints: self.target.cache_breakpoints,
+                effort: self
+                    .target
+                    .effort
+                    .map(|effort| (effort, self.target.reasoning_field)),
             });
             let events =
                 self.client
@@ -213,11 +223,12 @@ impl Agent {
                     let wait = retry_after_ms
                         .map_or(RETRY_DELAYS[attempt], Duration::from_millis)
                         .min(LONGEST_RETRY_WAIT);
+                    attempt += 1;
                     host.event(AgentEvent::Notice(format!(
-                        "{message}; retry in {}s",
+                        "{message}; retry {attempt} of {} in {}s",
+                        RETRY_DELAYS.len(),
                         wait.as_secs()
                     )));
-                    attempt += 1;
                     if self.wait_or_cancel(wait) {
                         return Ok(Draft::cancelled());
                     }

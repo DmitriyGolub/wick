@@ -1,4 +1,5 @@
 use super::*;
+use crate::Usage;
 use crate::sse::read_events;
 
 fn decode_fixture(sse: &str) -> Vec<StreamEvent> {
@@ -37,7 +38,8 @@ fn decodes_llama_server_tool_call_stream() {
                 input: 80,
                 output: 12,
                 cache_read: 20,
-                cache_write: 0
+                cache_write: 0,
+                cost_micros: 0
             }),
             StreamEvent::ToolCallEnd { id: "c1".into() },
             StreamEvent::Done {
@@ -76,6 +78,8 @@ fn tool_results_become_tool_role_messages() {
         tools: &[],
         max_tokens: None,
         blobs: Some(std::path::Path::new("/nowhere")),
+        cache_breakpoints: false,
+        effort: None,
     });
     let wire = body["messages"].as_array().unwrap();
     assert_eq!(wire[0]["role"], "system");
@@ -114,6 +118,8 @@ fn images_go_inline_as_data_urls_after_the_text() {
         tools: &[],
         max_tokens: None,
         blobs: Some(&blobs),
+        cache_breakpoints: false,
+        effort: None,
     });
     assert_eq!(
         body["messages"][1]["content"],
@@ -207,4 +213,28 @@ fn images_from_tool_results_follow_the_tool_messages() {
             .ends_with("this model does not take images]")
     );
     std::fs::remove_dir_all(blobs).unwrap();
+}
+
+#[test]
+fn changing_the_effort_keeps_the_messages_byte_for_byte() {
+    let messages = [Message::user_text("fix the test")];
+    let body = |effort| {
+        request_body(&ChatRequest {
+            model: "m",
+            system: "sys",
+            messages: &messages,
+            tools: &[],
+            max_tokens: None,
+            blobs: None,
+            cache_breakpoints: true,
+            effort,
+        })
+    };
+    let low = body(Some((Effort::Low, ReasoningField::OpenRouter)));
+    let high = body(Some((Effort::High, ReasoningField::OpenRouter)));
+    let unset = body(None);
+    assert_eq!(low["reasoning"]["effort"], "low");
+    assert_eq!(high["reasoning"]["effort"], "high");
+    assert_eq!(low["messages"].to_string(), high["messages"].to_string());
+    assert_eq!(low["messages"].to_string(), unset["messages"].to_string());
 }
