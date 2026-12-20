@@ -4,7 +4,7 @@
 
 <h1 align="center">wick</h1>
 
-<p align="center">A lightweight coding agent for the terminal. One file of about 3.4 MB, any model, local ones included.</p>
+<p align="center">A lightweight coding agent for the terminal. One file of about 3 MB, any model, local ones included.</p>
 
 <p align="center"><b>English</b> · <a href="README.ru.md">Русский</a> · <a href="README.zh-CN.md">简体中文</a></p>
 

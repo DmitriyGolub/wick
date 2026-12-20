@@ -4,7 +4,7 @@
 
 <h1 align="center">wick</h1>
 
-<p align="center">终端里的轻量编程智能体。一个约 3.4 MB 的文件，支持任何模型，包括本地模型。</p>
+<p align="center">终端里的轻量编程智能体。一个约 3 MB 的文件，支持任何模型，包括本地模型。</p>
 
 <p align="center"><a href="README.md">English</a> · <a href="README.ru.md">Русский</a> · <b>简体中文</b></p>
 
