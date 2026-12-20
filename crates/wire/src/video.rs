@@ -13,13 +13,14 @@ use serde_json::Value;
 
 use crate::Client;
 use crate::images::{InputImage, Size};
-use crate::media::{MediaApi, authorized, error_message};
+use crate::media::{MediaApi, error_message, prepared, read_answer};
 
 pub use mp4::{Mp4Facts, mp4_facts};
 use shapes::Started;
 
 const LARGEST_VIDEO: u64 = 1024 * 1024 * 1024;
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(120);
+const CANCEL_TIMEOUT: Duration = Duration::from_secs(10);
 const LONGEST_PAUSE: Duration = Duration::from_secs(20);
 const CANCEL_CHECK: Duration = Duration::from_millis(100);
 const POLL_FAILURES_ALLOWED: u32 = 3;
@@ -148,45 +149,20 @@ impl Client {
         let Some(url) = shapes::cancel_url(backend, id) else {
             return false;
         };
-        let request = self
-            .agent()
-            .post(&url)
-            .config()
-            .timeout_global(Some(Duration::from_secs(10)))
-            .build()
-            .header("content-type", "application/json");
-        authorized(request, backend.api, backend.api_key.as_deref())
+        let key = backend.api_key.as_deref();
+        prepared(self.agent().post(&url), backend.api, key, CANCEL_TIMEOUT)
+            .header("content-type", "application/json")
             .send("{}")
             .is_ok_and(|response| response.status().is_success())
     }
 
     fn video_post(&self, backend: &VideoBackend, url: &str, body: &Value) -> Result<Value, String> {
-        let name = backend.api.name();
-        let request = self
-            .agent()
-            .post(url)
-            .config()
-            .timeout_global(Some(REQUEST_TIMEOUT))
-            .build()
-            .header("content-type", "application/json");
-        let mut response = authorized(request, backend.api, backend.api_key.as_deref())
+        let key = backend.api_key.as_deref();
+        let response = prepared(self.agent().post(url), backend.api, key, REQUEST_TIMEOUT)
+            .header("content-type", "application/json")
             .send(body.to_string())
-            .map_err(|error| format!("{name}: {error}"))?;
-        let status = response.status().as_u16();
-        let text = response
-            .body_mut()
-            .with_config()
-            .limit(LARGEST_VIDEO)
-            .read_to_string()
-            .map_err(|error| format!("{name}: cannot read the answer: {error}"))?;
-        if !(200..300).contains(&status) {
-            return Err(format!(
-                "{name} answered {status}: {}",
-                error_message(&text)
-            ));
-        }
-        serde_json::from_str(&text)
-            .map_err(|error| format!("{name}: the answer is not JSON: {error}"))
+            .map_err(|error| format!("{}: {error}", backend.api.name()))?;
+        read_answer(backend.api, response, LARGEST_VIDEO)
     }
 
     fn video_download(
@@ -200,13 +176,8 @@ impl Client {
         let left = deadline
             .saturating_duration_since(Instant::now())
             .max(REQUEST_TIMEOUT);
-        let request = self
-            .agent()
-            .get(&url)
-            .config()
-            .timeout_global(Some(left))
-            .build();
-        let mut response = authorized(request, backend.api, backend.api_key.as_deref())
+        let key = backend.api_key.as_deref();
+        let mut response = prepared(self.agent().get(&url), backend.api, key, left)
             .call()
             .map_err(|error| format!("{name}: cannot download the video: {error}"))?;
         let status = response.status().as_u16();

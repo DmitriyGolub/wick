@@ -8,7 +8,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use serde_json::Value;
 
 use crate::Client;
-use crate::media::{MediaApi, authorized, error_message};
+use crate::media::{MediaApi, prepared, read_answer};
 
 pub use shapes::{Call, build, decode};
 
@@ -163,32 +163,17 @@ impl Client {
     }
 
     fn post_image(&self, backend: &ImageBackend, call: &Call) -> Result<Value, String> {
-        let name = backend.api.name();
-        let request = self
-            .agent()
-            .post(&call.url)
-            .config()
-            .timeout_global(Some(backend.timeout))
-            .build()
-            .header("content-type", "application/json");
-        let mut response = authorized(request, backend.api, backend.api_key.as_deref())
-            .send(call.body.to_string())
-            .map_err(|error| unreachable_hint(backend, &error))?;
-        let status = response.status().as_u16();
-        let text = response
-            .body_mut()
-            .with_config()
-            .limit(LARGEST_ANSWER)
-            .read_to_string()
-            .map_err(|error| format!("{name}: cannot read the answer: {error}"))?;
-        if status != 200 {
-            return Err(format!(
-                "{name} answered {status}: {}",
-                error_message(&text)
-            ));
-        }
-        serde_json::from_str(&text)
-            .map_err(|error| format!("{name}: the answer is not JSON: {error}"))
+        let key = backend.api_key.as_deref();
+        let response = prepared(
+            self.agent().post(&call.url),
+            backend.api,
+            key,
+            backend.timeout,
+        )
+        .header("content-type", "application/json")
+        .send(call.body.to_string())
+        .map_err(|error| unreachable_hint(backend, &error))?;
+        read_answer(backend.api, response, LARGEST_ANSWER)
     }
 }
 

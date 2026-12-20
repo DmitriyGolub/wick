@@ -166,21 +166,23 @@ pub fn stream_error(error: &Value) -> WireError {
     )
 }
 
-/// The server's own words: `error.message`, `message` or `detail`, else the body, on one line.
+/// The server's own words in an error body: `error.message`, `error`, `message` or `detail`.
+pub(crate) fn server_words(body: &str) -> Option<String> {
+    let value: Value = serde_json::from_str(body).ok()?;
+    [
+        &value["error"]["message"],
+        &value["error"],
+        &value["message"],
+        &value["detail"],
+    ]
+    .into_iter()
+    .find_map(Value::as_str)
+    .map(str::to_owned)
+}
+
+/// The server's own words, else the body, on one line.
 fn detail(body: &str) -> String {
-    let parsed: Option<Value> = serde_json::from_str(body).ok();
-    let message = parsed.as_ref().and_then(|value| {
-        [
-            &value["error"]["message"],
-            &value["error"],
-            &value["message"],
-            &value["detail"],
-        ]
-        .into_iter()
-        .find_map(Value::as_str)
-        .map(str::to_owned)
-    });
-    let text = message.unwrap_or_else(|| body.to_owned());
+    let text = server_words(body).unwrap_or_else(|| body.to_owned());
     let line = text.split_whitespace().collect::<Vec<_>>().join(" ");
     if line.chars().count() > DETAIL_CHARS {
         line.chars().take(DETAIL_CHARS - 1).collect::<String>() + "…"
