@@ -165,17 +165,19 @@ timeout_secs = 600          # на один вызов, по умолчанию
 search = "brave"    # ключ: wick login brave или BRAVE_API_KEY
 ```
 
-## Картинки
+## Картинки и видео
 
 Скриншот вставляется по Ctrl+V, если модель принимает картинки; если нет, wick так и скажет.
 
-Модель может и рисовать сама инструментом `image_generate`: через OpenAI, OpenRouter, Gemini или Draw Things на вашем маке. Draw Things с включённым API wick находит сам.
+Инструменты `image_generate` и `video_generate` модель получает, только если есть сервис, который это умеет. Картинки рисуют OpenAI (`gpt-image-*`), Gemini, OpenRouter или Draw Things на вашем маке: его wick находит сам, когда включён API. Видео делают OpenRouter и Gemini Omni, и только модель, которую вы назвали сами: каждый ролик стоит долларов. Перед видео в вопросе видны модель и цена. Нет ключа или проверка не прошла: одна строка в `/status`, а не ошибка при запуске.
 
 ```toml
-[images]
-provider = "openai"   # openrouter, gemini, drawthings, off
-size = "1024x1024"
+[media]
+image = "openai/gpt-image-2"          # или "drawthings", "gemini", "off"
+video = "openrouter/google/veo-3.1"   # без этой строки видео выключено
 ```
+
+Старый раздел `[images]` тоже работает.
 
 ## С телефона
 

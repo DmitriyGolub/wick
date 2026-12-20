@@ -165,17 +165,19 @@ A project's `.mcp.json` runs programs chosen by whoever wrote the repository, so
 search = "brave"    # key: wick login brave, or BRAVE_API_KEY
 ```
 
-## Images
+## Images and video
 
 Paste a screenshot with Ctrl+V if the model takes images; wick tells you when it doesn't.
 
-The model can also make images with `image_generate`: through OpenAI, OpenRouter, Gemini, or Draw Things on your Mac, which wick finds by itself when its API server is on.
+The model gets `image_generate` and `video_generate` only when a backend can make that kind. Images come from OpenAI (`gpt-image-*`), Gemini, OpenRouter or Draw Things on your Mac, which wick finds by itself when its API server is on. Video comes from OpenRouter or Gemini Omni, and only from a model you name, since each clip costs dollars. Before a video, the approval shows the model and the price. A missing key or a failed check is one line in `/status`, not an error.
 
 ```toml
-[images]
-provider = "openai"   # openrouter, gemini, drawthings, off
-size = "1024x1024"
+[media]
+image = "openai/gpt-image-2"          # or "drawthings", "gemini", "off"
+video = "openrouter/google/veo-3.1"   # off unless set
 ```
+
+The older `[images]` section still works.
 
 ## From your phone
 

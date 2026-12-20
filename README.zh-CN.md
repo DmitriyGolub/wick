@@ -165,17 +165,19 @@ timeout_secs = 600          # 单次调用，默认值
 search = "brave"    # 密钥：wick login brave 或 BRAVE_API_KEY
 ```
 
-## 图片
+## 图片和视频
 
 如果模型能看图，可以用 Ctrl+V 粘贴截图；不能时 wick 会告诉你。
 
-模型也可以用 `image_generate` 生成图片：通过 OpenAI、OpenRouter、Gemini，或你 Mac 上的 Draw Things（打开其 API 服务后 wick 会自动发现）。
+只有当某个后端能生成对应内容时，模型才会拿到 `image_generate` 和 `video_generate`。图片来自 OpenAI（`gpt-image-*`）、Gemini、OpenRouter，或你 Mac 上的 Draw Things（打开其 API 服务后 wick 会自动发现）。视频来自 OpenRouter 或 Gemini Omni，并且只用你明确指定的模型，因为每段视频都要花几美元。生成视频前，确认提示里会显示模型和价格。缺少密钥或检查失败只会在 `/status` 里显示一行，不会在启动时报错。
 
 ```toml
-[images]
-provider = "openai"   # openrouter, gemini, drawthings, off
-size = "1024x1024"
+[media]
+image = "openai/gpt-image-2"          # 或 "drawthings"、"gemini"、"off"
+video = "openrouter/google/veo-3.1"   # 不设置则不生成视频
 ```
+
+旧的 `[images]` 配置仍然有效。
 
 ## 用手机操作
 
