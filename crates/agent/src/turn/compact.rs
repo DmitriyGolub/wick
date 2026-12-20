@@ -82,6 +82,7 @@ impl Agent {
             let _ = session.compaction(&kept, before);
         }
         self.history = kept;
+        self.start_session("compact");
         Ok(Compaction {
             before,
             after: estimate(&self.history),

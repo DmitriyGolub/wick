@@ -2,6 +2,7 @@ mod calls;
 pub mod compact;
 mod draft;
 pub mod fold;
+mod hooked;
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -13,6 +14,7 @@ use wick_wire::chat::{ChatRequest, request_body};
 use wick_wire::{Client, Endpoint, Message, StopReason, ToolSpec, Usage, WireError};
 
 use crate::bus::{AgentEvent, Answer};
+use crate::hooks::HookState;
 use crate::permissions::Permissions;
 use crate::session::SessionLog;
 
@@ -51,10 +53,16 @@ pub struct ModelTarget {
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum TurnEnd {
-    Answered { text: String },
+    Answered {
+        text: String,
+    },
     Cancelled,
     Failed(WireError),
     StepLimit,
+    /// A hook blocked the prompt or ended the turn; the reason is for the user.
+    Blocked {
+        reason: String,
+    },
 }
 
 pub struct Agent {
@@ -72,6 +80,7 @@ pub struct Agent {
     pub session: Option<SessionLog>,
     pub cancel: Arc<AtomicBool>,
     pub usage: Usage,
+    pub hooks: HookState,
 }
 
 impl Agent {
@@ -85,9 +94,14 @@ impl Agent {
         let started = Instant::now();
         let mut turn_usage = Usage::default();
         let before = self.history.len();
-        self.remember(message, None);
         host.event(AgentEvent::TurnStart);
-        let end = self.steps(host, &mut turn_usage);
+        let end = match self.submit(message, host) {
+            Ok(message) => {
+                self.remember(message, None);
+                self.steps(host, &mut turn_usage)
+            }
+            Err(reason) => TurnEnd::Blocked { reason },
+        };
         if end == TurnEnd::Cancelled && self.nothing_answered_since(before + 1) {
             self.history.truncate(before);
             if let Some(session) = &mut self.session {
@@ -104,6 +118,7 @@ impl Agent {
 
     fn steps(&mut self, host: &mut dyn Host, turn_usage: &mut Usage) -> TurnEnd {
         let mut nudges = 0;
+        let mut continued = 0;
         for _ in 0..MAX_STEPS {
             let draft = match self.stream_with_retries(host, &self.history, &self.tools) {
                 Ok(draft) => draft,
@@ -125,12 +140,24 @@ impl Agent {
                 continue;
             }
             if calls.is_empty() {
-                return TurnEnd::Answered { text };
+                match self.stop_hook(host, &text, continued) {
+                    Some(feedback) => {
+                        continued += 1;
+                        self.remember(Message::user_text(feedback), None);
+                        continue;
+                    }
+                    None => return TurnEnd::Answered { text },
+                }
             }
+            continued = 0;
             let results = calls::run_all(self, host, &calls, stop == StopReason::MaxTokens);
             self.remember(results, None);
+            self.show_hook_notices(host);
             if self.cancel.load(Ordering::Relaxed) {
                 return TurnEnd::Cancelled;
+            }
+            if let Some(reason) = self.hooks.stopped.take() {
+                return TurnEnd::Blocked { reason };
             }
         }
         TurnEnd::StepLimit

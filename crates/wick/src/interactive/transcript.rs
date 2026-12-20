@@ -187,6 +187,7 @@ impl Interface {
             }
             TurnEnd::Cancelled => Some("stopped".to_owned()),
             TurnEnd::StepLimit => Some("stopped after too many steps".to_owned()),
+            TurnEnd::Blocked { reason } => Some(format!("blocked by a hook: {reason}")),
             TurnEnd::Failed(WireError::Permanent { message, hint }) => {
                 Some(format!("{message} · {hint}"))
             }
@@ -206,7 +207,7 @@ impl Interface {
             self.finished.push(line);
             self.finished.push(String::new());
         }
-        let withdrawn = matches!(end, TurnEnd::Cancelled)
+        let withdrawn = matches!(end, TurnEnd::Cancelled | TurnEnd::Blocked { .. })
             && session.agent.history.len() == self.history_before_turn;
         let mut session = session;
         if withdrawn {

@@ -19,6 +19,7 @@ serde_json.workspace = true
 toml = "1.2.3"
 unicode-width = "0.2.3"
 wick-agent.workspace = true
+wick-plugins.workspace = true
 wick-tools.workspace = true
 wick-wire.workspace = true
 

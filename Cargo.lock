@@ -1094,6 +1094,7 @@ dependencies = [
  "toml",
  "unicode-width",
  "wick-agent",
+ "wick-plugins",
  "wick-tools",
  "wick-wire",
 ]
@@ -1102,7 +1103,12 @@ dependencies = [
 name = "wick-plugins"
 version = "0.0.1-a"
 dependencies = [
+ "regex",
+ "serde",
  "serde_json",
+ "tempfile",
+ "toml",
+ "wick-agent",
  "wick-protocol",
 ]
 
