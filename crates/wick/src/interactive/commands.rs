@@ -58,6 +58,7 @@ pub fn run(interface: &mut Interface, line: &str) {
         "/model" => model(interface, argument),
         "/plan" => interface.toggle_plan(),
         "/skills" => skills::list(interface),
+        "/remote" => super::remote::command(interface, argument),
         other => {
             if !skills::start(interface, line) {
                 interface.say(&format!("unknown command {other}; /help lists them"));

@@ -13,6 +13,7 @@ mod mcp;
 mod paths;
 mod print;
 mod providers;
+mod remote;
 mod render;
 mod run;
 mod style;

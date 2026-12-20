@@ -37,6 +37,7 @@ pub enum Message {
         session: Box<Session>,
         result: Result<Compaction, WireError>,
     },
+    Remote(crate::remote::Incoming),
 }
 
 /// The agent and the file stamps it relies on travel together between threads.

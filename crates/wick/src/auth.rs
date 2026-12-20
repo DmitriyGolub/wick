@@ -27,6 +27,17 @@ pub fn key(provider: &str) -> Option<String> {
     load().remove(provider).filter(|key| !key.is_empty())
 }
 
+/// Saves one value next to the keys, such as the Telegram chat paired with `/remote`.
+pub fn save(name: &str, value: &str) -> Result<(), String> {
+    let mut keys = load();
+    keys.insert(name.to_owned(), value.to_owned());
+    store(&keys)
+}
+
+/// The Telegram bot token, and the chat paired with it, as saved by `wick login telegram`.
+pub const TELEGRAM: &str = "telegram";
+pub const TELEGRAM_CHAT: &str = "telegram-chat";
+
 fn store(keys: &BTreeMap<String, String>) -> Result<(), String> {
     let path = file();
     if let Some(folder) = path.parent() {
@@ -48,7 +59,11 @@ fn store(keys: &BTreeMap<String, String>) -> Result<(), String> {
 
 /// `wick login PROVIDER`: reads the key without showing it and saves it.
 pub fn login(provider: &str) -> ExitCode {
-    eprint!("API key for {provider} (not shown): ");
+    if provider == TELEGRAM {
+        eprint!("bot token from @BotFather in Telegram (not shown): ");
+    } else {
+        eprint!("API key for {provider} (not shown): ");
+    }
     let _ = std::io::stderr().flush();
     let key = if std::io::stdin().is_terminal() {
         read_hidden()
@@ -70,7 +85,14 @@ pub fn login(provider: &str) -> ExitCode {
     };
     let mut keys = load();
     keys.insert(provider.to_owned(), key);
+    if provider == TELEGRAM {
+        keys.remove(TELEGRAM_CHAT);
+    }
     match store(&keys) {
+        Ok(()) if provider == TELEGRAM => {
+            eprintln!("saved; /remote in wick pairs your phone with the bot");
+            ExitCode::SUCCESS
+        }
         Ok(()) => {
             eprintln!("saved; try wick -m {provider}/MODEL or /model in wick");
             ExitCode::SUCCESS
@@ -85,6 +107,9 @@ pub fn login(provider: &str) -> ExitCode {
 /// `wick logout PROVIDER`: forgets the saved key.
 pub fn logout(provider: &str) -> ExitCode {
     let mut keys = load();
+    if provider == TELEGRAM {
+        keys.remove(TELEGRAM_CHAT);
+    }
     if keys.remove(provider).is_none() {
         eprintln!("no saved key for {provider}");
         return ExitCode::SUCCESS;
