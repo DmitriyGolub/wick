@@ -3,6 +3,7 @@
 mod assist;
 mod clipboard;
 mod commands;
+mod compaction;
 mod completion;
 mod diff;
 mod editor;
@@ -15,6 +16,7 @@ mod preview;
 mod remote;
 mod replay;
 mod screen;
+mod sessions;
 mod settings;
 mod share;
 mod skills;
@@ -23,6 +25,7 @@ mod status;
 mod terminal;
 mod transcript;
 mod turns;
+mod undo;
 mod view;
 
 use std::process::ExitCode;
@@ -63,7 +66,7 @@ struct Interface {
     hints: Hints,
     finished: Vec<String>,
     approval: Option<Approval>,
-    confirm: Option<commands::Confirm>,
+    confirm: Option<undo::Confirm>,
     queued: Vec<String>,
     images: Vec<wick_wire::BlobRef>,
     shell_notes: Vec<String>,
@@ -106,7 +109,7 @@ pub fn run(options: &Options) -> ExitCode {
     {
         interface.replay();
     } else if options.resume == Some(crate::cli::Resume::Choose(None)) {
-        commands::list_sessions(&mut interface);
+        sessions::list_sessions(&mut interface);
     }
     if options.remote {
         remote::start(&mut interface);

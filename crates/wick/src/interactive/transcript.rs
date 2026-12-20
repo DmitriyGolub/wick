@@ -283,7 +283,7 @@ impl Interface {
         self.hints.subagent = false;
         if matches!(end, TurnEnd::Answered { .. }) {
             self.hints.plan_offer = self.modes.current == "plan";
-            super::commands::relieve_context(self);
+            super::compaction::relieve_context(self);
         }
     }
 }

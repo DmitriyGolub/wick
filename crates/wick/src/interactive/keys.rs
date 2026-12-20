@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 use crossterm::event::{Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use wick_agent::bus::Answer;
 
-use super::{Interface, commands};
+use super::{Interface, undo};
 
 /// How long a first Ctrl+C or Ctrl+D on empty input waits for the second one.
 pub const QUIT_WINDOW: Duration = Duration::from_secs(2);
@@ -39,7 +39,7 @@ fn answer_confirm(interface: &mut Interface, key: &KeyEvent) -> bool {
         return false;
     }
     let accepted = matches!(key.code, KeyCode::Char('y' | 'Y') | KeyCode::Enter);
-    commands::confirm(interface, accepted);
+    undo::confirm(interface, accepted);
     true
 }
 

@@ -8,72 +8,6 @@ use wick_tools::{Skill, SkillKind};
 use super::Interface;
 use crate::text::first_line;
 
-/// The `/` commands with their arguments and what they do; `/help` prints the same list.
-pub const COMMANDS: &[(&str, &str)] = &[
-    ("/new", "start a new conversation"),
-    ("/clear", "the same as /new"),
-    (
-        "/resume [N]",
-        "list earlier conversations here, or continue number N",
-    ),
-    (
-        "/undo [N]",
-        "take back the last turn, or N turns: messages and file changes",
-    ),
-    (
-        "/compact",
-        "fold older turns: keep the words, drop tool output",
-    ),
-    (
-        "/compact summary",
-        "let the model summarize the conversation instead",
-    ),
-    (
-        "/model [TEXT]",
-        "list the models, or switch to a number, a name or the one TEXT matches",
-    ),
-    ("/plan", "plan without changing anything; again to go back"),
-    (
-        "/mode [MODE]",
-        "show the mode, or switch to ask, auto-edit, plan or yolo",
-    ),
-    (
-        "/init",
-        "let the model study the project and write or update AGENTS.md",
-    ),
-    (
-        "/diff [N]",
-        "the files this conversation changed, or git's changes; N is a page",
-    ),
-    (
-        "/review [BRANCH]",
-        "review uncommitted changes, or the branch against BRANCH, read-only",
-    ),
-    (
-        "/effort [LEVEL]",
-        "how hard the model thinks: low, medium, high, off or default",
-    ),
-    (
-        "/status",
-        "model, provider, context, cost, cache, sandbox, MCP and the session",
-    ),
-    ("/copy", "copy the last answer to the clipboard"),
-    (
-        "/export [FILE]",
-        "save the conversation as Markdown, wick-ID.md by default",
-    ),
-    ("/rename NAME", "name this conversation in /resume"),
-    (
-        "/skills",
-        "the skills and commands found here and in your home folder",
-    ),
-    (
-        "/remote [off]",
-        "drive this session from Telegram; off stops it",
-    ),
-    ("/help", "keys and commands"),
-    ("/quit", "leave (Ctrl+D also works)"),
-];
 const SHOWN: usize = 8;
 const HINT_WIDTH: usize = 60;
 /// Files read for `@` mentions, so a huge tree does not stall the input.
@@ -101,9 +35,9 @@ impl Interface {
         {
             return Vec::new();
         }
-        let commands = COMMANDS.iter().map(|(usage, hint)| Choice {
-            name: usage.split(' ').next().unwrap_or(usage).to_owned(),
-            hint: (*hint).to_owned(),
+        let commands = super::commands::COMMANDS.iter().map(|command| Choice {
+            name: command.name.to_owned(),
+            hint: command.help.to_owned(),
         });
         let skills = self
             .services
