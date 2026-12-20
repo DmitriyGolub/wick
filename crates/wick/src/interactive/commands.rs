@@ -10,9 +10,10 @@ use crate::render;
 use crate::style::Color;
 use wick_agent::session::{self as sessions, LISTED};
 
-const KEYS: [&str; 2] = [
-    "Enter sends · Shift+Enter or Ctrl+J new line · ↑ ↓ history · Ctrl+G opens $EDITOR",
-    "Esc stops the turn · Ctrl+C clears the input, then quits · Shift+Tab switches the mode",
+const KEYS: [&str; 3] = [
+    "Enter sends · Shift+Enter, Ctrl+J or \\ Enter new line · ↑ ↓ history · Ctrl+R search",
+    "Esc stops the turn · Ctrl+C clears the input, twice quits · Shift+Tab switches the mode",
+    "Ctrl+G or Ctrl+X Ctrl+E opens $EDITOR · Ctrl+K Ctrl+Y cut and paste · Ctrl+Z suspends",
 ];
 /// Newest turns kept word for word when compacting, as Codex (20 000 tokens of user messages)
 /// and pi (`keepRecentTokens` 20 000) do; at most a quarter of a small window.

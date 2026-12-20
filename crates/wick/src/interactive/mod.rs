@@ -103,6 +103,7 @@ struct Interface {
     keys_paused: Arc<AtomicBool>,
     mcp: crate::mcp::Mcp,
     quit: bool,
+    pending: Option<keys::Pending>,
     exit_status: u8,
 }
 
@@ -240,6 +241,7 @@ impl Interface {
             keys_paused: Arc::new(AtomicBool::new(false)),
             mcp,
             quit: false,
+            pending: None,
             exit_status: 0,
         }
     }

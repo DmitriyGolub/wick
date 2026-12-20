@@ -16,6 +16,7 @@ pub struct Editor {
     draft: String,
     search: Option<Search>,
     history_file: Option<PathBuf>,
+    killed: String,
 }
 
 /// Ctrl+R: the text typed so far and the history entry it matched.
@@ -85,13 +86,42 @@ impl Editor {
 
     pub fn delete_word_before(&mut self) {
         let start = self.word_start();
-        self.text.drain(start..self.cursor);
-        self.cursor = start;
+        self.kill(start, self.cursor);
     }
 
     pub fn delete_to_start(&mut self) {
-        self.text.drain(..self.cursor);
-        self.cursor = 0;
+        self.kill(0, self.cursor);
+    }
+
+    pub fn delete_to_end(&mut self) {
+        self.kill(self.cursor, self.text.len());
+    }
+
+    pub fn delete_word_after(&mut self) {
+        let end = self.word_end();
+        self.kill(self.cursor, end);
+    }
+
+    /// Ctrl+Y: puts back the text the last Ctrl+K, Ctrl+U, Ctrl+W or Alt+D took out.
+    pub fn yank(&mut self) {
+        let killed = self.killed.clone();
+        self.insert(&killed);
+    }
+
+    /// Enter after a `\`: the backslash turns into a newline, as in a shell.
+    pub fn newline_after_backslash(&mut self) -> bool {
+        if self.cursor == 0 || self.text[self.cursor - 1] != '\\' {
+            return false;
+        }
+        self.text[self.cursor - 1] = '\n';
+        true
+    }
+
+    fn kill(&mut self, start: usize, end: usize) {
+        if start < end {
+            self.killed = self.text.drain(start..end).collect();
+            self.cursor = start;
+        }
     }
 
     pub fn left(&mut self) {
@@ -115,14 +145,7 @@ impl Editor {
     }
 
     pub fn word_right(&mut self) {
-        let mut position = self.cursor;
-        while position < self.text.len() && self.text[position].is_whitespace() {
-            position += 1;
-        }
-        while position < self.text.len() && !self.text[position].is_whitespace() {
-            position += 1;
-        }
-        self.cursor = position;
+        self.cursor = self.word_end();
     }
 
     pub fn clear(&mut self) {
@@ -261,6 +284,17 @@ impl Editor {
         self.cursor = self.text.len();
     }
 
+    fn word_end(&self) -> usize {
+        let mut position = self.cursor;
+        while position < self.text.len() && self.text[position].is_whitespace() {
+            position += 1;
+        }
+        while position < self.text.len() && !self.text[position].is_whitespace() {
+            position += 1;
+        }
+        position
+    }
+
     fn word_start(&self) -> usize {
         let mut position = self.cursor;
         while position > 0 && self.text[position - 1].is_whitespace() {
@@ -344,6 +378,31 @@ mod tests {
         assert_eq!(reopened.text(), "second");
         reopened.history_back();
         assert_eq!(reopened.text(), "first\nwith a newline");
+    }
+
+    #[test]
+    fn killed_text_comes_back_with_yank() {
+        let mut editor = Editor::default();
+        editor.insert("one two three");
+        editor.home();
+        editor.delete_word_after();
+        assert_eq!(editor.text(), " two three");
+        editor.word_right();
+        editor.delete_to_end();
+        assert_eq!(editor.text(), " two");
+        editor.home();
+        editor.yank();
+        assert_eq!(editor.text(), " three two");
+    }
+
+    #[test]
+    fn backslash_before_enter_becomes_a_newline() {
+        let mut editor = Editor::default();
+        editor.insert("first\\");
+        assert!(editor.newline_after_backslash());
+        editor.insert("second");
+        assert_eq!(editor.text(), "first\nsecond");
+        assert!(!editor.newline_after_backslash());
     }
 
     #[test]

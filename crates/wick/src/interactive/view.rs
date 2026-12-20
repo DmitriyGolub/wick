@@ -198,6 +198,12 @@ fn width_of(characters: &[char]) -> usize {
 }
 
 fn footer(interface: &Interface) -> String {
+    if let Some(super::keys::Pending::Quit { key, at }) = interface.pending
+        && at.elapsed() < super::keys::QUIT_WINDOW
+    {
+        let hint = format!("  press {key} again to quit");
+        return interface.painter.paint(Color::Amber, &hint);
+    }
     let tokens = interface.usage.input + interface.usage.cache_read + interface.usage.output;
     let minutes = interface.opened.elapsed().as_secs() / 60;
     let context = match interface.window.filter(|window| *window > 0) {

@@ -1,9 +1,21 @@
 //! What each key does: answering a question first, editing the input otherwise.
 
+use std::time::{Duration, Instant};
+
 use crossterm::event::{Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use wick_agent::bus::Answer;
 
 use super::{Interface, commands};
+
+/// How long a first Ctrl+C or Ctrl+D on empty input waits for the second one.
+pub const QUIT_WINDOW: Duration = Duration::from_secs(2);
+
+/// A key that waits for the next one: Ctrl+X before Ctrl+E, or a first press to quit.
+#[derive(Debug, Clone, Copy)]
+pub enum Pending {
+    ControlX,
+    Quit { key: &'static str, at: Instant },
+}
 
 pub fn handle(interface: &mut Interface, event: &Event) {
     match event {
@@ -81,28 +93,57 @@ fn edit(interface: &mut Interface, key: &KeyEvent) {
     if search(interface, key) || interface.complete(key) {
         return;
     }
+    let pending = interface.pending.take();
+    let control = key.modifiers.contains(KeyModifiers::CONTROL);
+    if matches!(pending, Some(Pending::ControlX)) && control && key.code == KeyCode::Char('e') {
+        super::external::edit_in_editor(interface);
+    } else if !command(interface, key, pending) {
+        edit_text(&mut interface.editor, key);
+    }
+}
+
+/// Keys that act on the interface rather than on the text; false when `key` is not one.
+fn command(interface: &mut Interface, key: &KeyEvent, pending: Option<Pending>) -> bool {
     let control = key.modifiers.contains(KeyModifiers::CONTROL);
     let alt = key.modifiers.contains(KeyModifiers::ALT);
     let shift = key.modifiers.contains(KeyModifiers::SHIFT);
-    let editor = &mut interface.editor;
+    let idle = interface.turn_started.is_none();
     match key.code {
-        KeyCode::Enter if shift || alt => editor.insert("\n"),
-        KeyCode::Char('j') if control => editor.insert("\n"),
+        KeyCode::Enter if shift || alt => interface.editor.insert("\n"),
+        KeyCode::Enter if interface.editor.newline_after_backslash() => {}
         KeyCode::Enter => interface.submit(),
         KeyCode::BackTab => interface.cycle_mode(),
-        KeyCode::Esc if interface.turn_started.is_some() => interface.interrupt(),
-        KeyCode::Char('c') if control => control_c(interface),
-        KeyCode::Char('d') if control && editor.is_empty() && interface.turn_started.is_none() => {
-            interface.quit = true;
+        KeyCode::Esc if !idle => interface.interrupt(),
+        KeyCode::Char('c') if control => control_c(interface, pending),
+        KeyCode::Char('d') if control && interface.editor.is_empty() => {
+            if idle {
+                press_to_quit(interface, "Ctrl+D", pending);
+            }
         }
         KeyCode::Char('z') if control => interface.suspend(),
         KeyCode::Char('g') if control => super::external::edit_in_editor(interface),
-        KeyCode::Char('r') if control => editor.search_back(),
+        KeyCode::Char('x') if control => interface.pending = Some(Pending::ControlX),
+        KeyCode::Char('l') if control => interface.screen.clear(),
         KeyCode::Char('v') if control => interface.paste_image(),
+        _ => return false,
+    }
+    true
+}
+
+fn edit_text(editor: &mut super::editor::Editor, key: &KeyEvent) {
+    let control = key.modifiers.contains(KeyModifiers::CONTROL);
+    let alt = key.modifiers.contains(KeyModifiers::ALT);
+    match key.code {
+        KeyCode::Char('j') if control => editor.insert("\n"),
+        KeyCode::Char('r') if control => editor.search_back(),
         KeyCode::Char('a') if control => editor.home(),
         KeyCode::Char('e') if control => editor.end(),
         KeyCode::Char('w') if control => editor.delete_word_before(),
         KeyCode::Char('u') if control => editor.delete_to_start(),
+        KeyCode::Char('k') if control => editor.delete_to_end(),
+        KeyCode::Char('y') if control => editor.yank(),
+        KeyCode::Char('d') if control => editor.delete(),
+        KeyCode::Char('d') if alt => editor.delete_word_after(),
         KeyCode::Backspace if alt => editor.delete_word_before(),
         KeyCode::Left if alt || control => editor.word_left(),
         KeyCode::Right if alt || control => editor.word_right(),
@@ -121,13 +162,25 @@ fn edit(interface: &mut Interface, key: &KeyEvent) {
     }
 }
 
-/// Stops a running turn, clears typed text, or leaves when there is nothing to clear.
-fn control_c(interface: &mut Interface) {
+/// Stops a running turn, clears typed text, or on empty input leaves after a second press.
+fn control_c(interface: &mut Interface, pending: Option<Pending>) {
     if interface.turn_started.is_some() {
         interface.interrupt();
     } else if interface.editor.is_empty() {
-        interface.quit = true;
+        press_to_quit(interface, "Ctrl+C", pending);
     } else {
         interface.editor.clear();
+    }
+}
+
+/// The first press only shows a hint; a second one within `QUIT_WINDOW` leaves.
+fn press_to_quit(interface: &mut Interface, key: &'static str, pending: Option<Pending>) {
+    if matches!(pending, Some(Pending::Quit { at, .. }) if at.elapsed() < QUIT_WINDOW) {
+        interface.quit = true;
+    } else {
+        interface.pending = Some(Pending::Quit {
+            key,
+            at: Instant::now(),
+        });
     }
 }

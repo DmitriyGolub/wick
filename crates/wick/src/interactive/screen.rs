@@ -3,7 +3,7 @@
 
 use std::io::{Stdout, Write};
 
-use crossterm::cursor::{MoveToColumn, MoveUp};
+use crossterm::cursor::{MoveTo, MoveToColumn, MoveUp};
 use crossterm::queue;
 use crossterm::terminal::{Clear, ClearType};
 use unicode_width::UnicodeWidthChar;
@@ -88,6 +88,17 @@ impl Screen {
     /// Removes the live area before leaving, so the shell prompt starts on a clean line.
     pub fn close(&mut self) {
         self.erase(terminal_width());
+        self.write_and_forget();
+    }
+
+    /// Ctrl+L: clears the visible screen; the next frame draws the live area at the top.
+    pub fn clear(&mut self) {
+        let _ = queue!(self.frame, Clear(ClearType::All), MoveTo(0, 0));
+        self.write_and_forget();
+    }
+
+    /// Sends the frame and forgets the live area, so the next frame draws it anew.
+    fn write_and_forget(&mut self) {
         let _ = self.out.write_all(&self.frame);
         let _ = self.out.flush();
         self.frame.clear();
