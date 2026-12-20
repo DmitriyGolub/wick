@@ -4,8 +4,11 @@ use std::sync::mpsc::{Sender, channel};
 
 use serde_json::Value;
 use wick_agent::bus::{AgentEvent, Answer};
-use wick_agent::{Agent, Host, ToolReply, TurnEnd};
+use wick_agent::{Agent, Compaction, Host, ToolReply, TurnEnd};
 use wick_tools::ToolContext;
+use wick_wire::WireError;
+
+use wick_tools::Checkpoints;
 
 /// Everything the interface reacts to: keys, agent events, questions, the end of a turn.
 pub enum Message {
@@ -26,18 +29,26 @@ pub enum Message {
         session: Box<Session>,
         end: TurnEnd,
     },
+    Compacted {
+        session: Box<Session>,
+        result: Result<Compaction, WireError>,
+    },
 }
 
 /// The agent and the file stamps it relies on travel together between threads.
 pub struct Session {
     pub agent: Agent,
     pub tools: ToolContext,
+    pub checkpoints: Checkpoints,
 }
 
 struct ChannelHost<'session> {
     sender: Sender<Message>,
     tools: &'session ToolContext,
+    checkpoints: &'session mut Checkpoints,
 }
+
+const CHANGING_TOOLS: [&str; 3] = ["edit", "write", "bash"];
 
 impl Host for ChannelHost<'_> {
     fn event(&mut self, event: AgentEvent) {
@@ -62,6 +73,9 @@ impl Host for ChannelHost<'_> {
     }
 
     fn run_tool(&mut self, name: &str, arguments: &Value) -> ToolReply {
+        if CHANGING_TOOLS.contains(&name) {
+            self.checkpoints.before_change();
+        }
         let output = wick_tools::run(name, arguments, self.tools);
         let _ = self.sender.send(Message::ToolDone {
             name: name.to_owned(),
@@ -78,13 +92,29 @@ impl Host for ChannelHost<'_> {
 /// Runs one turn on a new thread and sends the session back when it ends.
 pub fn start_turn(mut session: Box<Session>, prompt: String, sender: Sender<Message>) {
     std::thread::spawn(move || {
+        let session_ref = &mut *session;
+        session_ref
+            .checkpoints
+            .begin_turn(session_ref.agent.history.len());
         let end = {
             let mut host = ChannelHost {
                 sender: sender.clone(),
-                tools: &session.tools,
+                tools: &session_ref.tools,
+                checkpoints: &mut session_ref.checkpoints,
             };
-            session.agent.run_turn(&prompt, &mut host)
+            session_ref.agent.run_turn(&prompt, &mut host)
         };
         let _ = sender.send(Message::TurnDone { session, end });
+    });
+}
+
+/// Asks the model for a summary on a new thread and sends the session back.
+pub fn start_compact(mut session: Box<Session>, sender: Sender<Message>) {
+    std::thread::spawn(move || {
+        let result = session.agent.compact();
+        if result.is_ok() {
+            session.checkpoints.clear();
+        }
+        let _ = sender.send(Message::Compacted { session, result });
     });
 }

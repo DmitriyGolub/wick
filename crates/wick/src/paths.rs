@@ -40,6 +40,16 @@ impl Paths {
         self.state.join("sessions").join(project_key)
     }
 
+    /// The separate git repository with `/undo` snapshots of one project.
+    pub fn snapshots(&self, root: &std::path::Path) -> PathBuf {
+        self.state.join("snapshots").join(project_key(root))
+    }
+
+    /// The session files of the project at `root`.
+    pub fn project_sessions(&self, root: &std::path::Path) -> PathBuf {
+        self.sessions(&project_key(root))
+    }
+
     pub fn spill(&self) -> PathBuf {
         self.state.join("outputs")
     }

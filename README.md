@@ -8,7 +8,7 @@
 
 <p align="center"><b>English</b> · <a href="README.ru.md">Русский</a> · <a href="README.zh-CN.md">简体中文</a></p>
 
-> 0.0.1-a: only `wick -p` works so far.
+> 0.0.1-a has only `wick -p`. The conversation in the terminal is in main and goes into the next release.
 
 <p align="center">
   <img src="docs/assets/wick-run.svg" width="820" alt="wick -p with a local model in LM Studio: reads test_calc.py and calc.py, a test run fails, wick removes an extra + 1 on line 2, the test passes">
@@ -84,6 +84,8 @@ wick
 </p>
 
 ```sh
+wick                                          # a conversation in the terminal
+wick -c                                       # continue the last one in this folder
 wick -p "tests in tests/api fail, find out why and fix"
 wick -m ollama/qwen3-coder -p "…"
 wick -m openrouter/qwen/qwen3-coder -p "…"    # needs OPENROUTER_API_KEY

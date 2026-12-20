@@ -1,4 +1,5 @@
 mod calls;
+pub mod compact;
 mod draft;
 
 use std::path::PathBuf;
@@ -14,6 +15,7 @@ use crate::bus::{AgentEvent, Answer};
 use crate::permissions::Permissions;
 use crate::session::SessionLog;
 
+pub use calls::summary;
 use draft::Draft;
 
 const MAX_STEPS: usize = 200;
@@ -86,7 +88,7 @@ impl Agent {
     fn steps(&mut self, host: &mut dyn Host, turn_usage: &mut Usage) -> TurnEnd {
         let mut nudges = 0;
         for _ in 0..MAX_STEPS {
-            let draft = match self.stream_with_retries(host) {
+            let draft = match self.stream_with_retries(host, &self.history, &self.tools) {
                 Ok(draft) => draft,
                 Err(error) => return TurnEnd::Failed(error),
             };
@@ -117,14 +119,19 @@ impl Agent {
         TurnEnd::StepLimit
     }
 
-    fn stream_with_retries(&self, host: &mut dyn Host) -> Result<Draft, WireError> {
+    fn stream_with_retries(
+        &self,
+        host: &mut dyn Host,
+        messages: &[Message],
+        tools: &[ToolSpec],
+    ) -> Result<Draft, WireError> {
         let mut attempt = 0;
         loop {
             let body = request_body(&ChatRequest {
                 model: &self.target.model,
                 system: &self.system,
-                messages: &self.history,
-                tools: &self.tools,
+                messages,
+                tools,
                 max_tokens: self.target.max_tokens,
             });
             let events =

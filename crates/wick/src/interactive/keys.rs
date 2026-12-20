@@ -3,18 +3,28 @@
 use crossterm::event::{Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use wick_agent::bus::Answer;
 
-use super::Interface;
+use super::{Interface, commands};
 
 pub fn handle(interface: &mut Interface, event: &Event) {
     match event {
         Event::Key(key) if key.kind != KeyEventKind::Release => {
-            if !answer_question(interface, key) {
+            if !answer_confirm(interface, key) && !answer_question(interface, key) {
                 edit(interface, key);
             }
         }
         Event::Paste(text) => interface.editor.insert(text),
         _ => {}
     }
+}
+
+/// `y` or Enter does what `/undo` proposed, anything else leaves it.
+fn answer_confirm(interface: &mut Interface, key: &KeyEvent) -> bool {
+    if interface.confirm.is_none() {
+        return false;
+    }
+    let accepted = matches!(key.code, KeyCode::Char('y' | 'Y') | KeyCode::Enter);
+    commands::confirm(interface, accepted);
+    true
 }
 
 /// Keys for a pending approval: `y`, `a`, `n` then a reason, `Esc` to stop.
@@ -62,6 +72,7 @@ fn edit(interface: &mut Interface, key: &KeyEvent) {
         KeyCode::Char('d') if control && editor.is_empty() && interface.turn_started.is_none() => {
             interface.quit = true;
         }
+        KeyCode::Char('g') if control => super::external::edit_in_editor(interface),
         KeyCode::Char('a') if control => editor.home(),
         KeyCode::Char('e') if control => editor.end(),
         KeyCode::Char('w') if control => editor.delete_word_before(),

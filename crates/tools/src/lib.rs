@@ -8,10 +8,12 @@ mod glob;
 mod grep;
 mod read;
 mod spec;
+mod undo;
 mod write;
 
 pub use context::{Limits, ToolContext};
 pub use spec::specs;
+pub use undo::{Checkpoints, Plan};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ToolOutput {

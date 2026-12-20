@@ -8,7 +8,7 @@
 
 <p align="center"><a href="README.md">English</a> · <a href="README.ru.md">Русский</a> · <b>简体中文</b></p>
 
-> 0.0.1-a：目前只有 `wick -p` 可用。
+> 0.0.1-a 只有 `wick -p`。终端里的对话已在 main 分支，会进入下一个版本。
 
 <p align="center">
   <img src="docs/assets/wick-run.svg" width="820" alt="wick -p 使用 LM Studio 中的本地模型：读取 test_calc.py 和 calc.py，第一次运行测试失败，wick 删除第 2 行多余的 + 1，测试通过">
@@ -84,6 +84,8 @@ wick
 </p>
 
 ```sh
+wick                                          # 在终端里对话
+wick -c                                       # 继续这个文件夹里的上一次对话
 wick -p "tests/api 里的测试失败了，找出原因并修复"
 wick -m ollama/qwen3-coder -p "…"
 wick -m openrouter/qwen/qwen3-coder -p "…"    # 需要 OPENROUTER_API_KEY

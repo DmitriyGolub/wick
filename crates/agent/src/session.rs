@@ -3,9 +3,23 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
-use wick_wire::{Message, Usage};
+use wick_wire::{ContentBlock, Message, Role, Usage};
 
+use crate::Agent;
 use crate::redact;
+
+const TITLE_CHARS: usize = 60;
+/// How many sessions a list shows, and how far a number can pick.
+pub const LISTED: usize = 10;
+
+/// A saved conversation as a list shows it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Saved {
+    pub path: PathBuf,
+    pub id: String,
+    pub title: String,
+    pub messages: usize,
+}
 
 /// Append-only JSONL session: one entry per line, each synced to disk.
 pub struct SessionLog {
@@ -35,6 +49,36 @@ impl SessionLog {
         header["id"] = json!(id);
         log.write_line(&header)?;
         Ok(log)
+    }
+
+    /// Opens an existing session to add to it; entry ids go on from the last one.
+    pub fn open(path: &Path) -> std::io::Result<Self> {
+        let text = std::fs::read_to_string(path)?;
+        let counter = text
+            .lines()
+            .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+            .filter_map(|entry| entry["id"].as_str()?.strip_prefix('e')?.parse::<u64>().ok())
+            .max()
+            .unwrap_or(0);
+        let file = OpenOptions::new().append(true).open(path)?;
+        Ok(Self {
+            file,
+            path: path.to_owned(),
+            last_entry: (counter > 0).then(|| format!("e{counter}")),
+            counter,
+        })
+    }
+
+    /// Records that the conversation went back to its first `keep` messages.
+    pub fn rewind(&mut self, keep: usize) -> std::io::Result<()> {
+        self.entry(json!({"type": "rewind", "keep": keep}))
+    }
+
+    /// Records that everything before was replaced by these messages.
+    pub fn compaction(&mut self, messages: &[Message], tokens_before: u64) -> std::io::Result<()> {
+        self.entry(
+            json!({"type": "compaction", "messages": messages, "tokens_before": tokens_before}),
+        )
     }
 
     pub fn message(
@@ -71,15 +115,104 @@ impl SessionLog {
     }
 }
 
-/// Messages from a session file. A torn last line from a crash is skipped.
+/// The conversation a session file ends with, after its rewinds and compactions. A torn last
+/// line from a crash is skipped.
 pub fn read_messages(path: &Path) -> std::io::Result<Vec<Message>> {
     let text = std::fs::read_to_string(path)?;
-    Ok(text
+    let mut messages: Vec<Message> = Vec::new();
+    for entry in text
         .lines()
         .filter_map(|line| serde_json::from_str::<Value>(line).ok())
-        .filter(|entry| entry["type"] == "message")
-        .filter_map(|entry| serde_json::from_value(entry["message"].clone()).ok())
-        .collect())
+    {
+        match entry["type"].as_str() {
+            Some("message") => {
+                if let Ok(message) = serde_json::from_value(entry["message"].clone()) {
+                    messages.push(message);
+                }
+            }
+            Some("rewind") => {
+                let keep = entry["keep"].as_u64().unwrap_or(0);
+                messages.truncate(usize::try_from(keep).unwrap_or(usize::MAX));
+            }
+            Some("compaction") => {
+                if let Ok(kept) = serde_json::from_value(entry["messages"].clone()) {
+                    messages = kept;
+                }
+            }
+            _ => {}
+        }
+    }
+    Ok(messages)
+}
+
+/// Sessions in a project folder with at least one message, newest first.
+pub fn list(directory: &Path) -> Vec<Saved> {
+    let Ok(entries) = std::fs::read_dir(directory) else {
+        return Vec::new();
+    };
+    let mut paths: Vec<PathBuf> = entries
+        .filter_map(Result::ok)
+        .map(|entry| entry.path())
+        .filter(|path| {
+            path.extension()
+                .is_some_and(|extension| extension == "jsonl")
+        })
+        .collect();
+    paths.sort();
+    paths.reverse();
+    paths
+        .into_iter()
+        .filter_map(|path| describe(&path))
+        .collect()
+}
+
+fn describe(path: &Path) -> Option<Saved> {
+    let messages = read_messages(path).ok()?;
+    if messages.is_empty() {
+        return None;
+    }
+    let title = messages
+        .iter()
+        .filter(|message| message.role == Role::User)
+        .flat_map(|message| &message.content)
+        .find_map(|block| match block {
+            ContentBlock::Text { text } => Some(text.lines().next().unwrap_or_default().to_owned()),
+            _ => None,
+        })
+        .unwrap_or_default();
+    Some(Saved {
+        id: path.file_stem()?.to_string_lossy().into_owned(),
+        path: path.to_owned(),
+        title: title.chars().take(TITLE_CHARS).collect(),
+        messages: messages.len(),
+    })
+}
+
+/// A session by its number in the list (1 is the newest) or by the start of its id.
+pub fn find(directory: &Path, wanted: &str) -> Option<Saved> {
+    let saved = list(directory);
+    if let Ok(number) = wanted.parse::<usize>()
+        && (1..=saved.len().min(LISTED)).contains(&number)
+    {
+        return saved.into_iter().nth(number - 1);
+    }
+    saved
+        .into_iter()
+        .find(|session| session.id.starts_with(wanted))
+}
+
+/// Loads a saved conversation into the agent and keeps writing to the same file. The fresh,
+/// still empty session file it replaces is removed.
+pub fn resume(agent: &mut Agent, saved: &Saved) -> std::io::Result<()> {
+    let messages = read_messages(&saved.path)?;
+    let log = SessionLog::open(&saved.path)?;
+    if let Some(empty) = agent.session.replace(log)
+        && read_messages(&empty.path).is_ok_and(|messages| messages.is_empty())
+    {
+        let _ = std::fs::remove_file(&empty.path);
+    }
+    agent.history = messages;
+    Ok(())
 }
 
 #[cfg(test)]
@@ -102,6 +235,32 @@ mod tests {
         assert_eq!(read_messages(&log.path).unwrap().len(), 2);
         let text = std::fs::read_to_string(&log.path).unwrap();
         assert!(text.lines().nth(2).unwrap().contains("\"parent\":\"e1\""));
+        std::fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn reopened_session_keeps_rewinds_and_compactions() {
+        let directory = std::env::temp_dir().join(format!("wick-reopen-{}", std::process::id()));
+        let path = SessionLog::create(&directory, "s2", json!({}))
+            .unwrap()
+            .path;
+        let mut log = SessionLog::open(&path).unwrap();
+        for text in ["one", "two", "three"] {
+            log.message(&Message::user_text(text), None, None).unwrap();
+        }
+        log.rewind(2).unwrap();
+        assert_eq!(read_messages(&path).unwrap().len(), 2);
+        let mut log = SessionLog::open(&path).unwrap();
+        log.compaction(&[Message::user_text("summary")], 900)
+            .unwrap();
+        log.message(&Message::user_text("four"), None, None)
+            .unwrap();
+        assert_eq!(
+            read_messages(&path).unwrap(),
+            [Message::user_text("summary"), Message::user_text("four")]
+        );
+        let last = std::fs::read_to_string(&path).unwrap();
+        assert!(last.lines().last().unwrap().contains("\"id\":\"e6\""));
         std::fs::remove_dir_all(directory).unwrap();
     }
 }

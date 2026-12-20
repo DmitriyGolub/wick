@@ -10,7 +10,7 @@ const BUDGETS: &[(&str, usize)] = &[
     ("agent", 2500),
     ("tools", 2000),
     ("plugins", 1500),
-    ("wick", 3000),
+    ("wick", 3500),
 ];
 
 pub fn check(root: &Path) -> Result<(), String> {

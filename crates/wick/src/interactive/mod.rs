@@ -1,8 +1,11 @@
 //! `wick` with no prompt: a conversation in the terminal with the input pinned at the bottom.
 
+mod commands;
 mod editor;
+mod external;
 mod host;
 mod keys;
+mod replay;
 mod screen;
 mod status;
 mod transcript;
@@ -30,6 +33,7 @@ use host::{Message, Session};
 use screen::Screen;
 
 const TICK: Duration = Duration::from_millis(100);
+const KEY_POLL: Duration = Duration::from_millis(50);
 
 /// A question from the agent that waits for a key.
 struct Approval {
@@ -80,6 +84,10 @@ struct Interface {
     context: u64,
     update: Option<String>,
     opened: Instant,
+    confirm: Option<commands::Confirm>,
+    model_choices: Vec<String>,
+    compacting: bool,
+    keys_paused: Arc<AtomicBool>,
     quit: bool,
 }
 
@@ -104,7 +112,16 @@ pub fn run(options: &Options) -> ExitCode {
     crate::update::check_in_background(move |text| {
         let _ = news.send(Message::Update(text));
     });
-    read_keys(sender);
+    read_keys(sender, Arc::clone(&interface.keys_paused));
+    if interface
+        .session
+        .as_ref()
+        .is_some_and(|session| !session.agent.history.is_empty())
+    {
+        interface.replay();
+    } else if options.resume == Some(crate::cli::Resume::Choose(None)) {
+        commands::list_sessions(&mut interface);
+    }
     interface.redraw();
     interface.event_loop(&receiver);
     interface.screen.close();
@@ -122,9 +139,22 @@ fn restore_terminal_on_panic() {
     }));
 }
 
-fn read_keys(sender: Sender<Message>) {
+/// Reads keys on its own thread; while `paused` is set it leaves the terminal to another program.
+fn read_keys(sender: Sender<Message>, paused: Arc<AtomicBool>) {
     std::thread::spawn(move || {
-        while let Ok(event) = crossterm::event::read() {
+        loop {
+            if paused.load(Ordering::Relaxed) {
+                std::thread::sleep(KEY_POLL);
+                continue;
+            }
+            match crossterm::event::poll(KEY_POLL) {
+                Ok(false) => continue,
+                Ok(true) => {}
+                Err(_) => break,
+            }
+            let Ok(event) = crossterm::event::read() else {
+                break;
+            };
             if sender.send(Message::Input(event)).is_err() {
                 break;
             }
@@ -143,7 +173,14 @@ impl Interface {
             cancel: Arc::clone(&agent.cancel),
             model: agent.target.model.clone(),
             mode: options.mode.clone().unwrap_or_else(|| "ask".into()),
-            session: Some(Box::new(Session { agent, tools })),
+            session: Some(Box::new(Session {
+                checkpoints: wick_tools::Checkpoints::new(
+                    crate::paths::Paths::detect().snapshots(&agent.root),
+                    agent.root.clone(),
+                ),
+                agent,
+                tools,
+            })),
             sender,
             finished: Vec::new(),
             partial: String::new(),
@@ -162,6 +199,10 @@ impl Interface {
             context: 0,
             update: None,
             opened: Instant::now(),
+            confirm: None,
+            model_choices: Vec::new(),
+            compacting: false,
+            keys_paused: Arc::new(AtomicBool::new(false)),
             quit: false,
         }
     }
@@ -204,6 +245,7 @@ impl Interface {
                 });
             }
             Message::TurnDone { session, end } => self.turn_done(session, &end),
+            Message::Compacted { session, result } => self.compacted(session, result),
         }
     }
 
@@ -216,7 +258,7 @@ impl Interface {
         self.echo_prompt(prompt);
         self.previous = Some(Block::Prompt);
         if prompt.starts_with('/') {
-            view::command(self, prompt);
+            commands::run(self, prompt);
             return;
         }
         let Some(session) = self.session.take() else {
@@ -229,27 +271,6 @@ impl Interface {
         self.streamed_characters = 0;
         self.running_tool = None;
         host::start_turn(session, prompt.to_owned(), self.sender.clone());
-    }
-
-    /// The prompt on a shaded band, so each request stands out in the scrollback.
-    fn echo_prompt(&mut self, prompt: &str) {
-        let width = screen::terminal_width().saturating_sub(1);
-        let flat = prompt.replace('\n', " ↵ ");
-        let band = |text: String| {
-            let padding = width.saturating_sub(screen::visible_width(&text));
-            self.painter
-                .on(Color::Shade, &format!("{text}{}", " ".repeat(padding)))
-        };
-        let mut lines = vec![band(String::new())];
-        for (index, piece) in crate::markdown::wrap_plain(&flat, width.saturating_sub(3))
-            .into_iter()
-            .enumerate()
-        {
-            let mark = if index == 0 { "› " } else { "  " };
-            lines.push(band(format!("{mark}{piece}")));
-        }
-        lines.push(band(String::new()));
-        self.finished.extend(lines);
     }
 
     fn answer(&mut self, answer: Answer) {

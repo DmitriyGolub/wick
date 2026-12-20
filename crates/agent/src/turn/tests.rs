@@ -210,3 +210,31 @@ fn a_reply_with_only_thinking_gets_a_nudge_instead_of_ending_the_turn() {
             .starts_with("Your last reply")
     );
 }
+
+#[test]
+fn compaction_replaces_history_with_the_summary_and_sends_no_tools() {
+    let (address, server) = fake_model(vec![text_reply("Goal: fix calc. Done: removed + 1.")]);
+    let mut agent = agent(address, Mode::Ask);
+    agent.tools = vec![wick_wire::ToolSpec {
+        name: "read".into(),
+        description: "read a file".into(),
+        parameters: json!({"type": "object"}),
+    }];
+    agent.history = vec![
+        Message::user_text("fix calc"),
+        Message::user_text("and test it"),
+    ];
+    let compaction = agent.compact().unwrap();
+    assert_eq!(agent.history.len(), 2);
+    assert!(compaction.after > 0);
+    let Some(ContentBlock::Text { text }) = agent.history[0].content.first() else {
+        panic!("no summary")
+    };
+    assert!(text.ends_with("Goal: fix calc. Done: removed + 1."));
+    let requests = server.join().unwrap();
+    assert!(
+        requests[0]
+            .get("tools")
+            .is_none_or(|tools| tools.as_array().is_some_and(Vec::is_empty))
+    );
+}

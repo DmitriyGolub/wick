@@ -9,15 +9,6 @@ use crate::style::Color;
 
 const PROMPT: &str = "❯ ";
 const RULE: &str = "─";
-const HELP: [&str; 7] = [
-    "Enter sends · Shift+Enter or Ctrl+J new line · ↑ ↓ history",
-    "Esc stops the turn · Ctrl+C clears the input, then quits",
-    "/new      start a new conversation",
-    "/status   model, mode, tokens and the session file",
-    "/help     this list",
-    "/quit     leave (Ctrl+D also works)",
-    "",
-];
 
 pub fn live(interface: &Interface) -> Live {
     let painter = interface.painter;
@@ -83,6 +74,13 @@ fn status_line(interface: &Interface) -> Option<String> {
             painter.paint(Color::Amber, text)
         )
     };
+    if interface.confirm.is_some() {
+        return Some(format!(
+            "{}   {}",
+            waiting("undo this?"),
+            painter.paint(Color::Dim, "y yes · any other key no")
+        ));
+    }
     if let Some(approval) = &interface.approval {
         let call = render::tool_line(painter, &approval.tool, &approval.summary);
         let question = if approval.asking_reason {
@@ -136,49 +134,4 @@ fn footer(interface: &Interface) -> String {
         interface.mode
     );
     interface.painter.paint(Color::Dim, &text)
-}
-
-pub fn command(interface: &mut Interface, line: &str) {
-    let name = line.split_whitespace().next().unwrap_or_default();
-    let painter = interface.painter;
-    let say = |text: &str| format!("  {}", painter.paint(Color::Dim, text));
-    match name {
-        "/quit" | "/exit" | "/q" => interface.quit = true,
-        "/help" => interface.finished.extend(HELP.iter().map(|line| say(line))),
-        "/new" => match interface.session.as_mut() {
-            Some(session) => {
-                crate::run::restart(&mut session.agent);
-                interface.usage = wick_wire::Usage::default();
-                interface.context = 0;
-                interface
-                    .finished
-                    .extend([say("new conversation"), String::new()]);
-            }
-            None => interface.finished.push(say("wait for the turn to end")),
-        },
-        "/status" => {
-            let session = interface
-                .session
-                .as_ref()
-                .and_then(|session| session.agent.session.as_ref())
-                .map_or_else(|| "busy".to_owned(), |log| log.path.display().to_string());
-            let lines = [
-                format!("model    {}", interface.model),
-                format!("mode     {}", interface.mode),
-                format!(
-                    "tokens   {} in · {} out",
-                    render::thousands(interface.usage.input + interface.usage.cache_read),
-                    render::thousands(interface.usage.output)
-                ),
-                format!("session  {session}"),
-                String::new(),
-            ];
-            interface
-                .finished
-                .extend(lines.iter().map(|line| say(line)));
-        }
-        other => interface
-            .finished
-            .push(say(&format!("unknown command {other}; /help lists them"))),
-    }
 }

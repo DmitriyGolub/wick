@@ -8,6 +8,8 @@ Options:
   -m, --model <MODEL>    provider/model, for example ollama/qwen3-coder or openrouter/qwen/qwen3-coder
       --mode <MODE>      ask (default), auto-edit, plan or yolo
       --no-ask           run every tool call without asking (same as --mode yolo)
+  -c, --continue         continue the last conversation in this folder
+  -r, --resume [ID]      continue a chosen conversation; without ID, list them
       --json             print one JSON object with the answer, usage and session path
   -h, --help             print this help
   -V, --version          print the version
@@ -15,8 +17,16 @@ Options:
 Without -m, wick uses `model` from ~/.config/wick/config.toml, or the first local server it finds.
 ";
 
+/// Which saved conversation to pick up.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Resume {
+    Latest,
+    Choose(Option<String>),
+}
+
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Options {
+    pub resume: Option<Resume>,
     pub prompt: Option<String>,
     pub model: Option<String>,
     pub mode: Option<String>,
@@ -53,6 +63,18 @@ pub fn parse(arguments: &[String]) -> Result<Command, String> {
             "--mode" => options.mode = Some(value(word)?),
             "--no-ask" => options.mode = Some("yolo".into()),
             "--json" => options.json = true,
+            "-c" | "--continue" => options.resume = Some(Resume::Latest),
+            "-r" | "--resume" => {
+                let id = words
+                    .clone()
+                    .next()
+                    .filter(|next| is_session_id(next))
+                    .cloned();
+                if id.is_some() {
+                    words.next();
+                }
+                options.resume = Some(Resume::Choose(id));
+            }
             other if other.starts_with('-') => {
                 return Err(format!("unknown option {other}; see wick --help"));
             }
@@ -63,6 +85,16 @@ pub fn parse(arguments: &[String]) -> Result<Command, String> {
         return Ok(Command::Interactive(options));
     }
     Ok(Command::Run(options))
+}
+
+/// `20261220-183446-ff29`, a start of it, or a number from the list.
+fn is_session_id(word: &str) -> bool {
+    !word.is_empty()
+        && word.len() <= 20
+        && word.starts_with(|character: char| character.is_ascii_digit())
+        && word
+            .chars()
+            .all(|character| character.is_ascii_hexdigit() || character == '-')
 }
 
 #[cfg(test)]
@@ -88,6 +120,22 @@ mod tests {
         };
         assert_eq!(options.mode.as_deref(), Some("yolo"));
         assert_eq!(parse(&words("update")), Ok(Command::Update));
+        let Ok(Command::Interactive(options)) = parse(&words("-r 20261220-1834")) else {
+            panic!()
+        };
+        assert_eq!(
+            options.resume,
+            Some(Resume::Choose(Some("20261220-1834".into())))
+        );
+        let Ok(Command::Run(options)) = parse(&words("-r fix")) else {
+            panic!()
+        };
+        assert_eq!(options.resume, Some(Resume::Choose(None)));
+        assert_eq!(options.prompt.as_deref(), Some("fix"));
+        let Ok(Command::Run(options)) = parse(&words("-c -p next")) else {
+            panic!()
+        };
+        assert_eq!(options.resume, Some(Resume::Latest));
         assert!(matches!(
             parse(&words("update the readme")),
             Ok(Command::Run(_))

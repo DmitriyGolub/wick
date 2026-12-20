@@ -16,6 +16,73 @@ pub struct Environment {
     pub git: String,
 }
 
+const GIT_STATUS_LINES: usize = 20;
+const GIT_COMMITS: &str = "-5";
+
+fn git_output(root: &Path, arguments: &[&str]) -> Option<String> {
+    let output = std::process::Command::new("git")
+        .args(arguments)
+        .current_dir(root)
+        .stdin(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .output()
+        .ok()?;
+    output.status.success().then(|| {
+        String::from_utf8_lossy(&output.stdout)
+            .trim_end()
+            .to_owned()
+    })
+}
+
+/// Branch, changed files and the last commits, cut so a dirty repository can't flood the prompt.
+fn git_summary(root: &Path) -> String {
+    let Some(status) = git_output(root, &["status", "--short", "--branch"]) else {
+        return String::new();
+    };
+    let lines: Vec<&str> = status.lines().collect();
+    let mut summary = lines
+        .iter()
+        .take(GIT_STATUS_LINES)
+        .copied()
+        .collect::<Vec<_>>()
+        .join("\n");
+    if lines.len() > GIT_STATUS_LINES {
+        let _ = write!(
+            summary,
+            "\n... {} more changed files",
+            lines.len() - GIT_STATUS_LINES
+        );
+    }
+    if let Some(log) =
+        git_output(root, &["log", "--oneline", GIT_COMMITS]).filter(|log| !log.is_empty())
+    {
+        let _ = write!(summary, "\nrecent commits:\n{log}");
+    }
+    summary
+}
+
+impl Environment {
+    /// The facts of this machine and project; `date` comes from the caller's clock.
+    pub fn detect(root: PathBuf, date: String) -> Self {
+        let shell = std::env::var("SHELL")
+            .ok()
+            .and_then(|path| path.rsplit('/').next().map(str::to_owned));
+        Self {
+            git: git_summary(&root),
+            root,
+            operating_system: std::env::consts::OS.into(),
+            shell: shell.unwrap_or_else(|| {
+                if cfg!(windows) {
+                    "powershell".into()
+                } else {
+                    "sh".into()
+                }
+            }),
+            date,
+        }
+    }
+}
+
 pub fn system_prompt(environment: &Environment, project_rules: &str) -> String {
     let mut prompt = String::from(BASE_PROMPT);
     let _ = write!(
