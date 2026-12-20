@@ -182,8 +182,12 @@ fn footer(interface: &Interface) -> String {
     } else {
         String::new()
     };
+    let cost = interface
+        .spend
+        .label()
+        .map_or_else(String::new, |label| format!(" · {label}"));
     let text = format!(
-        "  {} · ctx {context} · {} tok{cache} · {minutes}m · {}",
+        "  {} · ctx {context} · {} tok{cache}{cost} · {minutes}m · {}",
         interface.model,
         render::thousands(tokens),
         interface.mode

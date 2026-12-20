@@ -35,7 +35,20 @@ pub fn usage_from(usage: &Value) -> Usage {
         output,
         cache_read,
         cache_write: cache_write.min(input),
+        cost_micros: cost_micros(&usage["cost"]),
     }
+}
+
+/// `usage.cost` in dollars, as `OpenRouter` and some proxies report it.
+#[expect(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "a small positive amount of dollars, rounded to millionths"
+)]
+fn cost_micros(cost: &Value) -> u64 {
+    cost.as_f64()
+        .filter(|dollars| dollars.is_finite() && *dollars > 0.0)
+        .map_or(0, |dollars| (dollars * 1_000_000.0).round() as u64)
 }
 
 fn count(value: &Value) -> u64 {
@@ -57,6 +70,7 @@ mod tests {
             output,
             cache_read,
             cache_write,
+            cost_micros: 0,
         }
     }
 
@@ -78,7 +92,13 @@ mod tests {
 
     #[test]
     fn reads_the_claudehub_shape() {
-        let hub = json!({"cache_write_tokens": 155, "cached_tokens": 5632, "completion_tokens": 5, "prompt_tokens": 5787, "prompt_tokens_details": {"cached_tokens": 5632}});
-        assert_eq!(usage_from(&hub), usage(155, 5, 5632, 155));
+        let hub = json!({"cache_write_tokens": 155, "cached_tokens": 5632, "completion_tokens": 5, "prompt_tokens": 5787, "prompt_tokens_details": {"cached_tokens": 5632}, "cost": 0.000_323_95});
+        assert_eq!(
+            usage_from(&hub),
+            Usage {
+                cost_micros: 324,
+                ..usage(155, 5, 5632, 155)
+            }
+        );
     }
 }

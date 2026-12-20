@@ -61,6 +61,7 @@ pub fn resolve(
     }
     let local = is_local(&base_url);
     let mut target = target(base_url, api_key, model.to_owned(), local, config);
+    provider.clone_into(&mut target.endpoint.provider);
     target.cache_breakpoints = cache_breakpoints(provider, model, config);
     Ok(target)
 }
@@ -108,7 +109,7 @@ pub fn is_known(provider: &str, config: &Config) -> bool {
     config.providers.contains_key(provider) || BUILT_IN.iter().any(|(name, _, _)| *name == provider)
 }
 
-fn is_local(base_url: &str) -> bool {
+pub fn is_local(base_url: &str) -> bool {
     ["//127.0.0.1", "//localhost", "//[::1]"]
         .iter()
         .any(|host| base_url.contains(host))
@@ -153,6 +154,7 @@ fn target(
     };
     ModelTarget {
         endpoint: Endpoint {
+            provider: "local".into(),
             base_url,
             api_key,
             idle_timeout: Duration::from_secs(idle),

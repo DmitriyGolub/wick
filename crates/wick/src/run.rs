@@ -16,8 +16,9 @@ use wick_wire::{Client, Usage, WireError};
 use crate::cli::{Options, Resume};
 use crate::config::Config;
 use crate::paths::{Paths, home, project_key};
+use crate::pricing::{Price, Spend};
 use crate::print::PrintHost;
-use crate::{clock, config, providers};
+use crate::{clock, config, pricing, providers};
 
 const EXIT_ERROR: u8 = 1;
 const EXIT_USAGE: u8 = 2;
@@ -31,6 +32,7 @@ pub fn print_mode(options: &Options) -> ExitCode {
         Ok((mut agent, skills, mcp)) => {
             let cancel = Arc::clone(&agent.cancel);
             watch_ctrl_c(cancel);
+            let price = price_in_background(&agent);
             let tools = tool_context(&agent).with_skills(Arc::clone(&skills));
             mcp.wait_started();
             crate::mcp::offer_tools(&mut agent, &mcp.servers);
@@ -57,13 +59,25 @@ pub fn print_mode(options: &Options) -> ExitCode {
             };
             let end = agent.run_turn_with(message, &mut host);
             mcp.servers.shutdown();
-            report(&end, &agent, options.json)
+            let mut spend = Spend::default();
+            spend.add(&agent.usage, price.join().ok().flatten());
+            report(&end, &agent, options.json, spend)
         }
         Err(message) => {
             eprintln!("wick: {message}");
             ExitCode::from(EXIT_USAGE)
         }
     }
+}
+
+/// Looks up the model's price while the turn runs.
+fn price_in_background(agent: &Agent) -> std::thread::JoinHandle<Option<Price>> {
+    let client = agent.client.clone();
+    let target = agent.target.clone();
+    std::thread::spawn(move || {
+        let config = config::load(&Paths::detect().config_file()).unwrap_or_default();
+        pricing::find_price(&client, &target, &config)
+    })
 }
 
 /// The agent for this session, the skills found for it and the MCP servers starting in the
@@ -212,7 +226,7 @@ fn watch_ctrl_c(cancel: Arc<AtomicBool>) {
     });
 }
 
-fn report(end: &TurnEnd, agent: &Agent, json: bool) -> ExitCode {
+fn report(end: &TurnEnd, agent: &Agent, json: bool, spend: Spend) -> ExitCode {
     let (code, answer, error) = match end {
         TurnEnd::Answered { text } => (0, text.clone(), None),
         TurnEnd::Cancelled => (EXIT_CANCELLED, String::new(), Some("cancelled".to_owned())),
@@ -245,7 +259,7 @@ fn report(end: &TurnEnd, agent: &Agent, json: bool) -> ExitCode {
         let usage = agent.usage;
         println!(
             "{}",
-            json!({"answer": answer, "error": error, "exit": code, "usage": usage, "session": session})
+            json!({"answer": answer, "error": error, "exit": code, "usage": usage, "cost_usd": spend.known(), "session": session})
         );
     } else if let Some(error) = &error {
         eprintln!("wick: {error}");

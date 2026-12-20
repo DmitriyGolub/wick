@@ -16,6 +16,8 @@ use crate::{StopReason, StreamEvent, WireError};
 
 #[derive(Debug, Clone)]
 pub struct Endpoint {
+    /// The provider's name for messages, such as `openrouter`.
+    pub provider: String,
     pub base_url: String,
     pub api_key: Option<String>,
     pub idle_timeout: Duration,

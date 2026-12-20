@@ -38,7 +38,8 @@ fn decodes_llama_server_tool_call_stream() {
                 input: 80,
                 output: 12,
                 cache_read: 20,
-                cache_write: 0
+                cache_write: 0,
+                cost_micros: 0
             }),
             StreamEvent::ToolCallEnd { id: "c1".into() },
             StreamEvent::Done {

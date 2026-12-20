@@ -25,6 +25,9 @@ pub struct Config {
     pub hook_files: Vec<String>,
     pub sandbox: SandboxConfig,
     pub mcp: McpConfig,
+    /// Dollars per million tokens by `provider/model`, over the built-in table:
+    /// `[prices."openai/gpt-5.5"]` with `input`, `output`, `cached_input` and `cache_write`.
+    pub prices: BTreeMap<String, crate::pricing::Price>,
 }
 
 impl Config {

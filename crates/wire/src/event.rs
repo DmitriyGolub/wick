@@ -1,6 +1,7 @@
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Usage {
     /// Prompt tokens not read from the cache, `cache_write` included.
     pub input: u64,
@@ -8,6 +9,8 @@ pub struct Usage {
     pub cache_read: u64,
     /// The part of `input` written to the cache, which some providers bill higher.
     pub cache_write: u64,
+    /// What the provider says the reply cost, in millionths of a dollar; 0 when it does not say.
+    pub cost_micros: u64,
 }
 
 impl Usage {
@@ -16,6 +19,7 @@ impl Usage {
         self.output += other.output;
         self.cache_read += other.cache_read;
         self.cache_write += other.cache_write;
+        self.cost_micros += other.cost_micros;
     }
 
     /// Share of input tokens served from the prompt cache, 0.0 when nothing was sent.

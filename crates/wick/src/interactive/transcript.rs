@@ -28,6 +28,7 @@ impl Interface {
             }
             AgentEvent::Stream(StreamEvent::Usage(usage)) => {
                 self.usage.add(usage);
+                self.spend.add(&usage, self.price);
                 self.turn_tokens += usage.output;
                 self.streamed_characters = 0;
                 self.context = usage.input + usage.cache_read + usage.output;

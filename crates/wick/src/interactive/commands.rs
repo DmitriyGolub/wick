@@ -96,6 +96,7 @@ fn new_conversation(interface: &mut Interface) {
         session.checkpoints.clear();
     }
     interface.usage = wick_wire::Usage::default();
+    interface.spend = crate::pricing::Spend::default();
     interface.context = 0;
     interface.say("new conversation");
     interface.finished.push(String::new());
@@ -117,6 +118,7 @@ fn status(interface: &mut Interface) {
             interface.usage.cache_hit_rate() * 100.0,
             render::thousands(interface.context)
         ),
+        format!("cost     {}", cost_line(interface)),
         format!("session  {session}"),
     ];
     let lines = lines
@@ -125,6 +127,17 @@ fn status(interface: &mut Interface) {
         .chain([String::new()]);
     for line in lines {
         interface.say(&line);
+    }
+}
+
+fn cost_line(interface: &Interface) -> String {
+    if let Some(label) = interface.spend.label() {
+        return label;
+    }
+    if interface.spend.unpriced {
+        "unknown: no price for this model; [prices] in the config sets one".into()
+    } else {
+        "nothing yet".into()
     }
 }
 
@@ -145,6 +158,7 @@ fn resume(interface: &mut Interface, wanted: Option<&str>) {
         Ok(()) => {
             session.checkpoints.clear();
             interface.usage = wick_wire::Usage::default();
+            interface.spend = crate::pricing::Spend::default();
             interface.replay();
         }
         Err(error) => interface.say(&format!("cannot open {}: {error}", saved.path.display())),
@@ -398,8 +412,16 @@ pub fn detect_window(interface: &mut Interface) {
     let base_url = session.agent.target.endpoint.base_url.clone();
     let model = session.agent.target.model.clone();
     let sender = interface.sender.clone();
+    interface.price = None;
+    let target = session.agent.target.clone();
+    let pricer = (client.clone(), sender.clone());
     std::thread::spawn(move || {
         let _ = sender.send(host::Message::Model(client.model_facts(&base_url, &model)));
+    });
+    std::thread::spawn(move || {
+        let (client, sender) = pricer;
+        let price = crate::pricing::find_price(&client, &target, &config);
+        let _ = sender.send(host::Message::Price(price));
     });
 }
 

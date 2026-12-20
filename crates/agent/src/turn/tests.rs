@@ -82,6 +82,7 @@ pub(super) fn agent(address: String, mode: Mode) -> Agent {
         client: Client::new(),
         target: ModelTarget {
             endpoint: Endpoint {
+                provider: "test".into(),
                 base_url: address,
                 api_key: None,
                 idle_timeout: Duration::from_secs(5),

@@ -24,6 +24,7 @@ pub enum Message {
     },
     Update(String),
     Model(wick_wire::ModelFacts),
+    Price(Option<crate::pricing::Price>),
     Approve {
         tool: String,
         summary: String,

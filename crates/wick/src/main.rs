@@ -11,6 +11,7 @@ mod interactive;
 mod markdown;
 mod mcp;
 mod paths;
+mod pricing;
 mod print;
 mod providers;
 mod render;

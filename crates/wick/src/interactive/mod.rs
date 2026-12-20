@@ -85,6 +85,8 @@ struct Interface {
     running_tool: Option<(String, String)>,
     approval: Option<Approval>,
     usage: Usage,
+    spend: crate::pricing::Spend,
+    price: Option<crate::pricing::Price>,
     context: u64,
     update: Option<String>,
     opened: Instant,
@@ -218,6 +220,8 @@ impl Interface {
             running_tool: None,
             approval: None,
             usage: Usage::default(),
+            spend: crate::pricing::Spend::default(),
+            price: None,
             context: 0,
             update: None,
             opened: Instant::now(),
@@ -269,6 +273,7 @@ impl Interface {
                 self.window = self.window.or(facts.window);
                 self.sees_images = facts.sees_images;
             }
+            Message::Price(price) => self.price = price,
             Message::Approve {
                 tool,
                 summary,
