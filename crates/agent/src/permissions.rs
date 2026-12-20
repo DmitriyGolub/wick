@@ -1,12 +1,18 @@
 //! Rules `tool(pattern)` with allow, ask and deny lists plus a mode.
 
+mod command;
 mod glob;
 mod mcp;
+mod rule;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use serde_json::Value;
+
+pub(crate) use command::is_secret_path;
+use command::{is_read_only, split_command};
+use rule::{Rule, always_pattern, matches, parse, show, target, writes_outside};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Mode {
@@ -44,12 +50,6 @@ pub enum Decision {
     Deny(String),
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-struct Rule {
-    tool: String,
-    pattern: Option<String>,
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Kind {
     Allow,
@@ -83,45 +83,6 @@ pub fn is_wick_note(text: &str) -> bool {
 
 const PLAN_COMMANDS: &str = "plan mode: only read-only commands such as ls, cat, grep, git log; describe the rest in the plan";
 const PLAN_SANDBOX: &str = "plan mode: commands run only inside the sandbox";
-/// Redirects that only hide or merge error output, so they do not make a command unsafe.
-const HARMLESS_REDIRECTS: &[&str] = &["2>/dev/null", "2>&1"];
-
-const READ_ONLY_COMMANDS: &[&str] = &[
-    "ls",
-    "cat",
-    "head",
-    "tail",
-    "wc",
-    "rg",
-    "grep",
-    "pwd",
-    "echo",
-    "which",
-    "file",
-    "stat",
-    "git status",
-    "git diff",
-    "git log",
-    "git show",
-    "git branch",
-];
-
-/// Flags that turn a reading command into one that writes files or runs other programs.
-const UNSAFE_FLAGS: &[&str] = &[
-    "--pre",
-    "--output",
-    "--ext-diff",
-    "-exec",
-    "-execdir",
-    "-ok",
-    "-okdir",
-    "-delete",
-    "-fprint",
-    "-fprint0",
-    "-fprintf",
-    "-fls",
-];
-
 pub const DEFAULT_DENY: &[&str] = &[
     "read(**/.env*)",
     "read(**/*.pem)",
@@ -332,200 +293,6 @@ fn decision(kind: Kind) -> Decision {
         Kind::Allow => Decision::Allow,
         Kind::Ask => Decision::Ask,
     }
-}
-
-fn parse(rule: &str) -> Option<Rule> {
-    let rule = rule.trim();
-    match rule.split_once('(') {
-        Some((tool, rest)) => Some(Rule {
-            tool: mcp::normalize(tool.trim()),
-            pattern: Some(rest.strip_suffix(')')?.into()),
-        }),
-        None if !rule.is_empty() => Some(Rule {
-            tool: mcp::normalize(rule),
-            pattern: None,
-        }),
-        None => None,
-    }
-}
-
-fn show(rule: &Rule) -> String {
-    rule.pattern.as_ref().map_or_else(
-        || rule.tool.clone(),
-        |pattern| format!("{}({pattern})", rule.tool),
-    )
-}
-
-fn matches(rule: &Rule, tool: &str, target: &str) -> bool {
-    if !mcp::names_match(&rule.tool, tool) {
-        return false;
-    }
-    let Some(pattern) = &rule.pattern else {
-        return true;
-    };
-    if mcp::is_mcp(tool) {
-        return mcp::wildcard(pattern, target);
-    }
-    if tool == "bash" {
-        return match pattern.strip_suffix('*') {
-            Some(prefix) => target.starts_with(prefix.trim_end()),
-            None => target == pattern,
-        };
-    }
-    if let Some(domain) = pattern.strip_prefix("domain:") {
-        return matches_domain(&domain.to_ascii_lowercase(), target);
-    }
-    glob::matches(pattern, target)
-}
-
-/// `domain:example.com` is that host only; `domain:*.example.com` is every subdomain and the
-/// domain itself.
-fn matches_domain(domain: &str, host: &str) -> bool {
-    match domain.strip_prefix("*.") {
-        Some(parent) => host == parent || host.ends_with(&format!(".{parent}")),
-        None => host == domain,
-    }
-}
-
-/// The host of a URL in lowercase, without user, port or path: what `domain:` rules see.
-fn url_host(url: &str) -> String {
-    let after_scheme = url.split_once("://").map_or(url, |(_, rest)| rest);
-    let authority = after_scheme
-        .split(['/', '?', '#'])
-        .next()
-        .unwrap_or_default();
-    let host = authority.rsplit('@').next().unwrap_or(authority);
-    let host = if host.starts_with('[') {
-        host.split(']')
-            .next()
-            .unwrap_or(host)
-            .trim_start_matches('[')
-    } else {
-        host.split(':').next().unwrap_or(host)
-    };
-    host.to_ascii_lowercase()
-}
-
-/// What a rule pattern is compared with: the command, the host of a URL, the search query, or
-/// the path relative to the project.
-fn target(tool: &str, arguments: &Value, root: &Path) -> String {
-    let key = match tool {
-        "bash" => {
-            return arguments["command"]
-                .as_str()
-                .unwrap_or_default()
-                .trim()
-                .to_owned();
-        }
-        _ if mcp::is_mcp(tool) => return mcp::target(arguments),
-        "web_fetch" => return url_host(arguments["url"].as_str().unwrap_or_default()),
-        "web_search" => return arguments["query"].as_str().unwrap_or_default().to_owned(),
-        _ => "path",
-    };
-    let raw = arguments[key].as_str().unwrap_or(".");
-    let path = Path::new(raw);
-    let relative = if is_rooted(path) {
-        path.strip_prefix(root).unwrap_or(path)
-    } else {
-        path
-    };
-    relative.to_string_lossy().replace('\\', "/")
-}
-
-fn writes_outside(tool: &str, arguments: &Value, root: &Path) -> bool {
-    if !matches!(tool, "write" | "edit" | "image_generate" | "video_generate") {
-        return false;
-    }
-    let raw = arguments["path"].as_str().unwrap_or_default();
-    let path = Path::new(raw);
-    let escapes = path
-        .components()
-        .any(|part| matches!(part, std::path::Component::ParentDir));
-    (is_rooted(path) && !path.starts_with(root)) || escapes
-}
-
-/// A path that does not hang off the project: absolute, and on Windows also `\x` (the current
-/// drive) and `C:x` (another drive's working folder).
-fn is_rooted(path: &Path) -> bool {
-    path.has_root()
-        || matches!(
-            path.components().next(),
-            Some(std::path::Component::Prefix(_))
-        )
-}
-
-/// Splits `a && b | c` into simple commands. `None` when the command can't be judged by parts.
-pub fn split_command(command: &str) -> Option<Vec<String>> {
-    let command = HARMLESS_REDIRECTS
-        .iter()
-        .fold(command.to_owned(), |command, redirect| {
-            command.replace(redirect, "")
-        });
-    if command.contains("$(")
-        || command.contains('`')
-        || command.contains('>')
-        || command.contains('\n')
-    {
-        return None;
-    }
-    let parts: Vec<String> = command
-        .split(['|', ';', '&'])
-        .map(str::trim)
-        .filter(|part| !part.is_empty())
-        .map(str::to_owned)
-        .collect();
-    (!parts.is_empty()).then_some(parts)
-}
-
-/// A command that only reads: on the list, with no flag that writes or runs something, and no
-/// secret file among its words.
-fn is_read_only(command: &str) -> bool {
-    let listed = READ_ONLY_COMMANDS
-        .iter()
-        .any(|safe| command == *safe || command.starts_with(&format!("{safe} ")))
-        || command.starts_with("find ");
-    let words: Vec<&str> = command
-        .split_whitespace()
-        .map(|word| word.trim_matches(['\'', '"']))
-        .collect();
-    listed
-        && !words.iter().any(|word| {
-            UNSAFE_FLAGS
-                .iter()
-                .any(|flag| word == flag || word.starts_with(&format!("{flag}=")))
-                || (words.first() == Some(&"git")
-                    && words.get(1) == Some(&"branch")
-                    && word.starts_with('-'))
-                || is_secret_path(word)
-        })
-}
-
-/// The files `DEFAULT_DENY` keeps from `read`, seen as a word of a command.
-pub(crate) fn is_secret_path(word: &str) -> bool {
-    let name = word.rsplit('/').next().unwrap_or(word);
-    name.starts_with(".env")
-        || name.starts_with("id_")
-        || matches!(name, "auth.json" | ".credentials.json" | ".netrc")
-        || Path::new(name).extension().is_some_and(|extension| {
-            extension.eq_ignore_ascii_case("pem") || extension.eq_ignore_ascii_case("key")
-        })
-        || word.contains(".ssh/")
-        || word.contains(".aws/")
-}
-
-/// "Always" covers a command by its first two words, a fetch by its host, and any other tool
-/// as a whole.
-fn always_pattern(tool: &str, arguments: &Value) -> Option<String> {
-    if tool == "web_fetch" {
-        let host = url_host(arguments["url"].as_str().unwrap_or_default());
-        return Some(format!("domain:{host}"));
-    }
-    if tool != "bash" {
-        return None;
-    }
-    let command = arguments["command"].as_str().unwrap_or_default();
-    let words: Vec<&str> = command.split_whitespace().take(2).collect();
-    Some(format!("{}*", words.join(" ")))
 }
 
 #[cfg(test)]
