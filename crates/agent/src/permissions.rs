@@ -405,7 +405,7 @@ fn target(tool: &str, arguments: &Value, root: &Path) -> String {
     };
     let raw = arguments[key].as_str().unwrap_or(".");
     let path = Path::new(raw);
-    let relative = if path.is_absolute() {
+    let relative = if is_rooted(path) {
         path.strip_prefix(root).unwrap_or(path)
     } else {
         path
@@ -422,7 +422,17 @@ fn writes_outside(tool: &str, arguments: &Value, root: &Path) -> bool {
     let escapes = path
         .components()
         .any(|part| matches!(part, std::path::Component::ParentDir));
-    (path.is_absolute() && !path.starts_with(root)) || escapes
+    (is_rooted(path) && !path.starts_with(root)) || escapes
+}
+
+/// A path that does not hang off the project: absolute, and on Windows also `\x` (the current
+/// drive) and `C:x` (another drive's working folder).
+fn is_rooted(path: &Path) -> bool {
+    path.has_root()
+        || matches!(
+            path.components().next(),
+            Some(std::path::Component::Prefix(_))
+        )
 }
 
 /// Splits `a && b | c` into simple commands. `None` when the command can't be judged by parts.

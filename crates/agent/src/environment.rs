@@ -143,7 +143,8 @@ pub fn project_rules(root: &Path) -> String {
             .iter()
             .map(|(path, text)| {
                 let shown = path.strip_prefix(top).unwrap_or(path);
-                format!("# {}\n\n{}", shown.display(), text.trim_end())
+                let shown = shown.to_string_lossy().replace('\\', "/");
+                format!("# {shown}\n\n{}", text.trim_end())
             })
             .collect::<Vec<_>>()
             .join("\n\n"),

@@ -308,7 +308,7 @@ impl Config {
                 let path = file
                     .strip_prefix("~/")
                     .map_or_else(|| PathBuf::from(file), |rest| home.join(rest));
-                if path.is_absolute() {
+                if path.has_root() {
                     Ok(path)
                 } else {
                     Err(format!(
