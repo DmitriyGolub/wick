@@ -132,12 +132,14 @@ fn merge(total: &mut Totals, other: Totals) {
     total.lines += other.lines;
 }
 
-/// Keeps the session's id and whether its model is local for the next ledger lines, and starts
-/// a new day's count at midnight UTC.
+/// Keeps the session's id and whether its model is local and free for the next ledger lines,
+/// and starts a new day's count at midnight UTC. A local model with a configured price is not
+/// free: the price counts.
 pub fn remember_session(interface: &mut Interface) {
+    let priced = interface.meter.price.is_some();
     if let Some(agent) = interface.session.as_ref().map(|session| &session.agent) {
         let spending = &mut interface.spending;
-        spending.local = crate::providers::is_local(&agent.target.endpoint.base_url);
+        spending.local = !priced && crate::providers::is_local(&agent.target.endpoint.base_url);
         if let Some(stem) = agent.session.as_ref().and_then(|log| log.path.file_stem()) {
             let id = stem.to_string_lossy();
             if spending.session != id {
