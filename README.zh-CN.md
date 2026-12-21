@@ -124,10 +124,14 @@ wick --json -p "…"                            # 以 JSON 输出回答、token�
 |---|---|
 | Enter / Shift+Enter、Alt+Enter、Ctrl+J、`\` Enter | 发送 / 换行 |
 | Esc | 停止当前一轮 |
+| 输入框为空时按 `?` | 显示按键 |
 | Shift+Tab | ask → auto-edit → plan |
 | `/` 和 `@` | 命令列表和项目文件，边输入边筛选 |
 | `!命令` | 在 shell 中运行；输出会随下一条消息交给模型 |
-| 上 / 下、Ctrl+R | 本项目以前的输入，跨会话保存 |
+| 上 / 下、Ctrl+P / Ctrl+N、Ctrl+R | 本项目以前的输入，跨会话保存 |
+| 有排队消息时按上 | 把最后一条排队消息取回输入框修改；Enter 重新排队 |
+| Ctrl+C、Esc Esc | 清空输入框；按上可找回 |
+| Ctrl+_、Alt+Z | 撤销输入框里最后一个词或一次剪切 |
 | Ctrl+V，或粘贴、拖入图片路径 | 附加图片；在 `@` 列表里选中图片也一样 |
 | Ctrl+G、Ctrl+X Ctrl+E | 在 `$EDITOR` 中编写输入 |
 | Ctrl+A/E/K/U/W/Y、Alt+B/F/D | readline 式编辑 |

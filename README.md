@@ -124,10 +124,14 @@ In the conversation, type `/` for the list of every command and skill; it narrow
 |---|---|
 | Enter / Shift+Enter, Alt+Enter, Ctrl+J, `\` Enter | send / new line |
 | Esc | stop the turn |
+| `?` on an empty input | show the keys |
 | Shift+Tab | ask → auto-edit → plan |
 | `/` and `@` | command list and project files, narrowing as you type |
 | `!command` | run it in the shell; the output goes to the model with your next message |
-| Up / Down, Ctrl+R | earlier prompts of this project, kept between sessions |
+| Up / Down, Ctrl+P / Ctrl+N, Ctrl+R | earlier prompts of this project, kept between sessions |
+| Up while messages are queued | takes the last queued message back into the input to edit; Enter queues it again |
+| Ctrl+C, Esc Esc | clear the input; Up brings it back |
+| Ctrl+_, Alt+Z | undo the last word or cut in the input |
 | Ctrl+V, or paste or drag a picture's path | attach an image; so does picking a picture from the `@` list |
 | Ctrl+G, Ctrl+X Ctrl+E | write the prompt in `$EDITOR` |
 | Ctrl+A/E/K/U/W/Y, Alt+B/F/D | readline editing |

@@ -4,10 +4,13 @@ use super::{Interface, assist, compaction, diff, models, remote, sessions, share
 use super::{skills, status, undo};
 use crate::style::Color;
 
-const KEYS: [&str; 3] = [
+/// The keys, `·` between them; `/help` prints the lines and `?` lays the keys out in columns.
+pub const KEYS: [&str; 5] = [
     "Enter sends · Shift+Enter, Ctrl+J or \\ Enter new line · ↑ ↓ history · Ctrl+R search",
     "Esc stops the turn · Ctrl+C clears the input, twice quits · Shift+Tab switches the mode",
+    "Esc Esc clears the input, ↑ brings it back · ↑ edits a queued message · Ctrl+_ undoes",
     "Ctrl+G or Ctrl+X Ctrl+E opens $EDITOR · Ctrl+K Ctrl+Y cut and paste · Ctrl+Z suspends",
+    "/ commands · @ files · !command shell · Ctrl+V or a pasted picture path adds an image",
 ];
 const USAGE_WIDTH: usize = 19;
 

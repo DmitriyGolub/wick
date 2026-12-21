@@ -9,17 +9,26 @@ use super::{Interface, undo};
 
 /// How long a first Ctrl+C or Ctrl+D on empty input waits for the second one.
 pub const QUIT_WINDOW: Duration = Duration::from_secs(2);
+/// How long a first Esc on a draft waits for the second one that clears it.
+pub const CLEAR_WINDOW: Duration = Duration::from_secs(1);
+/// Narrower than this, the `?` keys panel is one column.
+const TWO_COLUMNS_WIDTH: usize = 70;
 
-/// A key that waits for the next one: Ctrl+X before Ctrl+E, or a first press to quit.
+/// A key that waits for the next one: Ctrl+X before Ctrl+E, a first press to quit, or a first
+/// Esc to clear the input.
 #[derive(Debug, Clone, Copy)]
 pub enum Pending {
     ControlX,
     Quit { key: &'static str, at: Instant },
+    Clear { at: Instant },
 }
 
 pub fn handle(interface: &mut Interface, event: &Event) {
     match event {
         Event::Key(key) if key.kind != KeyEventKind::Release => {
+            if toggle_keys(interface, key) {
+                return;
+            }
             if !answer_confirm(interface, key) && !answer_question(interface, key) {
                 let before = interface.editor.text();
                 edit(interface, key);
@@ -36,6 +45,48 @@ pub fn handle(interface: &mut Interface, event: &Event) {
         Event::Paste(text) => interface.paste_text(text),
         _ => {}
     }
+}
+
+/// `?` on an empty input shows the keys; the next key hides them and does what it always does,
+/// so a second `?` types one.
+fn toggle_keys(interface: &mut Interface, key: &KeyEvent) -> bool {
+    let question = key.code == KeyCode::Char('?')
+        && !key
+            .modifiers
+            .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT);
+    if interface.completion.keys_shown {
+        interface.completion.keys_shown = false;
+        return false;
+    }
+    let free = interface.editor.is_empty()
+        && !interface.editor.is_searching()
+        && interface.approval.is_none()
+        && interface.confirm.is_none();
+    interface.completion.keys_shown = question && free;
+    interface.completion.keys_shown
+}
+
+/// The `?` panel: every key from `/help`, in two columns when the terminal is wide enough.
+pub fn panel_lines(width: usize) -> Vec<String> {
+    let keys: Vec<&str> = super::commands::KEYS
+        .iter()
+        .flat_map(|line| line.split(" · "))
+        .collect();
+    if width < TWO_COLUMNS_WIDTH {
+        return keys.iter().map(|key| format!("  {key}")).collect();
+    }
+    let column = width / 2 - 2;
+    let half = keys.len().div_ceil(2);
+    let (left, right) = keys.split_at(half);
+    left.iter()
+        .enumerate()
+        .map(|(index, key)| {
+            let other = right.get(index).copied().unwrap_or_default();
+            let shown: String = key.chars().take(column).collect();
+            let pad = column.saturating_sub(shown.chars().count());
+            format!("  {shown}{}  {other}", " ".repeat(pad))
+        })
+        .collect()
 }
 
 /// `y` or Enter does what `/undo` proposed, anything else leaves it.
@@ -128,6 +179,12 @@ fn command(interface: &mut Interface, key: &KeyEvent, pending: Option<Pending>) 
         KeyCode::Enter => interface.submit(),
         KeyCode::BackTab => interface.cycle_mode(),
         KeyCode::Esc if !idle => interface.interrupt(),
+        KeyCode::Esc if !interface.editor.is_empty() => escape_twice(interface, pending),
+        KeyCode::Up
+            if !interface.queued.is_empty() && !control && interface.editor.on_first_line() =>
+        {
+            pull_back_queued(interface);
+        }
         KeyCode::Char('c') if control => control_c(interface, pending),
         KeyCode::Char('d') if control && interface.editor.is_empty() => {
             if idle {
@@ -148,6 +205,10 @@ fn edit_text(editor: &mut super::editor::Editor, key: &KeyEvent) {
     let control = key.modifiers.contains(KeyModifiers::CONTROL);
     let alt = key.modifiers.contains(KeyModifiers::ALT);
     match key.code {
+        KeyCode::Char('_' | '7' | '-') if control => editor.undo(),
+        KeyCode::Char('z') if alt => editor.undo(),
+        KeyCode::Char('p') if control => editor.history_back(),
+        KeyCode::Char('n') if control => editor.history_forward(),
         KeyCode::Char('j') if control => editor.insert("\n"),
         KeyCode::Char('r') if control => editor.search_back(),
         KeyCode::Char('a') if control => editor.home(),
@@ -183,7 +244,25 @@ fn control_c(interface: &mut Interface, pending: Option<Pending>) {
     } else if interface.editor.is_empty() {
         press_to_quit(interface, "Ctrl+C", pending);
     } else {
-        interface.editor.clear();
+        interface.editor.clear_to_history();
+    }
+}
+
+/// A first Esc on a draft only shows a hint; a second one within `CLEAR_WINDOW` clears it,
+/// keeping it for ↑.
+fn escape_twice(interface: &mut Interface, pending: Option<Pending>) {
+    if matches!(pending, Some(Pending::Clear { at }) if at.elapsed() < CLEAR_WINDOW) {
+        interface.editor.clear_to_history();
+    } else {
+        interface.pending = Some(Pending::Clear { at: Instant::now() });
+    }
+}
+
+/// ↑ on the first line while messages wait: the newest one comes back into the input to edit,
+/// and Enter queues it again.
+fn pull_back_queued(interface: &mut Interface) {
+    if let Some(text) = interface.queued.pop() {
+        interface.editor.put_before(&text);
     }
 }
 
@@ -196,5 +275,24 @@ fn press_to_quit(interface: &mut Interface, key: &'static str, pending: Option<P
             key,
             at: Instant::now(),
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_keys_panel_holds_every_key_in_two_columns_when_wide() {
+        let count = super::super::commands::KEYS
+            .iter()
+            .map(|line| line.split(" · ").count())
+            .sum::<usize>();
+        assert_eq!(panel_lines(60).len(), count);
+        let wide = panel_lines(120);
+        assert_eq!(wide.len(), count.div_ceil(2));
+        assert!(wide[0].starts_with("  Enter sends") && wide[0].contains("   "));
+        let joined = wide.join("\n");
+        assert!(joined.contains("Ctrl+V or a pasted picture path adds an image"));
     }
 }

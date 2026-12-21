@@ -137,3 +137,68 @@ fn up_and_down_move_between_lines_before_history() {
     assert!(editor.line_down());
     assert!(!editor.line_down());
 }
+
+#[test]
+fn undo_takes_back_one_word_or_cut_at_a_time() {
+    let mut editor = Editor::default();
+    for character in "fix the tests".chars() {
+        editor.insert(&character.to_string());
+    }
+    editor.delete_word_before();
+    assert_eq!(editor.text(), "fix the ");
+    editor.undo();
+    assert_eq!(editor.text(), "fix the tests");
+    editor.undo();
+    assert_eq!(editor.text(), "fix the ");
+    editor.undo();
+    assert_eq!(editor.text(), "fix ");
+    editor.backspace();
+    editor.backspace();
+    editor.undo();
+    assert_eq!(editor.text(), "fix ");
+    editor.undo();
+    editor.undo();
+    assert_eq!(editor.text(), "");
+}
+
+#[test]
+fn undo_keeps_at_most_fifty_steps_and_brings_back_a_paste() {
+    let mut editor = Editor::default();
+    for number in 0..60 {
+        editor.insert(&format!("w{number} "));
+    }
+    for _ in 0..70 {
+        editor.undo();
+    }
+    assert!(editor.text().starts_with("w0 "));
+    editor.clear();
+    editor.paste(&"x\n".repeat(20));
+    editor.clear();
+    editor.undo();
+    assert_eq!(editor.expanded(), "x\n".repeat(20));
+}
+
+#[test]
+fn a_cleared_draft_comes_back_with_up_but_is_not_saved() {
+    let folder = tempfile::tempdir().unwrap();
+    let file = folder.path().join("history.jsonl");
+    let mut editor = Editor::with_history(file.clone());
+    editor.insert("half written");
+    editor.clear_to_history();
+    assert!(editor.is_empty());
+    editor.history_back();
+    assert_eq!(editor.text(), "half written");
+    assert!(!file.exists());
+}
+
+#[test]
+fn put_before_joins_with_what_is_typed() {
+    let mut editor = Editor::default();
+    editor.put_before("queued");
+    assert_eq!(editor.text(), "queued");
+    editor.put_before("older");
+    assert_eq!(editor.text(), "older\nqueued");
+    assert!(!editor.on_first_line());
+    editor.home();
+    assert!(editor.on_first_line());
+}

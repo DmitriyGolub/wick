@@ -23,6 +23,8 @@ pub struct Editor {
     history_file: Option<PathBuf>,
     killed: String,
     pastes: Vec<(String, String)>,
+    undo: Vec<undo::Snapshot>,
+    last_edit: Option<undo::Edit>,
 }
 
 /// Ctrl+R: the text typed so far and the history entry it matched.
@@ -71,9 +73,18 @@ impl Editor {
     }
 
     pub fn insert(&mut self, text: &str) {
+        let typed = text.chars().count() == 1;
+        self.remember(if typed {
+            undo::Edit::Typing
+        } else {
+            undo::Edit::Other
+        });
         for character in text.chars().filter(|character| *character != '\r') {
             self.text.insert(self.cursor, character);
             self.cursor += 1;
+        }
+        if text.chars().all(char::is_whitespace) {
+            self.last_edit = None;
         }
     }
 
@@ -109,6 +120,7 @@ impl Editor {
     }
 
     pub fn backspace(&mut self) {
+        self.remember(undo::Edit::Erasing);
         let before: String = self.text[..self.cursor].iter().collect();
         if let Some((placeholder, _)) = self
             .pastes
@@ -127,6 +139,7 @@ impl Editor {
     }
 
     pub fn delete(&mut self) {
+        self.remember(undo::Edit::Erasing);
         if self.cursor < self.text.len() {
             self.text.remove(self.cursor);
         }
@@ -167,6 +180,7 @@ impl Editor {
 
     fn kill(&mut self, start: usize, end: usize) {
         if start < end {
+            self.remember(undo::Edit::Other);
             self.killed = self.text.drain(start..end).collect();
             self.cursor = start;
         }
@@ -184,36 +198,44 @@ impl Editor {
     /// Puts `text` in place of `word_before_cursor`.
     pub fn replace_word_before_cursor(&mut self, text: &str) {
         let start = self.cursor - self.word_before_cursor().chars().count();
+        self.remember(undo::Edit::Other);
         self.text.drain(start..self.cursor);
         self.cursor = start;
         self.insert(text);
     }
 
     pub fn left(&mut self) {
+        self.last_edit = None;
         self.cursor = self.cursor.saturating_sub(1);
     }
 
     pub fn right(&mut self) {
+        self.last_edit = None;
         self.cursor = (self.cursor + 1).min(self.text.len());
     }
 
     pub fn home(&mut self) {
+        self.last_edit = None;
         self.cursor = 0;
     }
 
     pub fn end(&mut self) {
+        self.last_edit = None;
         self.cursor = self.text.len();
     }
 
     pub fn word_left(&mut self) {
+        self.last_edit = None;
         self.cursor = self.word_start();
     }
 
     pub fn word_right(&mut self) {
+        self.last_edit = None;
         self.cursor = self.word_end();
     }
 
     pub fn clear(&mut self) {
+        self.remember(undo::Edit::Other);
         self.pastes.clear();
         self.text.clear();
         self.cursor = 0;
@@ -228,7 +250,33 @@ impl Editor {
             self.save(&text);
         }
         self.clear();
+        self.undo.clear();
         text
+    }
+
+    /// Ctrl+C or Esc Esc on a draft: clears it, keeping it in this session's history so ↑ brings
+    /// it back; the history file does not get it.
+    pub fn clear_to_history(&mut self) {
+        let text = self.expanded();
+        if !text.trim().is_empty() && self.history.last() != Some(&text) {
+            self.history.push(text);
+        }
+        self.clear();
+    }
+
+    /// Puts `text` before what is typed, on its own line, with the cursor at the end.
+    pub fn put_before(&mut self, text: &str) {
+        let typed = self.text();
+        if typed.is_empty() {
+            self.replace(text);
+        } else {
+            self.replace(&format!("{text}\n{typed}"));
+        }
+    }
+
+    /// Whether the cursor is on the first line, where ↑ leaves the text.
+    pub fn on_first_line(&self) -> bool {
+        self.line_start(self.cursor) == 0
     }
 
     /// Up in text of several lines: the same column one line higher; false on the first line.
@@ -383,6 +431,7 @@ impl Editor {
     }
 
     fn replace(&mut self, text: &str) {
+        self.remember(undo::Edit::Other);
         self.text = text.chars().collect();
         self.cursor = self.text.len();
     }
@@ -412,3 +461,4 @@ impl Editor {
 
 #[cfg(test)]
 mod tests;
+mod undo;
