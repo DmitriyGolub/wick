@@ -285,7 +285,13 @@ fn report(end: &TurnEnd, agent: &Agent, json: bool, spend: Spend) -> ExitCode {
         .as_ref()
         .map(|log| log.path.display().to_string());
     if json {
-        let usage = agent.usage;
+        let mut usage = agent.usage;
+        if usage.cost_micros == 0 {
+            let micros = spend
+                .known()
+                .map_or(0.0, |dollars| (dollars * 1_000_000.0).round());
+            usage.cost_micros = format!("{micros:.0}").parse().unwrap_or(0);
+        }
         out_line(
             &json!({"answer": answer, "error": error, "exit": code, "usage": usage, "cost_usd": spend.known(), "session": session})
                 .to_string(),
