@@ -94,7 +94,7 @@ wick -m openrouter/qwen/qwen3-coder -p "…"
 wick --json -p "…"                            # 以 JSON 输出回答、token、费用和会话路径
 ```
 
-不加 `-m` 时，wick 依次使用 `~/.config/wick/config.toml` 里的 `model`、上次用 `/model` 选的模型、第一个找到的本地服务。
+不加 `-m` 时，wick 依次使用 `~/.config/wick/config.toml` 里的 `model`、上次用 `/model` 选的模型、第一个找到的本地服务。都没有时，wick 照样打开，并给出一个列表：OpenRouter、OpenAI、Gemini、DeepSeek、Groq、其他 OpenAI 兼容服务，或“我来启动本地服务”，选它后 wick 会等服务响应。选云服务商时，输入框隐藏输入的密钥，像 `wick login` 一样保存，然后打开 `/model`。
 
 在对话中输入 `/` 会弹出全部命令和技能，边输入边筛选，`/stl` 也能找到 `/statusline`。Tab 补全，Enter 执行，输错时会提示最接近的命令。常用的几个：
 
@@ -112,6 +112,12 @@ wick --json -p "…"                            # 以 JSON 输出回答、token�
 | `/undo [N]` | 撤销最近 N 轮：消息和文件改动；不带数字时打开 `/rewind` |
 | `/compact` | 折叠较早的轮次；接近上下文上限时 wick 会自动做 |
 | `/status` | 模型、服务商和主机、已用上下文、费用、缓存、沙箱和 MCP 服务器 |
+| `/context` | 上下文窗口的占用条和各部分：系统提示词、每个规则文件、技能列表、工具说明、MCP 工具说明、消息、工具输出、剩余空间。按字符数 / 4 估算，标 `~`。MCP 工具或工具输出占到四分之一以上时，会多一行建议 |
+| `/usage`、`/cost`、`/stats` | token、缓存、费用、轮数、分钟数，以及本次对话改动的行数 |
+| `/jobs`（`/bashes`、`/tasks`、`/ps`） | 模型用 `run_in_background` 留在后台的命令列表：命令、状态、运行时长、最后一行。Enter 打印最后 40 行，`x` 再按 `y` 停止。有命令在跑时，底栏显示 `jobs 2` |
+| `/mcp [NAME]` | MCP 服务器的状态和工具数；`/mcp NAME` 列出它的工具，`/mcp restart NAME` 重启它 |
+| `/memory [N]` | 提示词里的规则文件（含引入的文件）及其 token 数；`/memory N` 在 `$EDITOR` 中打开并重新读取规则 |
+| `/login [PROVIDER]`、`/logout` | 和首次启动相同的服务商列表：保存密钥后打开 `/model`。`/logout` 删除已保存的密钥 |
 | `/init` | 模型研究项目并写出 `AGENTS.md`，已有的则更新它 |
 | `/diff [N]` | 本次对话对文件做的改动，来自 `/undo` 快照；还没有改动时显示 `git diff`。内容长时分页显示 |
 | `/review [BRANCH]` | 模型审查未提交的改动，或当前分支相对 BRANCH 的改动，不做任何修改 |
@@ -140,6 +146,8 @@ wick --json -p "…"                            # 以 JSON 输出回答、token�
 | Ctrl+_、Alt+Z | 撤销输入框里最后一个词或一次剪切 |
 | Ctrl+V，或粘贴、拖入图片路径 | 附加图片；在 `@` 列表里选中图片也一样 |
 | Ctrl+G、Ctrl+X Ctrl+E | 在 `$EDITOR` 中编写输入 |
+| Ctrl+T | 以待办列表显示模型的计划：`☒` 完成、`◼` 进行中、`☐` 未做。一轮进行时，输入框上方一行显示当前步骤。`[tools] plan = false` 为最小的模型去掉这个工具 |
+| 单独一行 `# 文字` | 按 `y` 后把 `- 文字` 追加到最近的 `AGENTS.md`（或 `CLAUDE.md`） |
 | Ctrl+O | 在 `$PAGER`（默认 `less`）中查看整个对话：完整的工具输出和思考过程。打开时定位到最后一个被截成 `… +N lines · ctrl+o` 的输出 |
 | Alt+T | 本次会话中思考过程完整显示或只显示一行；`[interface] thinking = "full"` 默认完整显示 |
 | Ctrl+A/E/K/U/W/Y、Alt+B/F/D | readline 式编辑 |
@@ -164,7 +172,7 @@ wick --json -p "…"                            # 以 JSON 输出回答、token�
 
 ## 规则
 
-wick 读取从仓库根目录到当前目录每一层的 `AGENTS.md`（或 `CLAUDE.md`），离得最近的说了算。在它们之前是你自己的规则：`~/.config/wick/AGENTS.md`、`~/.codex/AGENTS.md` 和 `~/.claude/CLAUDE.md`，存在哪个读哪个。`[rules] home = false` 关掉它们。规则文件可以用 `@docs/style.md` 或 `@~/notes.md` 引入其他文件，和 Claude Code 一样：路径相对于该文件，最多三层，只限项目或主目录里的文件。
+wick 读取从仓库根目录到当前目录每一层的 `AGENTS.md`（或 `CLAUDE.md`），离得最近的说了算。在它们之前是你自己的规则：`~/.config/wick/AGENTS.md`、`~/.codex/AGENTS.md` 和 `~/.claude/CLAUDE.md`，存在哪个读哪个。`[rules] home = false` 关掉它们。`/memory` 列出 wick 读到的文件。规则文件可以用 `@docs/style.md` 或 `@~/notes.md` 引入其他文件，和 Claude Code 一样：路径相对于该文件，最多三层，只限项目或主目录里的文件。
 
 ## MCP 服务器
 

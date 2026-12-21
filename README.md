@@ -94,7 +94,7 @@ wick -m openrouter/qwen/qwen3-coder -p "…"
 wick --json -p "…"                            # answer, tokens, cost and session path as JSON
 ```
 
-Without `-m`, wick takes `model` from `~/.config/wick/config.toml`, then the model you last picked with `/model`, then the first local server it finds.
+Without `-m`, wick takes `model` from `~/.config/wick/config.toml`, then the model you last picked with `/model`, then the first local server it finds. With none of them, wick opens anyway with a list: OpenRouter, OpenAI, Gemini, DeepSeek, Groq, another OpenAI-compatible server, or "I'll start a local server", which waits for one to answer. A cloud provider asks for its key with the input masked, saves it as `wick login` does and opens `/model`.
 
 In the conversation, type `/` for the list of every command and skill; it narrows as you type, and `/stl` finds `/statusline` too. Tab completes, Enter runs, a typo gets "did you mean". The ones you'll use most:
 
@@ -112,6 +112,12 @@ In the conversation, type `/` for the list of every command and skill; it narrow
 | `/undo [N]` | takes back the last N turns, messages and file changes; alone it opens `/rewind` |
 | `/compact` | folds older turns; wick also does it by itself near the context limit |
 | `/status` | model, provider and host, context used, cost, cache, sandbox and MCP servers |
+| `/context` | a bar of the context window and what fills it: system prompt, each rule file, skills list, tool specs, MCP tool specs, messages, tool outputs, what is free. Counted as characters / 4, marked `~`. When MCP tools or tool outputs take a quarter or more, one line says what to do |
+| `/usage`, `/cost`, `/stats` | tokens, cache, cost, turns, minutes and the lines this conversation changed |
+| `/jobs` (`/bashes`, `/tasks`, `/ps`) | commands the model left running with `run_in_background`, in a list: command, state, age, last line. Enter prints its last 40 lines, `x` stops it after `y`. The footer shows `jobs 2` while any run |
+| `/mcp [NAME]` | MCP servers with their state and tool count; `/mcp NAME` lists its tools, `/mcp restart NAME` starts it again |
+| `/memory [N]` | the rule files in the prompt, imports included, with their size in tokens; `/memory N` opens one in `$EDITOR` and reloads the rules |
+| `/login [PROVIDER]`, `/logout` | the same provider list as a first start: saves a key, then opens `/model`. `/logout` forgets a saved key |
 | `/init` | the model studies the project and writes `AGENTS.md`, or updates the one there |
 | `/diff [N]` | what this conversation changed in the files, from the `/undo` snapshots; before that, `git diff`. Long ones come in pages |
 | `/review [BRANCH]` | the model reviews uncommitted changes, or the branch against BRANCH, without changing anything |
@@ -140,6 +146,8 @@ In the conversation, type `/` for the list of every command and skill; it narrow
 | Ctrl+_, Alt+Z | undo the last word or cut in the input |
 | Ctrl+V, or paste or drag a picture's path | attach an image; so does picking a picture from the `@` list |
 | Ctrl+G, Ctrl+X Ctrl+E | write the prompt in `$EDITOR` |
+| Ctrl+T | the model's plan as a todo list: `☒` done, `◼` running, `☐` left. While a turn runs, one row above the input shows the running step. `[tools] plan = false` leaves the tool out for the smallest models |
+| `# text` on its own line | adds `- text` to the nearest `AGENTS.md` (or `CLAUDE.md`) after a `y` |
 | Ctrl+O | the whole conversation in `$PAGER` (`less` by default): full tool output and thoughts. Opens at the last output cut to `… +N lines · ctrl+o` |
 | Alt+T | thoughts whole or one line for this session; `[interface] thinking = "full"` makes whole the default |
 | Ctrl+A/E/K/U/W/Y, Alt+B/F/D | readline editing |
@@ -164,7 +172,7 @@ The window title reads `wick · project · working`, and `! wick · project · a
 
 ## Rules
 
-wick reads `AGENTS.md` (or `CLAUDE.md`) in every folder from the repository root down to the current one; the nearest folder has the last word. Before them come your own rules: `~/.config/wick/AGENTS.md`, `~/.codex/AGENTS.md` and `~/.claude/CLAUDE.md`, whichever exist. `[rules] home = false` turns those off. A rule file can pull in another with `@docs/style.md` or `@~/notes.md`, as in Claude Code: paths are relative to the file, three levels deep at most, and only files in the project or your home folder.
+wick reads `AGENTS.md` (or `CLAUDE.md`) in every folder from the repository root down to the current one; the nearest folder has the last word. Before them come your own rules: `~/.config/wick/AGENTS.md`, `~/.codex/AGENTS.md` and `~/.claude/CLAUDE.md`, whichever exist. `[rules] home = false` turns those off. `/memory` lists the files wick read. A rule file can pull in another with `@docs/style.md` or `@~/notes.md`, as in Claude Code: paths are relative to the file, three levels deep at most, and only files in the project or your home folder.
 
 ## MCP servers
 
