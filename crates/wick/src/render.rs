@@ -46,10 +46,17 @@ pub fn with_media_note(
     }
 }
 
-pub fn failed_line(painter: Painter) -> String {
+/// `⡇ failed · old not found ...`: one line of why, when it is known.
+pub fn failed_line(painter: Painter, reason: Option<&str>) -> String {
+    let reason: String = reason.map_or_else(String::new, |line| {
+        format!(
+            " · {}",
+            line.trim().chars().take(ERROR_WIDTH).collect::<String>()
+        )
+    });
     stem(
         painter,
-        &painter.paint(Color::Rose, &format!("{FAILED_MARK} failed")),
+        &painter.paint(Color::Rose, &format!("{FAILED_MARK} failed{reason}")),
     )
 }
 
@@ -237,19 +244,42 @@ fn preview(painter: Painter, body: &str, failed: bool) -> Vec<String> {
         .collect()
 }
 
+/// The line that says why a call failed: for a command, its first line that reads as an
+/// error and its ending, such as `exit 1`; for other tools, their first line.
+pub fn failure_reason(name: &str, output: &str) -> Option<String> {
+    let lines: Vec<&str> = output
+        .lines()
+        .filter(|line| !line.trim().is_empty())
+        .collect();
+    if name != "bash" {
+        return lines.first().map(|line| (*line).to_owned());
+    }
+    let (ending, body) = lines.split_last()?;
+    let found = body
+        .iter()
+        .position(|line| reads_as_error(line))
+        .map(|index| body[index]);
+    Some(found.map_or_else(
+        || (*ending).to_owned(),
+        |line| format!("{} ({})", line.trim(), ending.trim()),
+    ))
+}
+
+fn reads_as_error(line: &str) -> bool {
+    let lower = line.to_lowercase();
+    lower.contains("error")
+        || lower.contains("panicked")
+        || line.contains("FAIL")
+        || line.contains('✗')
+        || line.contains('×')
+}
+
 /// Where a failed command says what went wrong: its first line that reads as an error, or its
 /// last lines. Test runners and compilers end with timings and counts, not with the failure.
 fn first_failure(lines: &[&str]) -> usize {
     lines
         .iter()
-        .position(|line| {
-            let lower = line.to_lowercase();
-            lower.contains("error")
-                || lower.contains("panicked")
-                || line.contains("FAIL")
-                || line.contains('✗')
-                || line.contains('×')
-        })
+        .position(|line| reads_as_error(line))
         .unwrap_or(lines.len().saturating_sub(PREVIEW_LINES))
 }
 
@@ -333,6 +363,24 @@ pub fn thousands(count: u64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_failure_is_named_in_one_line() {
+        let test = "> test\n FAIL tests/a.test.ts > adds\n Duration 151ms\nexit 1";
+        assert_eq!(
+            failure_reason("bash", test).as_deref(),
+            Some("FAIL tests/a.test.ts > adds (exit 1)")
+        );
+        assert_eq!(failure_reason("bash", "exit 2").as_deref(), Some("exit 2"));
+        assert_eq!(
+            failure_reason("edit", "a.ts: old not found\nclosest lines").as_deref(),
+            Some("a.ts: old not found")
+        );
+        assert_eq!(
+            failed_line(Painter::plain(), Some("a.ts: old not found")),
+            format!("│ {FAILED_MARK} failed · a.ts: old not found")
+        );
+    }
 
     #[test]
     fn a_failed_command_shows_its_first_error_rather_than_its_timings() {

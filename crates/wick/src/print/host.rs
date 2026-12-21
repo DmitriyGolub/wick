@@ -24,6 +24,8 @@ pub struct PrintHost {
     err: Painter,
     at_line_start: bool,
     in_answer: bool,
+    /// Why the last tool call failed, for the `failed` line.
+    last_error: Option<String>,
     held_newlines: usize,
     /// `[limits] turn_requests`, when it is set.
     pub limit: Option<super::limit::RequestLimit>,
@@ -39,6 +41,7 @@ impl PrintHost {
             err: Painter::for_stderr(),
             at_line_start: true,
             in_answer: false,
+            last_error: None,
             held_newlines: 0,
             limit: None,
         }
@@ -108,7 +111,8 @@ impl Host for PrintHost {
                 self.tool_line(&name, &summary);
             }
             AgentEvent::ToolEnd { is_error: true, .. } => {
-                eprintln!("{}", render::failed_line(self.err));
+                let reason = self.last_error.take();
+                eprintln!("{}", render::failed_line(self.err, reason.as_deref()));
             }
             AgentEvent::Notice(text) => {
                 self.end_answer();
@@ -149,6 +153,13 @@ impl Host for PrintHost {
         }
     }
 
+    fn show_result(&mut self, name: &str, _summary: &str, reply: &ToolReply) {
+        self.last_error = reply
+            .is_error
+            .then(|| render::failure_reason(name, &reply.text))
+            .flatten();
+    }
+
     fn reader(&self) -> Option<Arc<dyn ToolRunner>> {
         Some(crate::reader::Reader::shared(&self.tools, &self.servers))
     }
@@ -159,6 +170,10 @@ impl Host for PrintHost {
 
     fn run_tool(&mut self, name: &str, arguments: &Value) -> ToolReply {
         let reply = crate::reader::run_tool(name, arguments, &self.tools, &self.servers);
+        self.last_error = reply
+            .is_error
+            .then(|| render::failure_reason(name, &reply.text))
+            .flatten();
         if name == "edit" && !reply.is_error {
             for line in render::diff_lines(self.err, &reply.text) {
                 eprintln!("{line}");
