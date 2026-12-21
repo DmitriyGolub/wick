@@ -120,11 +120,12 @@ fn entry_row(entry: &Entry, wide: bool, local: bool) -> Row {
     }
 }
 
-/// `↓ 57.1k ↑ 1.2k tokens`: what went in, the cache included, and what came out.
+/// `↑ 57.1k ↓ 1.2k tokens`: what went up, the cache included, and what came down, as the
+/// working line counts output with ↓.
 fn tokens(usage: &wick_wire::Usage) -> String {
     let input = render::thousands(usage.input + usage.cache_read);
     let output = render::thousands(usage.output);
-    format!("↓ {input} ↑ {output} tokens")
+    format!("↑ {input} ↓ {output} tokens")
 }
 
 /// `$0.012`, `free` on a local model, nothing while a reply had no price.

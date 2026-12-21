@@ -150,7 +150,7 @@ fn a_row_fits_narrow_and_wide_terminals() {
         color: Color::Leaf,
         name: "explore".into(),
         doing: "Reading crates/wick/src/interactive/commands.rs and README.md".into(),
-        stats: "1m 12s · ↓ 57.1k ↑ 1.2k tokens".into(),
+        stats: "1m 12s · ↑ 57.1k ↓ 1.2k tokens".into(),
     };
     for width in [39, 79, 159] {
         let line = row_line(Painter::plain(), &row, true, 8, width);
