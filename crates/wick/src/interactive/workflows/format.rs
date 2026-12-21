@@ -82,12 +82,7 @@ pub fn discover(
 }
 
 fn project_folders(root: &Path) -> Vec<PathBuf> {
-    let top = root
-        .ancestors()
-        .find(|folder| folder.join(".git").exists())
-        .unwrap_or(root);
-    root.ancestors()
-        .take_while(|folder| folder.starts_with(top))
+    wick_agent::rules::up_to_repository(root)
         .flat_map(|folder| PROJECT_FOLDERS.map(|inside| folder.join(inside)))
         .collect()
 }

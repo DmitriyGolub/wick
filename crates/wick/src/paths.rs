@@ -127,12 +127,7 @@ impl Paths {
 /// `inside` of every folder from `root` up to the repository root, nearest first; the home
 /// folder is never a project.
 fn project_folders(root: &Path, home: Option<&Path>, inside: &[&str]) -> Vec<(PathBuf, Scope)> {
-    let top = root
-        .ancestors()
-        .find(|folder| folder.join(".git").exists())
-        .unwrap_or(root);
-    root.ancestors()
-        .take_while(|folder| folder.starts_with(top))
+    wick_agent::rules::up_to_repository(root)
         .filter(|folder| Some(*folder) != home)
         .flat_map(|folder| {
             inside

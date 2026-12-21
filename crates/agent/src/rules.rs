@@ -78,11 +78,7 @@ pub fn rule_files(root: &Path, sources: &RuleSources) -> Vec<RuleFile> {
 
 /// The rule file of each folder from the repository root down to `root`, outer first.
 pub fn project_files(root: &Path) -> Vec<PathBuf> {
-    let top = repository_top(root);
-    let mut folders: Vec<&Path> = root
-        .ancestors()
-        .take_while(|folder| folder.starts_with(&top))
-        .collect();
+    let mut folders: Vec<&Path> = up_to_repository(root).collect();
     folders.reverse();
     folders
         .iter()
@@ -98,7 +94,7 @@ pub fn project_files(root: &Path) -> Vec<PathBuf> {
 fn read_all(root: &Path, sources: &RuleSources) -> (Vec<RuleText>, Vec<RuleText>) {
     let top = repository_top(root);
     let reader = Reader {
-        top: &top,
+        top,
         home: sources.home.as_deref(),
     };
     let user = sources
@@ -113,11 +109,18 @@ fn read_all(root: &Path, sources: &RuleSources) -> (Vec<RuleText>, Vec<RuleText>
     (user, project)
 }
 
-fn repository_top(root: &Path) -> PathBuf {
+/// The top of the git repository around `root`, or `root` itself outside one.
+pub fn repository_top(root: &Path) -> &Path {
     root.ancestors()
         .find(|folder| folder.join(".git").exists())
         .unwrap_or(root)
-        .to_path_buf()
+}
+
+/// `root` and the folders above it up to the top of its git repository.
+pub fn up_to_repository(root: &Path) -> impl Iterator<Item = &Path> {
+    let top = repository_top(root);
+    root.ancestors()
+        .take_while(move |folder| folder.starts_with(top))
 }
 
 struct Reader<'paths> {

@@ -134,10 +134,7 @@ pub fn project_files(
 
 /// The folder a trust answer is about: the repository around `root`, or `root` itself.
 pub fn project_folder(root: &Path) -> PathBuf {
-    let top = root
-        .ancestors()
-        .find(|folder| folder.join(".git").exists())
-        .unwrap_or(root);
+    let top = wick_agent::rules::repository_top(root);
     top.canonicalize().unwrap_or_else(|_| top.to_path_buf())
 }
 
