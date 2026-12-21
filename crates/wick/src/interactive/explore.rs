@@ -33,7 +33,9 @@ pub fn steps(name: &str, summary: &str) -> Option<Vec<Step>> {
     match name {
         "read" => Some(vec![step("Read", summary)]),
         "grep" => Some(vec![step("Search", summary)]),
-        "glob" => Some(vec![step("Find", summary)]),
+        "glob" if summary.contains(" in ") => Some(vec![step("Find", summary)]),
+        "glob" => Some(vec![step("Find", &format!("{summary} in ."))]),
+        "skill" => Some(vec![step("Load skill", summary)]),
         "bash" if !summary.contains("  (") && !summary.contains(" … (") => {
             wick_agent::permissions::command_reads_only(summary).then(|| command_steps(summary))
         }
@@ -41,18 +43,48 @@ pub fn steps(name: &str, summary: &str) -> Option<Vec<Step>> {
     }
 }
 
-/// A step for each part of a command that only reads, `cd` left out.
+/// Programs whose part of a command says nothing about what was looked at.
+const SILENT: [&str; 5] = ["cd", "echo", "printf", "true", ":"];
+/// Programs that read a file when one is named and the pipe before them otherwise.
+const FILTERS: [&str; 6] = ["cat", "head", "tail", "wc", "sort", "uniq"];
+
+/// A step for each part of a command that looks at something: `cd`, `echo`, redirections to
+/// `/dev/null` and filters of a pipe left out.
 fn command_steps(command: &str) -> Vec<Step> {
-    command
+    without_redirections(command)
         .split(['|', ';', '&'])
-        .map(str::trim)
-        .filter(|part| !part.is_empty() && *part != "cd" && !part.starts_with("cd "))
-        .map(command_step)
+        .filter_map(command_step)
         .collect()
 }
 
-fn command_step(part: &str) -> Step {
+/// `command` without `2>&1`, `2>/dev/null` and the like, which only say where output goes.
+fn without_redirections(command: &str) -> String {
+    let mut kept: Vec<&str> = Vec::new();
+    let mut skip_next = false;
+    for word in command.split_whitespace() {
+        if std::mem::take(&mut skip_next) && word == "/dev/null" {
+            continue;
+        }
+        let target = word.trim_start_matches(|character: char| character.is_ascii_digit());
+        let target = target.strip_prefix('&').unwrap_or(target);
+        match target
+            .strip_prefix('>')
+            .map(|rest| rest.trim_start_matches('>'))
+        {
+            Some("") => skip_next = true,
+            Some(rest) if rest == "/dev/null" || rest.starts_with('&') => {}
+            _ => kept.push(word),
+        }
+    }
+    kept.join(" ")
+}
+
+fn command_step(part: &str) -> Option<Step> {
     let words: Vec<&str> = part.split_whitespace().collect();
+    let program = *words.first()?;
+    if SILENT.contains(&program) || (FILTERS.contains(&program) && !names_a_file(&words)) {
+        return None;
+    }
     let operands: Vec<&str> = words
         .iter()
         .skip(1)
@@ -63,10 +95,10 @@ fn command_step(part: &str) -> Step {
         if operands.is_empty() {
             default.to_owned()
         } else {
-            operands.join(" ")
+            operands.join(", ")
         }
     };
-    let (verb, target) = match words.first().copied().unwrap_or_default() {
+    let (verb, target) = match program {
         "ls" => ("List", joined(".")),
         "find" => ("Find", joined(".")),
         "cat" | "head" | "tail" => ("Read", joined("input")),
@@ -77,16 +109,31 @@ fn command_step(part: &str) -> Step {
         },
         _ => ("Run", part.to_owned()),
     };
-    Step { verb, target }
+    Some(Step { verb, target })
 }
 
-/// The steps as lines, one per verb in a row: `Read a.rs, b.rs`.
+/// Whether a filter such as `head -n 5 notes.txt` names a file; the number after `-n` does not
+/// count.
+fn names_a_file(words: &[&str]) -> bool {
+    let mut after_option = false;
+    words.iter().skip(1).any(|word| {
+        let option_value = std::mem::take(&mut after_option);
+        if word.starts_with('-') {
+            after_option = matches!(*word, "-n" | "-c");
+            return false;
+        }
+        !option_value
+    })
+}
+
+/// The steps as lines, one per verb in the order verbs first came: `Read a.rs, b.rs`.
 fn merged(steps: &[Step]) -> Vec<String> {
     let mut lines: Vec<(&str, Vec<&str>)> = Vec::new();
     for step in steps {
-        match lines.last_mut() {
-            Some((verb, targets)) if *verb == step.verb => targets.push(&step.target),
-            _ => lines.push((step.verb, vec![&step.target])),
+        match lines.iter_mut().find(|(verb, _)| *verb == step.verb) {
+            Some((_, targets)) if targets.contains(&step.target.as_str()) => {}
+            Some((_, targets)) => targets.push(&step.target),
+            None => lines.push((step.verb, vec![&step.target])),
         }
     }
     lines
@@ -95,17 +142,25 @@ fn merged(steps: &[Step]) -> Vec<String> {
         .collect()
 }
 
-fn counted(count: usize, failed: usize) -> String {
-    let calls = if count == 1 {
+fn calls(count: usize) -> String {
+    if count == 1 {
         "1 call".to_owned()
     } else {
         format!("{count} calls")
-    };
-    if failed > 0 {
-        format!("{calls} · {failed} failed")
-    } else {
-        calls
     }
+}
+
+/// `3 calls · 1 failed`; one call is not counted, since its rows may be several.
+fn counted(count: usize, failed: usize) -> String {
+    let mut parts = Vec::new();
+    if count > 1 {
+        parts.push(calls(count));
+    }
+    if failed > 0 {
+        parts.push(format!("{failed} failed"));
+    }
+    parts.push("ctrl+o".to_owned());
+    parts.join(" · ")
 }
 
 /// The finished block: a header and a line per verb, each within `width`.
@@ -113,10 +168,7 @@ pub fn block_lines(painter: Painter, exploring: &Exploring, width: usize) -> Vec
     let header = format!(
         "{} {}",
         painter.paint(Color::Moss, "explored"),
-        painter.paint(
-            Color::Dim,
-            &format!("{} · ctrl+o", counted(exploring.calls, exploring.failed))
-        )
+        painter.paint(Color::Dim, &counted(exploring.calls, exploring.failed))
     );
     let mut lines = vec![render::stem(painter, &header)];
     for (index, line) in merged(&exploring.steps).iter().enumerate() {
@@ -143,10 +195,7 @@ pub fn live_line(painter: Painter, exploring: &Exploring, now: Option<&Step>) ->
     format!(
         "{} {doing} {}",
         painter.paint(Color::Moss, "exploring"),
-        painter.paint(
-            Color::Dim,
-            &format!("· {}", counted(count, exploring.failed))
-        )
+        painter.paint(Color::Dim, &format!("· {}", calls(count)))
     )
 }
 
@@ -201,6 +250,21 @@ mod tests {
             ["Search todo in src"]
         );
         assert_eq!(shown("bash", "git status").unwrap(), ["Run git status"]);
+        assert_eq!(
+            shown(
+                "bash",
+                "ls ~; cat notes.txt | head -n 5; echo ---; ls ~/Documents ~/Desktop 2>/dev/null"
+            )
+            .unwrap(),
+            ["List ~, ~/Documents, ~/Desktop", "Read notes.txt"]
+        );
+        assert_eq!(
+            shown("bash", "rg -n todo src 2>&1 | head -20").unwrap(),
+            ["Search todo in src"]
+        );
+        assert_eq!(shown("glob", "*").unwrap(), ["Find * in ."]);
+        assert_eq!(shown("glob", "*.rs in src").unwrap(), ["Find *.rs in src"]);
+        assert_eq!(shown("skill", "my-text").unwrap(), ["Load skill my-text"]);
         assert_eq!(shown("read", "src/main.rs").unwrap(), ["Read src/main.rs"]);
     }
 
@@ -232,6 +296,11 @@ mod tests {
             .map(|line| line.replace("\x1b[0m", ""))
             .collect();
         assert_eq!(lines[0], "│ explored 7 calls · ctrl+o");
+        let mut one = Exploring::default();
+        one.steps.extend(steps("bash", "ls ~; cat a.txt").unwrap());
+        one.calls = 1;
+        let header = block_lines(Painter::plain(), &one, 200)[0].replace("\x1b[0m", "");
+        assert_eq!(header, "│ explored ctrl+o");
         assert_eq!(lines[1], "│ ╰╴ Run pwd");
         assert!(lines[2].starts_with("│    List ., ~/Downloads, /Applications"));
         assert_eq!(lines.len(), 5);
