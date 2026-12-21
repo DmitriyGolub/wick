@@ -3,6 +3,7 @@
 
 mod actions;
 mod cdp;
+mod console;
 mod describe;
 mod keys;
 mod launch;
@@ -27,7 +28,8 @@ use session::Session;
 pub const NAME: &str = "browser";
 
 const DESCRIPTION: &str = "A browser the user watches; also how to look at a page or app you \
-built: open its local URL, then snapshot or screenshot. snapshot lists the screen with refs like \
+built: open its local URL, then snapshot or screenshot; replies end with the page's console \
+errors and warnings. snapshot lists the screen with refs like \
 [e5]. click ref; type ref text (submit:true = Enter); fill fields {ref: text}; select ref text; \
 press text=key; scroll text=up|down; wait text; open url; read = page text; back; tabs text=N; \
 close if asked. On a CAPTCHA, stop and ask the user.";

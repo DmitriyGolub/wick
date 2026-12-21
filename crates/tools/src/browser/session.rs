@@ -104,6 +104,7 @@ impl Session {
             .ok_or("the browser did not attach to the tab")?
             .to_owned();
         self.connection.page(&session, "Page.enable", json!({}))?;
+        super::console::install(self, &session);
         let _ = self.connection.page(
             &session,
             "Page.setInterceptFileChooserDialog",

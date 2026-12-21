@@ -194,6 +194,7 @@ fn compose(browser: &Browser, session: &mut Session, shown: Show) -> ToolOutput 
     let mut lines = vec![snapshot::heading(&page)];
     lines.extend(notes);
     lines.extend(snapshot::warnings(&page, session.headless));
+    lines.extend(session.console_lines());
     let tab = match session.tab() {
         Ok(tab) => tab,
         Err(error) => return ToolOutput::error(error),
@@ -227,9 +228,13 @@ fn screenshot(session: &mut Session, context: &ToolContext) -> ToolOutput {
         Ok(bytes) => bytes,
         Err(error) => return ToolOutput::error(error),
     };
-    let heading = session
+    let mut heading = session
         .read_page()
         .map_or_else(|_| String::new(), |page| snapshot::heading(&page));
+    for line in session.console_lines() {
+        heading.push('\n');
+        heading.push_str(&line);
+    }
     let image = context
         .blobs
         .as_deref()

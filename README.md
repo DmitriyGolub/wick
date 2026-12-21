@@ -254,7 +254,7 @@ page: Sign in — https://example.com/login
 [e6] button "Sign in"
 ```
 
-A page takes 50 to 1,500 tokens; a long one is cut to the screen and what follows, with a hint to scroll. After a click or typing the reply holds only the lines that changed. New tabs, dialogs, downloads and file pickers are reported, and a modal dialog hides the page behind it. Small local models such as qwen3.5-9b get through logins, multi-step forms, search, tables, pagination and new tabs with it.
+A page takes 50 to 1,500 tokens; a long one is cut to the screen and what follows, with a hint to scroll. After a click or typing the reply holds only the lines that changed. Console errors and warnings the page logged since the last reply, and uncaught exceptions, come under it as `console warn: …` lines, so a canvas game that shows no text still tells the model what broke. New tabs, dialogs, downloads and file pickers are reported, and a modal dialog hides the page behind it. Small local models such as qwen3.5-9b get through logins, multi-step forms, search, tables, pagination and new tabs with it.
 
 In `ask` mode, going to a site not visited yet and sending a form ask first; the question shows the site and the filled fields, passwords hidden. "Always" covers the site: `browser(domain:example.com)`. Plan mode only opens and reads pages. On a CAPTCHA or a bot check the model is told to stop and ask you to solve it in the window. Downloads go to the project folder.
 
