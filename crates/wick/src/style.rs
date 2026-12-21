@@ -1,5 +1,9 @@
 use std::io::IsTerminal;
 
+mod theme;
+
+pub use theme::{THEME_NAMES, Theme, resolve as resolve_theme};
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Color {
     Leaf,
@@ -17,6 +21,7 @@ pub enum Color {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Depth {
     Plain,
+    Ansi16,
     Palette256,
     TrueColor,
 }
@@ -25,6 +30,7 @@ enum Depth {
 #[derive(Debug, Clone, Copy)]
 pub struct Painter {
     depth: Depth,
+    theme: Theme,
 }
 
 impl Painter {
@@ -40,6 +46,21 @@ impl Painter {
     pub fn plain() -> Self {
         Self {
             depth: Depth::Plain,
+            theme: Theme::Dark,
+        }
+    }
+
+    /// The same depth of color in another theme, for samples in `/theme`.
+    pub fn with_theme(self, theme: Theme) -> Self {
+        Self { theme, ..self }
+    }
+
+    /// The terminal's sixteen colors in the `ansi` theme, the detected depth otherwise.
+    fn colors(self) -> Depth {
+        if self.theme == Theme::Ansi && self.depth != Depth::Plain {
+            Depth::Ansi16
+        } else {
+            self.depth
         }
     }
 
@@ -55,7 +76,11 @@ impl Painter {
         } else {
             Depth::Palette256
         };
-        Self { depth }
+        Self {
+            depth,
+            theme: Theme::Dark,
+        }
+        .with_theme(theme::current())
     }
 
     pub fn paint(self, color: Color, text: &str) -> String {
@@ -64,16 +89,21 @@ impl Painter {
 
     /// Foreground and background at once, for half-block pixel art.
     pub fn pair(self, foreground: Color, background: Color, text: &str) -> String {
-        let code = match self.depth {
+        let code = match self.colors() {
             Depth::Plain => return text.to_owned(),
             Depth::TrueColor => {
-                let (red, green, blue) = rgb(background);
+                let (red, green, blue) = theme::rgb(self.theme, background);
                 format!("{};48;2;{red};{green};{blue}", self.foreground(foreground))
             }
             Depth::Palette256 => format!(
                 "{};48;5;{}",
                 self.foreground(foreground),
-                palette_256(background)
+                theme::palette_256(self.theme, background)
+            ),
+            Depth::Ansi16 => format!(
+                "{};{}",
+                self.foreground(foreground),
+                theme::ansi(self.theme, background) + 10
             ),
         };
         self.wrap(&code, text)
@@ -95,25 +125,26 @@ impl Painter {
     }
 
     pub fn on(self, color: Color, text: &str) -> String {
-        let code = match self.depth {
-            Depth::Plain => return text.to_owned(),
+        let code = match self.colors() {
+            Depth::Plain | Depth::Ansi16 => return text.to_owned(),
             Depth::TrueColor => {
-                let (red, green, blue) = background_rgb(color);
+                let (red, green, blue) = theme::background_rgb(self.theme, color);
                 format!("48;2;{red};{green};{blue}")
             }
-            Depth::Palette256 => format!("48;5;{}", background_256(color)),
+            Depth::Palette256 => format!("48;5;{}", theme::background_256(self.theme, color)),
         };
         self.wrap(&code, text)
     }
 
     fn foreground(self, color: Color) -> String {
-        match self.depth {
+        match self.colors() {
             Depth::Plain => String::new(),
             Depth::TrueColor => {
-                let (red, green, blue) = rgb(color);
+                let (red, green, blue) = theme::rgb(self.theme, color);
                 format!("38;2;{red};{green};{blue}")
             }
-            Depth::Palette256 => format!("38;5;{}", palette_256(color)),
+            Depth::Palette256 => format!("38;5;{}", theme::palette_256(self.theme, color)),
+            Depth::Ansi16 => theme::ansi(self.theme, color).to_string(),
         }
     }
 
@@ -125,48 +156,9 @@ impl Painter {
     }
 }
 
-fn rgb(color: Color) -> (u8, u8, u8) {
-    match color {
-        Color::Leaf => (0xA8, 0xC9, 0x8F),
-        Color::Moss => (0x8F, 0xB0, 0x8A),
-        Color::Stem => (0x4A, 0x5E, 0x4B),
-        Color::Dim => (0x8A, 0x87, 0x7E),
-        Color::Amber => (0xF2, 0xCF, 0x7A),
-        Color::Flame => (0xD9, 0x82, 0x3B),
-        Color::Rose | Color::Removed => (0xE8, 0x94, 0x9B),
-        Color::Added => (0x7F, 0xD0, 0xC4),
-        Color::Shade => (0x2A, 0x30, 0x2B),
-    }
-}
-
-fn palette_256(color: Color) -> u8 {
-    match color {
-        Color::Leaf => 150,
-        Color::Moss => 108,
-        Color::Stem => 59,
-        Color::Dim => 245,
-        Color::Amber => 222,
-        Color::Flame => 172,
-        Color::Rose | Color::Removed => 210,
-        Color::Added => 116,
-        Color::Shade => 236,
-    }
-}
-
-fn background_rgb(color: Color) -> (u8, u8, u8) {
-    match color {
-        Color::Added => (0x16, 0x30, 0x2B),
-        Color::Removed => (0x2E, 0x20, 0x23),
-        Color::Shade => (0x26, 0x2B, 0x27),
-        _ => (0x14, 0x18, 0x15),
-    }
-}
-
-fn background_256(color: Color) -> u8 {
-    match color {
-        Color::Added => 23,
-        Color::Removed => 52,
-        Color::Shade => 236,
-        _ => 234,
-    }
+/// The theme from `[interface] theme`, for every painter made after this.
+pub fn use_theme(name: Option<&str>) -> Theme {
+    let chosen = theme::resolve(name);
+    theme::set(chosen);
+    chosen
 }

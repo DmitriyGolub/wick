@@ -5,6 +5,7 @@ use serde::Deserialize;
 use wick_plugins::hooks::settings::HookSettings;
 use wick_tools::{Backend, Sandbox, SandboxMode, SearchSettings, WebSettings};
 
+pub mod edit;
 mod media;
 
 pub use media::{ImageConfig, MediaChoice, MediaConfig, MediaOptions};
@@ -50,10 +51,23 @@ pub struct Config {
     pub interface: InterfaceConfig,
 }
 
-/// `[interface]`: how the conversation looks in the terminal.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct StatusLineConfig {
+    pub command: Option<String>,
+    /// What wick's own footer shows, in order: `model`, `context`, `tokens`, `cache`, `cost`,
+    /// `time`, `mode`, `branch` and `cwd`.
+    pub items: Option<Vec<String>>,
+}
+
+/// `[interface]`: how the interface looks and when it calls for attention.
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(default)]
 pub struct InterfaceConfig {
+    /// `auto`, `dark`, `light`, `ansi`, `dark-colorblind` or `light-colorblind`.
+    pub theme: Option<String>,
+    /// `auto`, `osc9`, `osc777`, `bel` or `off`.
+    pub notify: Option<String>,
     /// `"line"` leaves one line where the model thought, `"full"` the whole thought.
     pub thinking: Option<String>,
 }
@@ -62,12 +76,6 @@ impl InterfaceConfig {
     pub fn full_thinking(&self) -> bool {
         self.thinking.as_deref() == Some("full")
     }
-}
-
-#[derive(Debug, Clone, Default, Deserialize)]
-#[serde(default)]
-pub struct StatusLineConfig {
-    pub command: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]

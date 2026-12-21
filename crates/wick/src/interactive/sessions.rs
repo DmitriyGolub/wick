@@ -18,6 +18,7 @@ pub fn new_conversation(interface: &mut Interface) {
     interface.meter.usage = wick_wire::Usage::default();
     interface.meter.spend = crate::pricing::Spend::default();
     interface.meter.context = 0;
+    interface.meter.estimated_tokens = 0;
     interface.shell_notes.clear();
     interface.say("new conversation");
     interface.finished.push(String::new());
@@ -67,6 +68,7 @@ pub fn resume(interface: &mut Interface, wanted: Option<&str>) {
             session.load_checkpoints();
             interface.meter.usage = wick_wire::Usage::default();
             interface.meter.spend = crate::pricing::Spend::default();
+            interface.meter.estimated_tokens = 0;
             interface.replay();
         }
         Err(error) => interface.say(&format!("cannot open {}: {error}", saved.path.display())),

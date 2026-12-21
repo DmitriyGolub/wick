@@ -323,44 +323,8 @@ fn footer(interface: &Interface) -> Vec<String> {
             .map(|line| super::screen::fit(&format!("  {line}"), width))
             .collect();
     }
-    vec![default_footer(interface)]
-}
-
-/// wick's own footer: model, context, tokens, cache, cost, time and mode.
-fn default_footer(interface: &Interface) -> String {
-    let tokens = interface.meter.usage.input
-        + interface.meter.usage.cache_read
-        + interface.meter.usage.output;
-    let minutes = interface.meter.opened.elapsed().as_secs() / 60;
-    let context = interface.meter.context_label(interface.model.window);
-    let cache = if interface.meter.usage.input + interface.meter.usage.cache_read > 0 {
-        format!(
-            " · cache {:.0}%",
-            interface.meter.usage.cache_hit_rate() * 100.0
-        )
-    } else {
-        String::new()
-    };
-    let cost = interface
-        .meter
-        .spend
-        .label()
-        .map_or_else(String::new, |label| format!(" · {label}"));
-    let mut text = format!(
-        "  {} · ctx {context} · {} tok{cache}{cost} · {minutes}m · {}",
-        interface.model.name,
-        render::thousands(tokens),
-        interface.modes.current
-    );
-    if let Some(remote) = super::remote::footer_text(interface) {
-        text.push_str(" · ");
-        text.push_str(&remote);
-    }
-    let idle = interface.turn.started.is_none() && interface.approval.is_none();
-    if idle && interface.editor.is_empty() {
-        text.push_str(" · ? keys");
-    }
-    interface.painter.paint(Color::Dim, &text)
+    let width = terminal_width().saturating_sub(1);
+    vec![super::footer::line(interface, width)]
 }
 
 #[cfg(test)]

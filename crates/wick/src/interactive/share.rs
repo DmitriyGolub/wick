@@ -73,7 +73,7 @@ pub fn rename(interface: &mut Interface, name: Option<&str>) {
     }
 }
 
-fn last_answer(history: &[Message]) -> Option<String> {
+pub(super) fn last_answer(history: &[Message]) -> Option<String> {
     history
         .iter()
         .rev()

@@ -9,6 +9,8 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 
 use super::Interface;
+use super::completion::Choice;
+use super::footer::{DEFAULT_ITEMS, ITEMS};
 use super::host::Message;
 use crate::paths::Paths;
 
@@ -20,6 +22,8 @@ const MOST_LINES: usize = 4;
 const RUN_EVERY: Duration = Duration::from_millis(300);
 /// Runs again after this long even when nothing changed, for clocks, weather and CI states.
 const REFRESH_ANYWAY: Duration = Duration::from_secs(30);
+/// How often the branch is read again while the footer shows it.
+const BRANCH_EVERY: Duration = Duration::from_secs(5);
 const SCRIPT_NAME: &str = "statusline.sh";
 const WRITE_PROMPT: &str = "Write a status line script for wick at {path} and make it \
 executable. wick runs it after each change with JSON on stdin, the same shape Claude Code \
@@ -32,7 +36,8 @@ dim gray separators ` · `, soft green for good, amber for warnings, red only fo
 Read the JSON with jq when it is installed, else with POSIX tools. Keep it fast. What the user \
 wants on it: ";
 
-/// The command, its last line and what it was last asked with.
+/// The command, its last line and what it was last asked with, and the items of wick's own
+/// footer.
 #[derive(Default)]
 pub struct StatusLine {
     pub command: Option<String>,
@@ -40,10 +45,14 @@ pub struct StatusLine {
     asked: Option<Value>,
     running: bool,
     last_run: Option<Instant>,
+    pub items: Vec<String>,
+    pub branch: Option<String>,
+    branch_read: Option<Instant>,
 }
 
 impl StatusLine {
-    /// The command from `[statusline] command`, else the one `/statusline` saved.
+    /// The command from `[statusline] command`, else the one `/statusline` saved, and the items
+    /// from `[statusline] items`.
     pub fn load(config: &crate::config::Config) -> Self {
         let command = config
             .statusline
@@ -51,10 +60,26 @@ impl StatusLine {
             .clone()
             .or_else(|| saved(&Paths::detect()))
             .filter(|command| command != "off");
+        let items = config.statusline.items.clone().unwrap_or_else(|| {
+            DEFAULT_ITEMS
+                .iter()
+                .map(|item| (*item).to_owned())
+                .collect()
+        });
         Self {
             command,
+            items,
             ..Self::default()
         }
+    }
+
+    /// Another command, or none; the items stay.
+    fn replace_command(&mut self, command: Option<String>) {
+        *self = Self {
+            command,
+            items: std::mem::take(&mut self.items),
+            ..Self::default()
+        };
     }
 }
 
@@ -66,9 +91,16 @@ pub fn command(interface: &mut Interface, wanted: Option<&str>) {
         None | Some("") => describe(interface),
         Some("off") => {
             save(&paths, "off");
-            interface.services.statusline = StatusLine::default();
+            interface.services.statusline.replace_command(None);
             interface.say("status line off; the usual footer is back");
         }
+        Some(text) if text == "items" || text.starts_with("items ") => {
+            set_items(
+                interface,
+                text.trim_start_matches("items").split_whitespace(),
+            );
+        }
+        Some(item) if ITEMS.iter().any(|(name, _)| *name == item) => toggle(interface, item),
         Some("claude") => match claude_command() {
             Some(found) => use_command(interface, &paths, &found),
             None => interface.say("~/.claude/settings.json has no statusLine command"),
@@ -92,18 +124,123 @@ fn describe(interface: &mut Interface) {
         .clone()
         .unwrap_or_else(|| "none, wick's own footer".into());
     interface.say(&format!("status line: {current}"));
+    interface.say(&format!(
+        "footer items: {} · /statusline ITEM shows or hides one, /statusline items A B … sets them",
+        interface.services.statusline.items.join(" ")
+    ));
     interface.say(
         "/statusline WHAT TO SHOW has the model write one · /statusline COMMAND runs yours · \
          /statusline claude takes Claude Code's · /statusline off",
     );
 }
 
+/// The list after `/statusline `: the footer's items, a check on those shown.
+pub fn open_list(interface: &mut Interface) {
+    let shown = &interface.services.statusline.items;
+    let mut choices: Vec<Choice> = ITEMS
+        .iter()
+        .map(|(name, what)| Choice {
+            name: (*name).to_owned(),
+            hint: format!(
+                "{} {what}",
+                if shown.iter().any(|item| item == name) {
+                    "✓"
+                } else {
+                    " "
+                }
+            ),
+        })
+        .collect();
+    for (name, hint) in [
+        ("claude", "  run Claude Code's status line command"),
+        ("off", "  no command, wick's own footer"),
+    ] {
+        choices.push(Choice {
+            name: name.to_owned(),
+            hint: hint.to_owned(),
+        });
+    }
+    interface.completion.index = 0;
+    interface.completion.arguments = Some(super::state::Arguments {
+        command: "/statusline",
+        choices,
+        searched: Vec::new(),
+    });
+}
+
+/// Shows or hides one item, saves the list and keeps the list open on it.
+fn toggle(interface: &mut Interface, item: &str) {
+    let mut items = interface.services.statusline.items.clone();
+    if items.iter().any(|shown| shown == item) {
+        items.retain(|shown| shown != item);
+    } else {
+        let order = |name: &String| ITEMS.iter().position(|(known, _)| known == name);
+        items.push(item.to_owned());
+        items.sort_by_key(order);
+    }
+    store_items(interface, items);
+    interface.editor.clear();
+    interface.editor.insert("/statusline ");
+    interface.completion.closed_at = None;
+    open_list(interface);
+    interface.completion.reopened_at = ITEMS.iter().position(|(name, _)| *name == item);
+}
+
+fn set_items<'text>(interface: &mut Interface, wanted: impl Iterator<Item = &'text str>) {
+    let wanted: Vec<String> = wanted.map(str::to_owned).collect();
+    if wanted.is_empty() {
+        describe(interface);
+        return;
+    }
+    if let Some(unknown) = wanted
+        .iter()
+        .find(|item| !ITEMS.iter().any(|(name, _)| name == item))
+    {
+        let known: Vec<&str> = ITEMS.iter().map(|(name, _)| *name).collect();
+        interface.say(&format!("unknown item {unknown}; use {}", known.join(", ")));
+        return;
+    }
+    store_items(interface, wanted);
+}
+
+fn store_items(interface: &mut Interface, items: Vec<String>) {
+    let file = Paths::detect().config_file();
+    let value = crate::config::edit::string_list(&items);
+    let saved = crate::config::edit::write(&file, "statusline", "items", Some(&value));
+    let line = &mut interface.services.statusline;
+    line.items = items;
+    line.branch_read = None;
+    let note = match (&line.command, saved) {
+        (_, Err(error)) => error,
+        (Some(command), Ok(())) => {
+            format!("saved; {command} draws the footer until /statusline off")
+        }
+        (None, Ok(())) => "saved".to_owned(),
+    };
+    let shown = interface.services.statusline.items.join(" · ");
+    interface.say(&format!("footer: {shown} · {note}"));
+}
+
+/// Reads the git branch now and then while the footer shows it.
+fn refresh_branch(interface: &mut Interface) {
+    let line = &mut interface.services.statusline;
+    if !line.items.iter().any(|item| item == "branch")
+        || line
+            .branch_read
+            .is_some_and(|at| at.elapsed() < BRANCH_EVERY)
+    {
+        return;
+    }
+    line.branch_read = Some(Instant::now());
+    line.branch = crate::welcome::git_branch(&interface.root);
+}
+
 fn use_command(interface: &mut Interface, paths: &Paths, command: &str) {
     save(paths, command);
-    interface.services.statusline = StatusLine {
-        command: Some(command.to_owned()),
-        ..StatusLine::default()
-    };
+    interface
+        .services
+        .statusline
+        .replace_command(Some(command.to_owned()));
     interface.say(&format!("status line: {command}"));
 }
 
@@ -118,6 +255,7 @@ fn looks_like_command(text: &str) -> bool {
 
 /// Runs the command in the background when the facts it shows have changed.
 pub fn refresh(interface: &mut Interface) {
+    refresh_branch(interface);
     let line = &interface.services.statusline;
     let Some(command) = line.command.clone() else {
         return;

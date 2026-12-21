@@ -8,6 +8,7 @@ mod completion;
 mod diff;
 mod editor;
 mod external;
+mod footer;
 mod host;
 mod keys;
 mod mode;
@@ -20,6 +21,7 @@ mod replay;
 mod rewind;
 mod screen;
 mod sessions;
+mod settings;
 mod share;
 mod skills;
 mod state;
@@ -74,7 +76,7 @@ struct Interface {
     images: Vec<wick_wire::BlobRef>,
     shell_notes: Vec<String>,
     pending: Option<keys::Pending>,
-    title: &'static str,
+    title: String,
     quit: bool,
     exit_status: u8,
 }
@@ -87,6 +89,7 @@ pub fn run(options: &Options) -> ExitCode {
             return ExitCode::from(2);
         }
     };
+    settings::apply(&crate::config::load_or_default());
     crate::welcome::show(true, Some(&setup.model_line));
     let (sender, receiver) = channel();
     let mut interface = Interface::new(setup, sender.clone());
@@ -216,7 +219,7 @@ impl Interface {
             images: Vec::new(),
             shell_notes: Vec::new(),
             pending: None,
-            title: "",
+            title: String::new(),
             quit: false,
             exit_status: 0,
         }
@@ -239,6 +242,8 @@ impl Interface {
 
     fn handle(&mut self, message: Message) {
         match message {
+            Message::Input(crossterm::event::Event::FocusGained) => terminal::focus_changed(true),
+            Message::Input(crossterm::event::Event::FocusLost) => terminal::focus_changed(false),
             Message::Input(event) => keys::handle(self, &event),
             Message::Agent(event) => self.agent_event(event),
             Message::ToolDone(result) => self.tool_done(result),
@@ -286,15 +291,16 @@ impl Interface {
     }
 
     fn redraw(&mut self) {
-        let title = if self.approval.is_some() || self.confirm.is_some() {
-            "wick · waiting for approval"
+        let state = if self.approval.is_some() || self.confirm.is_some() {
+            settings::Activity::Approval
         } else if self.turn.started.is_some() || self.turn.compacting {
-            "wick · working"
+            settings::Activity::Working
         } else {
-            "wick · idle"
+            settings::Activity::Idle
         };
+        let title = settings::title(&self.root, state);
         if title != self.title {
-            terminal::set_title(title);
+            terminal::set_title(&title);
             self.title = title;
         }
         statusline::refresh(self);
@@ -307,7 +313,7 @@ impl Interface {
     fn suspend(&mut self) {
         self.screen.close();
         terminal::suspend();
-        self.title = "";
+        self.title.clear();
     }
 
     fn goodbye(&self) {

@@ -4,6 +4,10 @@ use std::time::Instant;
 
 use super::{Interface, host};
 use crate::render;
+use crate::style::Color;
+
+/// Share of the window, in percent, at which wick says once that the context fills.
+const WARN_PERCENT: u64 = 80;
 
 /// `/compact` folds older turns, `/compact summary` lets the model summarize instead.
 pub fn command(interface: &mut Interface, argument: Option<&str>) {
@@ -61,6 +65,34 @@ pub fn compact(interface: &mut Interface) {
     host::start_compact(session, keep, interface.sender.clone());
 }
 
+/// Says once, when the context passes 80% of the window but not yet the limit, when wick will
+/// free room by itself; says it again after the context dropped below.
+pub fn warn_when_filling(interface: &mut Interface) {
+    let budget = budget(interface);
+    let (Some(window), Some(limit)) = (interface.model.window, budget.limit()) else {
+        return;
+    };
+    let Some(text) = filling_warning(interface.meter.context, window, limit) else {
+        interface.meter.warned = interface.meter.context * 100 >= WARN_PERCENT * window;
+        return;
+    };
+    if !std::mem::replace(&mut interface.meter.warned, true) {
+        let line = format!("  {}", interface.painter.paint(Color::Amber, &text));
+        interface.finished.push(line);
+    }
+}
+
+fn filling_warning(context: u64, window: u64, limit: u64) -> Option<String> {
+    if window == 0 || context * 100 < WARN_PERCENT * window || context >= limit {
+        return None;
+    }
+    Some(format!(
+        "context {}% full · wick will fold older turns at {}% · /compact now",
+        context * 100 / window,
+        limit * 100 / window
+    ))
+}
+
 /// After a turn, once the context passes the limit, frees room in steps and stops as soon as it
 /// is below: old tool outputs are cleared, then older turns are folded, and only then does the
 /// model summarize. Every step rewrites the cached prefix, so the cheapest goes first.
@@ -95,5 +127,21 @@ pub fn relieve_context(interface: &mut Interface) {
             interface.meter.context * 100 / window
         ));
         compact(interface);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn warns_between_eighty_percent_and_the_limit() {
+        assert_eq!(filling_warning(79, 100, 90), None);
+        assert_eq!(
+            filling_warning(82, 100, 90).as_deref(),
+            Some("context 82% full · wick will fold older turns at 90% · /compact now")
+        );
+        assert_eq!(filling_warning(91, 100, 90), None);
+        assert_eq!(filling_warning(5, 0, 0), None);
     }
 }

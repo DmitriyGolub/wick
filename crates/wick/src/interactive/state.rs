@@ -83,6 +83,11 @@ pub struct Meter {
     pub price: Option<Price>,
     pub context: u64,
     pub opened: Instant,
+    /// The provider sent a usage block; until it does, the counts are estimated from text.
+    pub reported: bool,
+    pub estimated_tokens: u64,
+    /// The context passed the warning share and the warning was shown.
+    pub warned: bool,
 }
 
 impl Default for Meter {
@@ -93,6 +98,9 @@ impl Default for Meter {
             price: None,
             context: 0,
             opened: Instant::now(),
+            reported: false,
+            estimated_tokens: 0,
+            warned: false,
         }
     }
 }
@@ -147,6 +155,8 @@ pub struct Completion {
     pub arguments: Option<Arguments>,
     /// `?` on an empty input shows the keys in the list's place until the next key.
     pub keys_shown: bool,
+    /// A command put its list back in the input after a pick; the next pick starts here.
+    pub reopened_at: Option<usize>,
 }
 
 /// The values one command takes; empty while they are still being asked for.

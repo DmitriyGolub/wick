@@ -168,7 +168,7 @@ fn project_line(root: &Path) -> String {
     }
 }
 
-fn git_branch(root: &Path) -> Option<String> {
+pub fn git_branch(root: &Path) -> Option<String> {
     let head = root
         .ancestors()
         .find_map(|folder| std::fs::read_to_string(folder.join(".git/HEAD")).ok())?;

@@ -177,9 +177,21 @@ pub const COMMANDS: &[Command] = &[
     ),
     any_time(
         "/statusline",
-        "[WHAT|COMMAND|claude|off]",
-        "your own footer: the model writes a script, or run yours or Claude Code's",
+        "[ITEM|WHAT|COMMAND|claude|off]",
+        "the footer: pick its items, or a script the model writes, yours or Claude Code's",
         |interface, arguments| super::statusline::command(interface, arguments.rest),
+    ),
+    any_time(
+        "/config",
+        "[NAME]",
+        "theme, notifications, start mode, effort, compaction, footer; saved for you",
+        |interface, arguments| super::settings::config(interface, arguments.rest),
+    ),
+    any_time(
+        "/theme",
+        "[NAME]",
+        "colors: auto, dark, light, ansi, dark-colorblind, light-colorblind",
+        |interface, arguments| super::settings::theme(interface, arguments.first),
     ),
     any_time(
         "/skills",

@@ -42,6 +42,9 @@ pub fn handle(interface: &mut Interface, event: &Event) {
                 if interface.editor.text() != before {
                     interface.completion.index = 0;
                 }
+                if let Some(index) = interface.completion.reopened_at.take() {
+                    interface.completion.index = index;
+                }
                 interface.refresh_mentions();
                 interface.refresh_arguments();
             }
