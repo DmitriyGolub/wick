@@ -7,6 +7,9 @@ use wick_wire::{PromptPrint, Usage};
 
 /// Misses of this many prompt tokens or fewer are noise: servers cache in blocks.
 const NOISE_TOKENS: u64 = 512;
+/// A server miss is shown only on a prefix at least this long that lost more than half: smaller
+/// ones cost little and stay in `/status`.
+const SHOWN_PREFIX_TOKENS: u64 = 4096;
 
 #[derive(Debug, Default)]
 pub struct CacheDoctor {
@@ -71,14 +74,18 @@ impl CacheDoctor {
         } else {
             "the prefix was the same, so the server dropped its cache or gave the slot to another request"
         };
-        let line = format!(
+        self.misses += 1;
+        self.last = Some(format!(
             "cache miss: the server reused {} of {expected} prompt tokens; {cause}",
             usage.cache_read
-        );
-        self.misses += 1;
-        self.last = Some(line.clone());
+        ));
         let repeated = std::mem::replace(&mut self.server_missed, true);
-        (!repeated).then_some(line)
+        let large = expected >= SHOWN_PREFIX_TOKENS && missed * 2 > expected;
+        (!repeated && large).then(|| {
+            format!(
+                "cache miss: {missed} of {expected} prompt tokens read again · /status says why"
+            )
+        })
     }
 
     /// The next change of the prefix is on purpose; `reason` goes to `/status`.
@@ -175,7 +182,13 @@ mod tests {
         assert_eq!(doctor.after_reply(usage(5000, 3900)), None);
         doctor.before_request(&body(&[], 3));
         let line = doctor.after_reply(usage(6000, 100));
-        assert!(line.is_some_and(|line| line.contains("reused 100 of 5000")));
+        assert!(line.is_some_and(|line| line.contains("4900 of 5000")));
+        assert!(
+            doctor
+                .last
+                .as_ref()
+                .is_some_and(|last| last.contains("reused 100 of 5000"))
+        );
         doctor.before_request(&body(&[], 4));
         assert_eq!(doctor.after_reply(usage(7000, 0)), None);
         assert_eq!(doctor.misses, 2);
@@ -189,5 +202,18 @@ mod tests {
         doctor.before_request(&body(&[], 2));
         assert_eq!(doctor.after_reply(usage(5000, 0)), None);
         assert!(doctor.status(Usage::default())[0].contains("does not report"));
+    }
+
+    #[test]
+    fn a_small_or_partial_server_miss_stays_in_status() {
+        let mut doctor = CacheDoctor::default();
+        doctor.before_request(&body(&[], 1));
+        doctor.after_reply(usage(3000, 0));
+        doctor.before_request(&body(&[], 2));
+        doctor.after_reply(usage(3630, 2900));
+        doctor.before_request(&body(&[], 3));
+        assert_eq!(doctor.after_reply(usage(4000, 1604)), None);
+        assert_eq!(doctor.misses, 1);
+        assert!(doctor.last.is_some());
     }
 }
