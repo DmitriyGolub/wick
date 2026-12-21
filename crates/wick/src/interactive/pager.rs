@@ -27,21 +27,21 @@ pub fn call_title(name: &str, summary: &str) -> String {
 }
 
 pub fn open(interface: &mut Interface) {
-    let Some(session) = interface.session.as_ref() else {
-        interface.say("the transcript opens when the turn ends");
-        return;
-    };
-    if session.agent.history.is_empty() {
+    let (history, log) = conversation(interface);
+    if history.is_empty() {
         interface.say("nothing in the transcript yet");
         return;
     }
-    let log = session.agent.session.as_ref().map(|log| log.path.clone());
     let title = log
         .as_deref()
         .and_then(wick_agent::session::read_name)
         .unwrap_or_else(|| "wick conversation".to_owned());
     let width = super::screen::terminal_width().saturating_sub(1).max(20);
-    let transcript = build(&title, &session.agent.history, &interface.root, width);
+    let mut transcript = build(&title, &history, &interface.root, width);
+    let partial = interface.stream.partial.trim();
+    if interface.session.is_none() && !partial.is_empty() {
+        transcript.block(crate::render::ANSWER_MARK, partial);
+    }
     let start = interface.hints.last_cut.take().and_then(|cut| {
         transcript
             .calls
@@ -63,6 +63,21 @@ pub fn open(interface: &mut Interface) {
         interface.say(&format!("cannot start {pager}: {error}"));
     }
     let _ = std::fs::remove_file(&file);
+}
+
+/// The conversation and its session file: the session's own, or what the running turn has
+/// written to its file so far.
+fn conversation(interface: &Interface) -> (Vec<Message>, Option<std::path::PathBuf>) {
+    if let Some(session) = interface.session.as_ref() {
+        let log = session.agent.session.as_ref().map(|log| log.path.clone());
+        return (session.agent.history.clone(), log);
+    }
+    let log = interface.turn.log.clone();
+    let history = log
+        .as_deref()
+        .and_then(|path| wick_agent::session::read_messages(path).ok())
+        .unwrap_or_default();
+    (history, log)
 }
 
 /// The transcript holds tool output and thoughts, so only its owner may read the file.

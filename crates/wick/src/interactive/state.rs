@@ -72,6 +72,8 @@ pub struct Turn {
     /// The history's length before the turn, to tell whether it added anything.
     pub history_before: usize,
     pub last_prompt: String,
+    /// The session file the turn writes, for Ctrl+O to read while the turn has the session.
+    pub log: Option<std::path::PathBuf>,
 }
 
 /// The answer as it streams in: the unfinished line, the markdown state and the spacing.
