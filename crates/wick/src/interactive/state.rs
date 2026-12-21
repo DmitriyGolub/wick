@@ -73,6 +73,8 @@ pub struct Turn {
     /// The history's length before the turn, to tell whether it added anything.
     pub history_before: usize,
     pub last_prompt: String,
+    /// What `/status` shows of the session, as it was when the turn took it.
+    pub facts: Option<super::status::Facts>,
     /// The session file the turn writes, for Ctrl+O to read while the turn has the session.
     pub log: Option<std::path::PathBuf>,
 }

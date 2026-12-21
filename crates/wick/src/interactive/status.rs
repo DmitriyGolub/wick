@@ -5,35 +5,59 @@ use crate::render;
 use wick_tools::SandboxMode;
 use wick_wire::Effort;
 
-pub fn status(interface: &mut Interface) {
-    let session = interface
+/// What `/status` reads from the session, kept from the start of a turn so the turn that has
+/// the session does not leave the lines blank.
+#[derive(Debug, Clone, Default)]
+pub struct Facts {
+    provider: String,
+    sandbox: String,
+    session: String,
+    effort: String,
+    cache: Vec<String>,
+}
+
+/// The facts as the session has them now; `None` while a turn has it.
+pub fn facts(interface: &Interface) -> Option<Facts> {
+    let session = interface.session.as_ref()?;
+    let log = session
+        .agent
         .session
         .as_ref()
-        .and_then(|session| session.agent.session.as_ref())
-        .map_or_else(
-            || "busy".to_owned(),
-            |log| {
-                let path = log.path.display();
-                if log.is_saved() {
-                    path.to_string()
-                } else {
-                    format!("{path} (written with the first message)")
-                }
-            },
-        );
-    let cache = interface.session.as_ref().map_or_else(
-        || vec!["busy".to_owned()],
-        |session| session.agent.cache.status(interface.meter.usage),
-    );
-    let cache = cache.into_iter().enumerate().map(|(index, line)| {
+        .map_or_else(String::new, |log| {
+            let path = log.path.display();
+            if log.is_saved() {
+                path.to_string()
+            } else {
+                format!("{path} (written with the first message)")
+            }
+        });
+    let endpoint = &session.agent.target.endpoint;
+    Some(Facts {
+        provider: format!("{} · {}", endpoint.provider, host(&endpoint.base_url)),
+        sandbox: sandbox_line(&session.tools.sandbox),
+        session: log,
+        effort: effort_name(interface),
+        cache: session.agent.cache.status(interface.meter.usage),
+    })
+}
+
+pub fn status(interface: &mut Interface) {
+    let facts = facts(interface).unwrap_or_else(|| {
+        let mut kept = interface.turn.facts.clone().unwrap_or_default();
+        if let Some(first) = kept.cache.first_mut() {
+            first.push_str(" · updates after the turn");
+        }
+        kept
+    });
+    let cache = facts.cache.iter().enumerate().map(|(index, line)| {
         let label = if index == 0 { "cache" } else { "" };
         format!("{label:<9}{line}")
     });
     let lines = [
         format!("model    {}", interface.model.name),
-        format!("provider {}", provider_line(interface)),
+        format!("provider {}", facts.provider),
         format!("mode     {}", interface.modes.current),
-        format!("effort   {}", effort_name(interface)),
+        format!("effort   {}", facts.effort),
         format!(
             "context  {}",
             context_line(interface.meter.context, interface.model.window)
@@ -44,8 +68,8 @@ pub fn status(interface: &mut Interface) {
             interface.meter.usage.cache_hit_rate() * 100.0,
         ),
         format!("cost     {}", cost_line(interface)),
-        format!("sandbox  {}", sandbox_line(interface)),
-        format!("session  {session}"),
+        format!("sandbox  {}", facts.sandbox),
+        format!("session  {}", facts.session),
         format!("requests {}", requests_line(interface)),
     ];
     let lines = lines
@@ -65,16 +89,6 @@ pub fn status(interface: &mut Interface) {
     for line in lines {
         interface.say(&line);
     }
-}
-
-fn provider_line(interface: &Interface) -> String {
-    interface.session.as_ref().map_or_else(
-        || "busy".to_owned(),
-        |session| {
-            let endpoint = &session.agent.target.endpoint;
-            format!("{} · {}", endpoint.provider, host(&endpoint.base_url))
-        },
-    )
 }
 
 /// `https://openrouter.ai/api/v1` as `openrouter.ai`.
@@ -100,11 +114,7 @@ fn context_line(context: u64, window: Option<u64>) -> String {
     }
 }
 
-fn sandbox_line(interface: &Interface) -> String {
-    let Some(session) = interface.session.as_ref() else {
-        return "busy".to_owned();
-    };
-    let sandbox = &session.tools.sandbox;
+fn sandbox_line(sandbox: &wick_tools::Sandbox) -> String {
     let mode = match sandbox.mode {
         SandboxMode::Off => return "off: commands run with your full rights".to_owned(),
         SandboxMode::ReadOnly => "read-only",

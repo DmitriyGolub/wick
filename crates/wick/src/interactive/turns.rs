@@ -68,6 +68,7 @@ impl Interface {
             super::onboarding::no_model(self);
             return;
         }
+        self.turn.facts = super::status::facts(self);
         let Some(mut session) = self.session.take() else {
             return;
         };
