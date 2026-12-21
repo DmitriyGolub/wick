@@ -97,7 +97,12 @@ fn writing_outside_the_project_always_asks() {
 #[test]
 fn always_remembers_the_command_prefix() {
     let mut permissions = ask_mode();
-    permissions.allow_always("bash", &json!({"command": "npm run build -- --watch"}));
+    permissions.allow_always(
+        "bash",
+        &json!({"command": "npm run build -- --watch"}),
+        Path::new(ROOT),
+        Source::Session,
+    );
     assert_eq!(
         decide(&permissions, "bash", &json!({"command": "npm run lint"})),
         Decision::Allow
@@ -185,7 +190,12 @@ fn leaving_the_sandbox_always_asks_and_plan_refuses_it() {
     assert!(matches!(command(&permissions, "ls"), Decision::Deny(_)));
     let mut denying = Permissions::new(Mode::Yolo, &[], &[], &rules(&["bash(git push*)"]));
     assert!(matches!(command(&denying, "git push"), Decision::Deny(_)));
-    denying.allow_always("bash", &json!({ "command": "git pull" }));
+    denying.allow_always(
+        "bash",
+        &json!({ "command": "git pull" }),
+        Path::new(ROOT),
+        Source::Session,
+    );
     assert_eq!(command(&denying, "git pull"), Decision::Ask);
 }
 
@@ -328,7 +338,12 @@ fn web_calls_ask_per_domain_and_always_remembers_the_host() {
         decide(permissions, "web_fetch", &json!({ "url": url }))
     };
     assert_eq!(fetch(&permissions, "https://docs.rs/ureq"), Decision::Ask);
-    permissions.allow_always("web_fetch", &json!({ "url": "https://Docs.rs/serde" }));
+    permissions.allow_always(
+        "web_fetch",
+        &json!({ "url": "https://Docs.rs/serde" }),
+        Path::new(ROOT),
+        Source::Session,
+    );
     assert_eq!(
         fetch(&permissions, "https://docs.rs:443/ureq?x=1"),
         Decision::Allow
@@ -343,7 +358,7 @@ fn web_calls_ask_per_domain_and_always_remembers_the_host() {
     );
     let search = json!({ "query": "rust" });
     assert_eq!(decide(&permissions, "web_search", &search), Decision::Ask);
-    permissions.allow_always("web_search", &search);
+    permissions.allow_always("web_search", &search, Path::new(ROOT), Source::Session);
     assert_eq!(
         decide(&permissions, "web_search", &json!({ "query": "other" })),
         Decision::Allow

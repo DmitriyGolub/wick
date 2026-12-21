@@ -1,6 +1,7 @@
 //! One start for print mode and the interface: the config, the model, the agent, its tools,
 //! and the MCP servers and media backends that start in the background.
 
+use std::path::Path;
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, OnceLock};
 
@@ -47,7 +48,7 @@ pub fn prepare(options: &Options, interactive: bool) -> Result<Setup, String> {
         &target.endpoint.base_url,
         None,
     ));
-    let permissions = permissions(options, &config)?;
+    let permissions = permissions(options, &config, &root)?;
     let sandbox = config.sandbox()?;
     config.effort()?;
     let (skills, trusted) = trust::skills(&root, &config, &paths, interactive);
@@ -272,18 +273,20 @@ pub fn restart(agent: &mut Agent) {
     agent.start_session("clear");
 }
 
-fn permissions(options: &Options, config: &Config) -> Result<Permissions, String> {
+fn permissions(options: &Options, config: &Config, root: &Path) -> Result<Permissions, String> {
     let mode_name = options.mode.as_deref().unwrap_or(&config.permissions.mode);
     let mode = Mode::parse(mode_name)
         .ok_or_else(|| format!("unknown mode '{mode_name}'; use ask, auto-edit, plan or yolo"))?;
     let mut deny: Vec<String> = DEFAULT_DENY.iter().map(|rule| (*rule).to_owned()).collect();
     deny.extend(config.permissions.deny.iter().cloned());
-    Ok(Permissions::new(
+    let mut permissions = Permissions::new(
         mode,
         &config.permissions.allow,
         &config.permissions.ask,
         &deny,
-    ))
+    );
+    permissions.add_project_grants(&config.project_grants(&trust::project_folder(root)));
+    Ok(permissions)
 }
 
 #[cfg(test)]

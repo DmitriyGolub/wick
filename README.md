@@ -104,10 +104,11 @@ In the conversation, type `/` for the list of every command and skill; it narrow
 | `/resume`, `/clear` | pick an earlier conversation from the same kind of list; typing searches every prompt, Ctrl+X deletes the picked one. `/clear` empties the screen and starts over |
 | `/fork [NAME]` | continue in a copy of this conversation; the original stays in `/resume` |
 | `/effort low\|medium\|high` | how hard a reasoning model thinks |
-| `/plan` or Shift+Tab | plan without changing files; after the plan, Enter carries it out in auto-edit |
+| `/plan` or Shift+Tab | plan without changing files; after the plan, pick: carry it out in auto-edit, carry it out asking before each edit, or keep planning. Ctrl+G opens the plan in `$EDITOR` first |
 | `/mode [ask\|auto-edit\|plan\|yolo]` | show or set the mode; Shift+Tab cycles them |
 | `/mode [MODE]` | shows the mode, or switches to ask, auto-edit, plan or yolo |
 | `/rewind`, Esc Esc | lists your earlier prompts with their age and changed files; pick one, then go back in the code, the conversation or both. The prompt returns to the input |
+| `/permissions [rm N]` | the mode and every rule with where it came from; `rm N` takes back a grant |
 | `/undo [N]` | takes back the last N turns, messages and file changes; alone it opens `/rewind` |
 | `/compact` | folds older turns; wick also does it by itself near the context limit |
 | `/status` | model, provider and host, context used, cost, cache, sandbox and MCP servers |
@@ -130,7 +131,7 @@ In the conversation, type `/` for the list of every command and skill; it narrow
 | Enter / Shift+Enter, Alt+Enter, Ctrl+J, `\` Enter | send / new line |
 | Esc | stop the turn |
 | `?` on an empty input | show the keys |
-| Shift+Tab | ask → auto-edit → plan |
+| Shift+Tab | ask → auto-edit → plan; the prompt mark and the mode in the footer change colour |
 | `/` and `@` | command list and project files, narrowing as you type |
 | `!command` | run it in the shell; the output goes to the model with your next message |
 | Up / Down, Ctrl+P / Ctrl+N, Ctrl+R | earlier prompts of this project, kept between sessions |
@@ -221,7 +222,7 @@ wick runs hooks in the Claude Code format, so your scripts work unchanged: `Sess
 
 ## Permissions
 
-wick asks before anything that can change your project, and the question shows the diff, the new file or the whole command. Reading files and commands like `ls`, `git status` or `rg` run without asking. Commands run in an OS sandbox that writes only inside the project and to known tool caches, with no network except localhost: Seatbelt on macOS, bubblewrap on Linux, none yet on Windows. Long commands show their last lines as they run; `run_in_background` keeps a dev server going, and wick stops it on exit. Modes, rules, the sandbox and `--no-ask` are in [docs/permissions.md](docs/permissions.md).
+wick asks before anything that can change your project, and the question shows the diff, the new file or the whole command. Reading files and commands like `ls`, `git status` or `rg` run without asking. Commands run in an OS sandbox that writes only inside the project and to known tool caches, with no network except localhost: Seatbelt on macOS, bubblewrap on Linux, none yet on Windows. A question is a list: yes, yes and don't ask again this session (`npm run *` for a command, the file for an edit, the host for a fetch), the same saved for this project, switch to auto-edit, or no with a reason. Arrows, digits or `y a p n` pick. Project grants go to your own config, not to the repository. Long commands show their last lines as they run; `run_in_background` keeps a dev server going, and wick stops it on exit. Modes, rules, the sandbox and `--no-ask` are in [docs/permissions.md](docs/permissions.md).
 
 ## Skills
 

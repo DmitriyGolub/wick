@@ -104,10 +104,11 @@ wick --json -p "…"                            # 以 JSON 输出回答、token�
 | `/resume`、`/clear` | 从同样的列表中选择以前的对话；输入的文字会搜索所有提问，Ctrl+X 删除选中的对话。`/clear` 清空屏幕并重新开始 |
 | `/fork [NAME]` | 在这个对话的副本中继续；原对话仍在 `/resume` 中 |
 | `/effort low\|medium\|high` | 推理模型思考的力度 |
-| `/plan` 或 Shift+Tab | 只做计划、不改文件；计划给出后按 Enter 即在 auto-edit 下执行 |
+| `/plan` 或 Shift+Tab | 只做计划、不改文件；计划给出后可选：在 auto-edit 下执行、每次修改前询问地执行，或继续计划。Ctrl+G 先在 `$EDITOR` 里修改计划 |
 | `/mode [ask\|auto-edit\|plan\|yolo]` | 查看或切换模式；Shift+Tab 依次切换 |
 | `/mode [MODE]` | 显示当前模式，或切换到 ask、auto-edit、plan 或 yolo |
 | `/rewind`、Esc Esc | 列出之前的提问，附带时间和改动的文件数；选中一条，再选择回退代码、对话或两者。提问会回到输入框 |
+| `/permissions [rm N]` | 显示模式和所有规则及其来源；`rm N` 撤销一条授权 |
 | `/undo [N]` | 撤销最近 N 轮：消息和文件改动；不带数字时打开 `/rewind` |
 | `/compact` | 折叠较早的轮次；接近上下文上限时 wick 会自动做 |
 | `/status` | 模型、服务商和主机、已用上下文、费用、缓存、沙箱和 MCP 服务器 |
@@ -130,7 +131,7 @@ wick --json -p "…"                            # 以 JSON 输出回答、token�
 | Enter / Shift+Enter、Alt+Enter、Ctrl+J、`\` Enter | 发送 / 换行 |
 | Esc | 停止当前一轮 |
 | 输入框为空时按 `?` | 显示按键 |
-| Shift+Tab | ask → auto-edit → plan |
+| Shift+Tab | ask → auto-edit → plan；输入提示符和底栏里的模式会变色 |
 | `/` 和 `@` | 命令列表和项目文件，边输入边筛选 |
 | `!命令` | 在 shell 中运行；输出会随下一条消息交给模型 |
 | 上 / 下、Ctrl+P / Ctrl+N、Ctrl+R | 本项目以前的输入，跨会话保存 |
@@ -221,7 +222,7 @@ wick 运行 Claude Code 格式的钩子，现有脚本无需修改：`SessionSta
 
 ## 权限
 
-任何可能改动项目的操作，wick 都会先询问，并在提问中显示 diff、新文件内容或完整命令。读取文件以及 `ls`、`git status`、`rg` 这类命令不需要确认。命令在操作系统沙箱中运行，只能写项目内的文件和已知的工具缓存，除 localhost 外无网络：macOS 用 Seatbelt，Linux 用 bubblewrap，Windows 暂无。长命令运行时会显示最后几行输出；`run_in_background` 可让开发服务器在后台运行，wick 退出时会停止它。模式、规则、沙箱和 `--no-ask` 见 [docs/permissions.md](docs/permissions.md)（英文）。
+任何可能改动项目的操作，wick 都会先询问，并在提问中显示 diff、新文件内容或完整命令。读取文件以及 `ls`、`git status`、`rg` 这类命令不需要确认。命令在操作系统沙箱中运行，只能写项目内的文件和已知的工具缓存，除 localhost 外无网络：macOS 用 Seatbelt，Linux 用 bubblewrap，Windows 暂无。提问以列表显示：是；是，并在本次会话中不再询问（命令按 `npm run *`，修改按文件，抓取按域名）；同样的规则永久保存到本项目；切换到 auto-edit；否并说明原因。用方向键、数字或 `y a p n` 选择。项目授权写进你自己的配置，而不是仓库。长命令运行时会显示最后几行输出；`run_in_background` 可让开发服务器在后台运行，wick 退出时会停止它。模式、规则、沙箱和 `--no-ask` 见 [docs/permissions.md](docs/permissions.md)（英文）。
 
 ## 技能
 

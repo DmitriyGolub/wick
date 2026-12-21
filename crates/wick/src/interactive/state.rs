@@ -19,6 +19,8 @@ pub struct Approval {
     pub summary: String,
     pub preview: super::preview::Preview,
     pub asking_reason: bool,
+    /// The answer the arrows point at in the list.
+    pub selected: usize,
 }
 
 /// What the last lines in the scrollback were, to space the next ones.
@@ -36,6 +38,8 @@ pub struct Modes {
     pub current: String,
     pub before_plan: String,
     pub after_review: Option<wick_agent::permissions::Mode>,
+    /// A mode picked while a turn has the session; the turn applies it before its next call.
+    pub requested: super::host::RequestedMode,
 }
 
 /// The thought the model is having now: when it began and its last words.
@@ -181,6 +185,8 @@ pub struct Hints {
     pub plan_offer: bool,
     /// The last call whose output was cut, as the transcript names it, for Ctrl+O to open at.
     pub last_cut: Option<String>,
+    /// The way to go on after a plan the arrows point at.
+    pub plan_choice: usize,
 }
 
 #[cfg(test)]

@@ -62,12 +62,24 @@ fn piece(interface: &Interface, item: &str) -> Option<(String, Color)> {
         }
         "cost" => meter.spend.label()?,
         "time" => format!("{}m", meter.opened.elapsed().as_secs() / 60),
-        "mode" => interface.modes.current.clone(),
+        "mode" => return Some(mode(interface)),
         "branch" => interface.services.statusline.branch.clone()?,
         "cwd" => interface.root.file_name()?.to_string_lossy().into_owned(),
         _ => return None,
     };
     Some((text, Color::Dim))
+}
+
+/// The mode in its colour, with `⇧tab` while nothing runs.
+fn mode(interface: &Interface) -> (String, Color) {
+    let current = &interface.modes.current;
+    let idle = interface.turn.started.is_none() && interface.approval.is_none();
+    let text = if idle {
+        format!("{current} ⇧tab")
+    } else {
+        current.clone()
+    };
+    (text, super::mode::color(current))
 }
 
 /// `ctx 34% left` once the window is known, amber above 80% used and rose above 90%; the token

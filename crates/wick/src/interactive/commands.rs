@@ -1,6 +1,6 @@
 //! The `/` commands: one table that the list above the input, `/help` and the dispatch share.
 
-use super::{Interface, assist, compaction, diff, models, remote, sessions, share};
+use super::{Interface, assist, compaction, diff, models, permissions, remote, sessions, share};
 use super::{rewind, skills, status, undo};
 use crate::style::Color;
 
@@ -126,6 +126,12 @@ pub const COMMANDS: &[Command] = &[
         "[MODE]",
         "show the mode, or switch to ask, auto-edit, plan or yolo",
         |interface, arguments| interface.mode_command(arguments.first),
+    ),
+    on_session(
+        "/permissions",
+        "[rm N]",
+        "the mode and every rule with its source; rm N takes back a grant",
+        |interface, arguments| permissions::command(interface, arguments.rest),
     ),
     on_session(
         "/init",

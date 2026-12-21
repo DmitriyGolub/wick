@@ -21,7 +21,7 @@ pub fn live(interface: &Interface) -> Live {
     let mut bottom = vec![rule.clone()];
     for (index, row) in input.iter().enumerate() {
         let lead = if index == 0 {
-            painter.paint(Color::Moss, PROMPT)
+            painter.paint(super::mode::color(&interface.modes.current), PROMPT)
         } else {
             " ".repeat(PROMPT.chars().count())
         };
@@ -82,9 +82,7 @@ fn activity_lines(interface: &Interface) -> Vec<String> {
     if let Some(status) = status_line(interface) {
         lines.extend(status.split('\n').map(str::to_owned));
     }
-    if let Some(offer) = interface.plan_offer_line() {
-        lines.push(format!("  {}", painter.paint(Color::Leaf, &offer)));
-    }
+    lines.extend(interface.plan_offer_lines());
     if interface.hints.undone_prompt {
         let hint = "the undone prompt is back in the input · Ctrl+U clears it";
         lines.push(format!("  {}", painter.paint(Color::Dim, hint)));
@@ -192,40 +190,9 @@ fn status_line(interface: &Interface) -> Option<String> {
         return Some(lines.join("\n"));
     }
     if let Some(approval) = &interface.approval {
-        return Some(approval_lines(interface, approval).join("\n"));
+        return Some(super::approval::lines(interface, approval).join("\n"));
     }
     super::working::working_lines(interface)
-}
-
-/// The call waiting for an answer, what it would change, and the question.
-fn approval_lines(interface: &Interface, approval: &super::Approval) -> Vec<String> {
-    let painter = interface.painter;
-    let call = render::tool_line(painter, &approval.tool, &approval.summary);
-    let cut = super::screen::visible_width(&call) >= terminal_width();
-    let mut lines = vec![call];
-    if approval.preview.unsandboxed
-        && let Some(reason) = &interface.hints.sandbox_reason
-    {
-        lines.extend(super::preview::sandbox_lines(painter, reason));
-    }
-    lines.extend(super::preview::question_lines(
-        painter,
-        &approval.preview.body,
-        cut,
-        terminal_height(),
-    ));
-    let keys = if approval.preview.unsandboxed {
-        "y yes · n no, say why · esc stop"
-    } else {
-        "y yes · a always · n no, say why · esc stop"
-    };
-    lines.push(if approval.asking_reason {
-        let question = "why not? Enter sends it to the model · Esc stops the turn";
-        render::notice_line(painter, question)
-    } else {
-        render::question_line(painter, approval.preview.question, keys)
-    });
-    lines
 }
 
 /// The input as rows, the row the cursor is on and its column after the prompt.

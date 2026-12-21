@@ -132,17 +132,20 @@ fn is_rooted(path: &Path) -> bool {
         )
 }
 
-/// "Always" covers a command by its first two words, a fetch by its host, and any other tool
-/// as a whole.
-pub(super) fn always_pattern(tool: &str, arguments: &Value) -> Option<String> {
-    if tool == "web_fetch" {
-        let host = url_host(arguments["url"].as_str().unwrap_or_default());
-        return Some(format!("domain:{host}"));
+/// "Always" covers a command by its first two words, a fetch by its host, an edit or a write
+/// by its file, and any other tool as a whole.
+pub(super) fn always_pattern(tool: &str, arguments: &Value, root: &Path) -> Option<String> {
+    match tool {
+        "web_fetch" => {
+            let host = url_host(arguments["url"].as_str().unwrap_or_default());
+            Some(format!("domain:{host}"))
+        }
+        "edit" | "write" => Some(target(tool, arguments, root)),
+        "bash" => {
+            let command = arguments["command"].as_str().unwrap_or_default();
+            let words: Vec<&str> = command.split_whitespace().take(2).collect();
+            Some(format!("{} *", words.join(" ")))
+        }
+        _ => None,
     }
-    if tool != "bash" {
-        return None;
-    }
-    let command = arguments["command"].as_str().unwrap_or_default();
-    let words: Vec<&str> = command.split_whitespace().take(2).collect();
-    Some(format!("{}*", words.join(" ")))
 }

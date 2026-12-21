@@ -6,6 +6,7 @@ use wick_plugins::hooks::settings::HookSettings;
 use wick_tools::{Backend, Sandbox, SandboxMode, SearchSettings, WebSettings};
 
 pub mod edit;
+pub mod grants;
 mod media;
 
 pub use media::{ImageConfig, MediaChoice, MediaConfig, MediaOptions};
@@ -49,6 +50,21 @@ pub struct Config {
     /// the footer. It reads Claude Code's status line JSON on stdin; `"off"` keeps the footer.
     pub statusline: StatusLineConfig,
     pub interface: InterfaceConfig,
+    /// `[projects."/path/to/repo".permissions] allow = [...]`: rules saved with "always in this
+    /// project". They live in the user config, so a repository cannot grant itself anything.
+    pub projects: BTreeMap<String, ProjectConfig>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct ProjectConfig {
+    pub permissions: ProjectPermissions,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct ProjectPermissions {
+    pub allow: Vec<String>,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -368,6 +384,18 @@ pub fn load_or_default() -> Config {
 }
 
 impl Config {
+    /// The rules saved for the project folder `project`, a canonical path.
+    pub fn project_grants(&self, project: &Path) -> Vec<String> {
+        self.projects
+            .iter()
+            .filter(|(folder, _)| {
+                let folder = crate::trust::home_expanded(folder);
+                folder == project || folder.canonicalize().is_ok_and(|folder| folder == project)
+            })
+            .flat_map(|(_, settings)| settings.permissions.allow.iter().cloned())
+            .collect()
+    }
+
     /// `hook_files` with `~/` expanded; a relative path is an error that names it.
     pub fn hook_paths(&self, home: &Path) -> Result<Vec<PathBuf>, String> {
         self.hook_files

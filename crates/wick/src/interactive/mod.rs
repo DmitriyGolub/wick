@@ -1,5 +1,6 @@
 //! `wick` with no prompt: a conversation in the terminal with the input pinned at the bottom.
 
+mod approval;
 mod assist;
 mod clipboard;
 mod commands;
@@ -14,6 +15,7 @@ mod keys;
 mod mode;
 mod models;
 mod pager;
+mod permissions;
 mod phone;
 mod preview;
 mod remote;
@@ -185,7 +187,7 @@ impl Interface {
             update: None,
             statusline: statusline::StatusLine::load(&config),
         };
-        Self {
+        let mut interface = Self {
             screen: Screen::new(),
             root: agent.root.clone(),
             painter: Painter::for_stdout(),
@@ -222,7 +224,11 @@ impl Interface {
             title: String::new(),
             quit: false,
             exit_status: 0,
+        };
+        if let Some(session) = &interface.session {
+            interface.modes.requested = Arc::clone(&session.requested_mode);
         }
+        interface
     }
 
     fn event_loop(&mut self, receiver: &Receiver<Message>) {
@@ -276,6 +282,7 @@ impl Interface {
                     summary,
                     preview,
                     asking_reason: false,
+                    selected: 0,
                 });
             }
             Message::TurnDone { session, end } => self.turn_done(session, &end),

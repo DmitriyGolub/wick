@@ -10,7 +10,7 @@ use super::summary::summary_in;
 use super::{Agent, Host, ToolReply};
 use crate::bus::{AgentEvent, Answer};
 use crate::hooks::HookDecision;
-use crate::permissions::Decision;
+use crate::permissions::{Decision, Source};
 
 const CUT_BY_LIMIT: &str =
     "your reply was cut at the output token limit; call the tool again with shorter arguments";
@@ -96,6 +96,9 @@ fn prepare(agent: &mut Agent, host: &mut dyn Host, call: &PendingCall) -> Result
         arguments = replaced;
     }
     let summary = summary_in(&call.name, &arguments, &agent.root);
+    if let Some(mode) = host.requested_mode() {
+        agent.permissions.mode = mode;
+    }
     let allowed = match (
         gate.decision,
         agent
@@ -202,11 +205,16 @@ fn ask(
     });
     match host.approve(&call.name, arguments, summary) {
         Answer::Yes => Ok(()),
-        Answer::Always | Answer::AlwaysInProject => {
-            let unsandboxed = arguments["unsandboxed"].as_bool() == Some(true);
-            if !unsandboxed {
-                agent.permissions.allow_always(&call.name, arguments);
-            }
+        Answer::Always => {
+            let root = agent.root.clone();
+            let permissions = &mut agent.permissions;
+            permissions.allow_always(&call.name, arguments, &root, Source::Session);
+            Ok(())
+        }
+        Answer::AlwaysInProject => {
+            let root = agent.root.clone();
+            let permissions = &mut agent.permissions;
+            permissions.allow_always(&call.name, arguments, &root, Source::Project);
             Ok(())
         }
         Answer::No { reason } if reason.is_empty() => Err("the user declined this call".into()),

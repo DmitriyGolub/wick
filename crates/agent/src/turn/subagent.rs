@@ -190,6 +190,10 @@ impl Host for Relay<'_> {
     fn show_result(&mut self, name: &str, summary: &str, reply: &ToolReply) {
         self.parent.show_result(name, summary, reply);
     }
+
+    fn requested_mode(&mut self) -> Option<crate::permissions::Mode> {
+        self.parent.requested_mode()
+    }
 }
 
 fn refused(text: &str) -> ToolReply {

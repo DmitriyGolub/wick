@@ -2,6 +2,7 @@
 
 mod command;
 mod glob;
+mod grants;
 mod mcp;
 mod rule;
 
@@ -12,7 +13,8 @@ use serde_json::Value;
 
 pub(crate) use command::is_secret_path;
 use command::{is_read_only, split_command};
-use rule::{Rule, always_pattern, matches, parse, show, target, writes_outside};
+pub use grants::{Listed, Source, always_rule};
+use rule::{Rule, matches, parse, show, target, writes_outside};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Mode {
@@ -60,7 +62,7 @@ enum Kind {
 pub struct Permissions {
     pub mode: Mode,
     deny: Vec<Rule>,
-    ordered: Vec<(Kind, Rule)>,
+    ordered: Vec<(Kind, Rule, Source)>,
     /// MCP tools whose server says they only read.
     read_only: BTreeSet<String>,
     /// `allowed-tools` of every skill by name, and the rules of the skills active this turn.
@@ -101,11 +103,15 @@ impl Permissions {
                 .filter_map(|rule| parse(rule))
                 .collect::<Vec<_>>()
         };
-        let mut ordered: Vec<(Kind, Rule)> = parse_all(allow)
+        let mut ordered: Vec<(Kind, Rule, Source)> = parse_all(allow)
             .into_iter()
-            .map(|rule| (Kind::Allow, rule))
+            .map(|rule| (Kind::Allow, rule, Source::Config))
             .collect();
-        ordered.extend(parse_all(ask).into_iter().map(|rule| (Kind::Ask, rule)));
+        ordered.extend(
+            parse_all(ask)
+                .into_iter()
+                .map(|rule| (Kind::Ask, rule, Source::Config)),
+        );
         Self {
             mode,
             deny: parse_all(deny),
@@ -141,18 +147,6 @@ impl Permissions {
         self.active_skills
             .iter()
             .any(|rule| matches(rule, tool, target))
-    }
-
-    /// Adds `tool(prefix*)` for the rest of the session after the user answered "always".
-    pub(crate) fn allow_always(&mut self, tool: &str, arguments: &Value) {
-        let pattern = always_pattern(tool, arguments);
-        self.ordered.push((
-            Kind::Allow,
-            Rule {
-                tool: tool.into(),
-                pattern,
-            },
-        ));
     }
 
     pub fn set_read_only_tools(&mut self, tools: impl IntoIterator<Item = String>) {
@@ -260,8 +254,8 @@ impl Permissions {
         self.ordered
             .iter()
             .rev()
-            .find(|(_, rule)| matches(rule, tool, target))
-            .map(|(kind, _)| *kind)
+            .find(|(_, rule, _)| matches(rule, tool, target))
+            .map(|(kind, _, _)| *kind)
     }
 
     /// Web calls are network reads that can carry data out in a URL or a query, so they ask in

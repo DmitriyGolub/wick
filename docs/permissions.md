@@ -46,7 +46,7 @@ deny  = ["bash(git push*)", "read(secrets/**)"]
 Order:
 
 1. A `deny` rule always wins, in every mode.
-2. Otherwise the last matching rule from `allow` and `ask` decides.
+2. Otherwise the last matching rule from `allow` and `ask` decides. Project grants and grants of this session come after the config's rules.
 3. Otherwise the mode decides. If the mode would ask and a skill loaded in this turn lists the call in its `allowed-tools`, the call runs without asking.
 
 ## Command chains
@@ -63,13 +63,38 @@ Order:
 ## Answering a question
 
 ```
-│ bash  rm -rf dist
-⣿ run this?   y yes · a always · n no, say why
+│ bash  npm run build
+⣿ run this command?   ↑↓ Enter, a digit or a key · Esc stops the turn
+  › 1 yes (y)
+    2 yes, and don't ask again for `npm run *` this session (a)
+    3 yes, and always allow `npm run *` in this project (p)
+    4 no, and tell wick why (n)
 ```
 
+Pick with the arrows and Enter, a digit or the letter.
+
 - `y` runs this call once.
-- `a` allows calls with the same first two words for the rest of the session: after `npm run build`, `npm run lint` runs without asking.
+- `a` adds a rule for the rest of the session. The row says what it covers: a command by its first two words (`npm run *`), an `edit` or a `write` by its file, a `web_fetch` by its host, any other tool as a whole.
+- `p` adds the same rule and saves it for this project. It goes to the user config, not to the repository, so a cloned repository can't grant itself anything:
+
+  ```toml
+  [projects."/home/me/app".permissions]
+  allow = ["bash(npm run *)"]
+  ```
+
+  The key is the repository's top folder. wick changes only this table and leaves the rest of the file alone; when it can't do that safely (say, the table is written inline), it says so and the rule holds for the session only.
+- On an `edit` or a `write` in `ask` mode, Shift+Tab or the row "switch to auto-edit" runs this call and switches the mode, so the next edits of the same turn don't ask.
 - `n` refuses. Anything you type after `n` goes to the model as the reason, so it can pick another way.
+
+A command outside the sandbox and a write outside the project offer only yes and no: no rule can skip those questions.
+
+`/permissions` shows the mode and every rule, numbered, with where it came from: `built in`, `config`, `project grant` or `this session`. `/permissions rm N` takes back a project grant (from the config file too) or a grant of this session. Rules from `[permissions]` are changed in the config file.
+
+## Showing the mode
+
+The prompt mark and the mode in the footer take the mode's colour: `ask` green, `auto-edit` amber, `plan` light green, `yolo` red. While wick is idle, `⇧tab` after the mode reminds you how to switch. A mode picked while a turn runs applies from the turn's next tool call.
+
+After an answer in `plan` mode, a list asks how to go on: carry out the plan in `auto-edit`, carry it out asking before each edit, or keep planning. Typing closes the list and refines the plan. Ctrl+G opens the plan in `$EDITOR`; the edited text goes to the model as the plan to carry out.
 
 ## Sandbox
 
@@ -97,7 +122,7 @@ How it works on each system:
 - **Linux**: `bwrap` (bubblewrap) with `/` mounted read-only, the project and temp folders writable, a fresh `/dev` and `/proc`, and `--unshare-net` when the network is off. Without `bwrap`, or when the kernel forbids user namespaces, commands run without a sandbox and the first command's output says so. Landlock would need `unsafe` code between `fork` and `exec` or a helper process, so it waits.
 - **Windows**: no sandbox yet. Commands run with your rights, only the permission questions protect you.
 
-When a sandboxed command fails with "Operation not permitted", "Read-only file system" or a network error, the output tells the model the sandbox may have blocked it. The model can call `bash` again with `"unsandboxed": true`. Such a call always asks you, in `yolo` too, and `allow` rules and `a always` don't skip the question; `plan` refuses it and `deny` rules still apply. The question shows the command with `(without sandbox)`.
+When a sandboxed command fails with "Operation not permitted", "Read-only file system" or a network error, the output tells the model the sandbox may have blocked it. The model can call `bash` again with `"unsandboxed": true`. Such a call always asks you, in `yolo` too, and `allow` rules and "always" answers don't skip the question; `plan` refuses it and `deny` rules still apply. The question shows the command with `(without sandbox)`.
 
 The sandbox doesn't change which commands ask. Codex runs any command without asking in its auto mode once it is sandboxed; wick keeps asking in `auto-edit`, because the sandbox still lets a command delete or rewrite files in the project, and on Linux without `bwrap` and on Windows there is no sandbox at all.
 

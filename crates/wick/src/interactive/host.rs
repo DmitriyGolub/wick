@@ -1,10 +1,11 @@
 //! The agent runs a turn on its own thread and talks to the interface through one channel.
 
-use std::sync::Arc;
 use std::sync::mpsc::{Sender, channel};
+use std::sync::{Arc, Mutex};
 
 use serde_json::Value;
 use wick_agent::bus::{AgentEvent, Answer};
+use wick_agent::permissions::Mode;
 use wick_agent::{Agent, Compaction, Host, ToolReply, ToolRunner, TurnEnd};
 use wick_plugins::mcp::{PREFIX, Servers};
 use wick_tools::ToolContext;
@@ -73,12 +74,16 @@ impl ToolResult {
     }
 }
 
+/// A mode the interface picked while the turn had the session, shared with the turn's host.
+pub type RequestedMode = Arc<Mutex<Option<Mode>>>;
+
 /// The agent and the file stamps it relies on travel together between threads.
 pub struct Session {
     pub agent: Agent,
     pub tools: Arc<ToolContext>,
     pub checkpoints: Checkpoints,
     pub servers: Servers,
+    pub requested_mode: RequestedMode,
 }
 
 impl Session {
@@ -95,6 +100,7 @@ impl Session {
             agent,
             tools,
             servers,
+            requested_mode: RequestedMode::default(),
         });
         session.load_checkpoints();
         session
@@ -137,6 +143,7 @@ struct ChannelHost<'session> {
     tools: &'session Arc<ToolContext>,
     checkpoints: &'session mut Checkpoints,
     servers: &'session Servers,
+    requested_mode: &'session RequestedMode,
 }
 
 const CHANGING_TOOLS: [&str; 5] = [
@@ -165,9 +172,17 @@ impl Host for ChannelHost<'_> {
                 reason: "the interface closed".into(),
             };
         }
-        answer.recv().unwrap_or(Answer::No {
+        let answer = answer.recv().unwrap_or(Answer::No {
             reason: "the interface closed".into(),
-        })
+        });
+        if answer == Answer::AlwaysInProject {
+            self.save_grant(tool, arguments);
+        }
+        answer
+    }
+
+    fn requested_mode(&mut self) -> Option<Mode> {
+        self.requested_mode.lock().ok()?.take()
     }
 
     fn run_tool(&mut self, name: &str, arguments: &Value) -> ToolReply {
@@ -201,6 +216,23 @@ impl Host for ChannelHost<'_> {
     }
 }
 
+impl ChannelHost<'_> {
+    /// "Always in this project": the rule goes to the user config, and a line says where.
+    fn save_grant(&self, tool: &str, arguments: &Value) {
+        let root = &self.tools.root;
+        let Some(rule) = wick_agent::permissions::always_rule(tool, arguments, root) else {
+            return;
+        };
+        let file = crate::paths::Paths::detect().config_file();
+        let project = crate::trust::project_folder(root);
+        let text = match crate::config::grants::save(&file, &project, &rule) {
+            Ok(()) => format!("saved {rule} for this project in {}", file.display()),
+            Err(error) => format!("{rule} holds for this session only: {error}"),
+        };
+        let _ = self.sender.send(Message::Agent(AgentEvent::Notice(text)));
+    }
+}
+
 /// Runs one turn on a new thread and sends the session back when it ends.
 pub fn start_turn(mut session: Box<Session>, prompt: wick_wire::Message, sender: Sender<Message>) {
     std::thread::spawn(move || {
@@ -216,6 +248,7 @@ pub fn start_turn(mut session: Box<Session>, prompt: wick_wire::Message, sender:
                 tools: &session_ref.tools,
                 checkpoints: &mut session_ref.checkpoints,
                 servers: &session_ref.servers,
+                requested_mode: &session_ref.requested_mode,
             };
             session_ref.agent.run_turn_with(prompt, &mut host)
         };

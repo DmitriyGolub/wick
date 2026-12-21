@@ -315,6 +315,7 @@ impl Interface {
             self.meter.estimated_tokens += context;
         }
         self.session = Some(session);
+        self.apply_requested_mode();
         self.end_review();
         if self
             .turn

@@ -3,7 +3,6 @@
 use std::time::{Duration, Instant};
 
 use crossterm::event::{Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
-use wick_agent::bus::Answer;
 
 use super::{Interface, undo};
 
@@ -36,7 +35,10 @@ pub fn handle(interface: &mut Interface, event: &Event) {
             if toggle_keys(interface, key) {
                 return;
             }
-            if !answer_confirm(interface, key) && !answer_question(interface, key) {
+            if !answer_confirm(interface, key)
+                && !super::approval::answer_question(interface, key)
+                && !interface.answer_plan(key)
+            {
                 let before = interface.editor.text();
                 edit(interface, key);
                 if interface.editor.text() != before {
@@ -104,39 +106,6 @@ fn answer_confirm(interface: &mut Interface, key: &KeyEvent) -> bool {
     undo::answer(interface, key)
 }
 
-/// Keys for a pending approval: `y`, `a`, `n` then a reason, `Esc` to stop.
-fn answer_question(interface: &mut Interface, key: &KeyEvent) -> bool {
-    let Some(approval) = &mut interface.approval else {
-        return false;
-    };
-    let control = key.modifiers.contains(KeyModifiers::CONTROL);
-    if key.code == KeyCode::Esc || (control && key.code == KeyCode::Char('c')) {
-        interface.editor.clear();
-        interface.interrupt();
-        return true;
-    }
-    if approval.asking_reason {
-        if key.code == KeyCode::Enter {
-            let reason = interface.editor.submit();
-            interface.answer(Answer::No { reason });
-            return true;
-        }
-        return false;
-    }
-    match key.code {
-        KeyCode::Char('y' | 'Y') | KeyCode::Enter => interface.answer(Answer::Yes),
-        KeyCode::Char('a' | 'A') if !approval.preview.unsandboxed => {
-            interface.answer(Answer::Always);
-        }
-        KeyCode::Char('n' | 'N') => {
-            approval.asking_reason = true;
-            interface.editor.clear();
-        }
-        _ => {}
-    }
-    true
-}
-
 /// Keys while Ctrl+R searches the history: typing narrows, Ctrl+R goes further back, Enter
 /// takes the entry, Esc leaves the input as it was.
 fn search(interface: &mut Interface, key: &KeyEvent) -> bool {
@@ -178,9 +147,6 @@ fn command(interface: &mut Interface, key: &KeyEvent, pending: Option<Pending>) 
     match key.code {
         KeyCode::Enter if shift || alt => interface.editor.insert("\n"),
         KeyCode::Enter if interface.editor.newline_after_backslash() => {}
-        KeyCode::Enter if interface.hints.plan_offer && interface.editor.is_empty() => {
-            interface.carry_out_plan();
-        }
         KeyCode::Enter => interface.submit(),
         KeyCode::BackTab => interface.cycle_mode(),
         KeyCode::Esc if !idle => interface.interrupt(),

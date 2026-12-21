@@ -12,8 +12,8 @@ const QUESTION_LINES: usize = 20;
 /// Diff lines the transcript keeps after an edit.
 const TRANSCRIPT_LINES: usize = 12;
 const STEM: &str = "│   ";
-/// Rows the input, the rules, the footer and the question itself take under a preview.
-const ROWS_AROUND: usize = 10;
+/// Rows the input, the rules, the footer and the question with its answers take under a preview.
+const ROWS_AROUND: usize = 16;
 
 /// The question for one call and what it would do.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -22,6 +22,8 @@ pub struct Preview {
     pub body: Body,
     /// A run outside the sandbox: asked every time, since "always" would never apply.
     pub unsandboxed: bool,
+    /// The rule "always" would add, `bash(npm run *)`; `None` when no rule can spare the question.
+    pub always: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -53,6 +55,7 @@ pub fn of(tool: &str, arguments: &Value, tools: &ToolContext) -> Preview {
         question,
         body: body.unwrap_or(Body::Nothing),
         unsandboxed: tool == "bash" && arguments["unsandboxed"].as_bool() == Some(true),
+        always: wick_agent::permissions::always_rule(tool, arguments, &tools.root),
     }
 }
 

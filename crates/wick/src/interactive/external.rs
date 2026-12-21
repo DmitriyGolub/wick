@@ -8,6 +8,16 @@ use super::Interface;
 const KEY_READER_SETTLE: Duration = Duration::from_millis(120);
 
 pub fn edit_in_editor(interface: &mut Interface) {
+    let text = interface.editor.expanded();
+    if let Some(edited) = edit_text(interface, &text) {
+        interface.editor.clear();
+        interface.editor.insert(edited.trim_end());
+    }
+}
+
+/// Opens `text` in the editor and returns it as saved; `None`, with a line saying why, when the
+/// editor failed.
+pub fn edit_text(interface: &mut Interface, text: &str) -> Option<String> {
     let editor = ["VISUAL", "EDITOR"]
         .iter()
         .find_map(|name| {
@@ -23,21 +33,23 @@ pub fn edit_in_editor(interface: &mut Interface) {
             }
         });
     let file = std::env::temp_dir().join(format!("wick-prompt-{}.md", std::process::id()));
-    if std::fs::write(&file, interface.editor.expanded()).is_err() {
+    if std::fs::write(&file, text).is_err() {
         interface.say("cannot write a temporary file for the editor");
-        return;
+        return None;
     }
-    match hand_over(interface, &editor, &file) {
-        Ok(true) => {
-            if let Ok(text) = std::fs::read_to_string(&file) {
-                interface.editor.clear();
-                interface.editor.insert(text.trim_end());
-            }
+    let edited = match hand_over(interface, &editor, &file) {
+        Ok(true) => std::fs::read_to_string(&file).ok(),
+        Ok(false) => {
+            interface.say("the editor exited with an error; nothing changed");
+            None
         }
-        Ok(false) => interface.say("the editor exited with an error; input unchanged"),
-        Err(error) => interface.say(&format!("cannot start {editor}: {error}")),
-    }
+        Err(error) => {
+            interface.say(&format!("cannot start {editor}: {error}"));
+            None
+        }
+    };
     let _ = std::fs::remove_file(&file);
+    edited
 }
 
 /// Gives the terminal to `program` on `file` until it exits, then takes it back; whether the
