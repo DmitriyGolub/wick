@@ -96,7 +96,7 @@ wick --json -p "…"                            # answer, tokens, cost and sessi
 
 Without `-m`, wick takes `model` from `~/.config/wick/config.toml`, then the model you last picked with `/model`, then the first local server it finds.
 
-In the conversation, type `/` for the list of commands; it narrows as you type, Tab completes, Enter runs. The ones you'll use most:
+In the conversation, type `/` for the list of every command and skill; it narrows as you type, and `/stl` finds `/statusline` too. Tab completes, Enter runs, a typo gets "did you mean". The ones you'll use most:
 
 | Command | What it does |
 |---|---|

@@ -1,6 +1,6 @@
-//! The list that opens above the input while a `/` command is typed: commands and skills whose
-//! names start with the typed text, ↑ ↓ to pick, Tab to complete, Enter to run, Esc to close.
-//! An `@` word opens the same list with project files; Tab or Enter puts the path in.
+//! The list that opens above the input while a `/` command is typed: every command and skill
+//! that matches the typed text, best first, ↑ ↓ to pick, Tab to complete, Enter to run, Esc to
+//! close. An `@` word opens the same list with project files; Tab or Enter puts the path in.
 //! After `/model ` or `/resume ` it lists what the command takes, narrowed by the typed text.
 
 use crossterm::event::{KeyCode, KeyEvent};
@@ -52,33 +52,67 @@ impl Interface {
         {
             return Vec::new();
         }
-        let commands = super::commands::COMMANDS.iter().map(|command| Choice {
-            name: command.name.to_owned(),
-            hint: command.help.to_owned(),
+        let commands = super::commands::COMMANDS.iter().map(|command| {
+            let hint = if command.aliases.is_empty() {
+                command.help.to_owned()
+            } else {
+                format!("{} · also {}", command.help, command.aliases.join(" "))
+            };
+            (
+                Choice {
+                    name: command.name.to_owned(),
+                    hint,
+                },
+                command.aliases,
+            )
         });
-        let skills = self
-            .services
-            .skills
-            .list
-            .iter()
-            .filter(|skill| skill.user_invocable)
-            .map(|skill| Choice {
+        let skills = self.invocable_skills().map(|skill| {
+            let choice = Choice {
                 name: format!("/{}", skill.name),
                 hint: skill_hint(skill),
-            });
+            };
+            (choice, &[] as &[&str])
+        });
         let mut seen = Vec::new();
-        let mut found: Vec<Choice> = commands
+        let mut found: Vec<(u8, Choice)> = commands
             .chain(skills)
-            .filter(|choice| choice.name.starts_with(&typed))
-            .filter(|choice| {
+            .filter_map(|(choice, aliases)| {
+                Some((command_rank(&typed, &choice.name, aliases)?, choice))
+            })
+            .filter(|(_, choice)| {
                 let new = !seen.contains(&choice.name);
                 seen.push(choice.name.clone());
                 new
             })
-            .take(SHOWN)
             .collect();
-        found.sort_by_key(|choice| choice.name != typed);
-        found
+        found.sort_by_key(|(rank, choice)| (choice.name != typed, *rank));
+        found.into_iter().map(|(_, choice)| choice).collect()
+    }
+
+    fn invocable_skills(&self) -> impl Iterator<Item = &Skill> {
+        self.services
+            .skills
+            .list
+            .iter()
+            .filter(|skill| skill.user_invocable)
+    }
+
+    /// What `/name` that is neither a command nor a skill gets: the closest name, if one is near.
+    pub(super) fn unknown_command(&self, name: &str) -> String {
+        let commands = super::commands::COMMANDS
+            .iter()
+            .flat_map(|command| {
+                std::iter::once(command.name).chain(command.aliases.iter().copied())
+            })
+            .map(str::to_owned);
+        let skills = self
+            .invocable_skills()
+            .map(|skill| format!("/{}", skill.name));
+        let known: Vec<String> = commands.chain(skills).collect();
+        match closest(name, &known) {
+            Some(near) => format!("unknown command {name} · did you mean {near}?"),
+            None => format!("unknown command {name}; / lists them"),
+        }
     }
 
     /// Keys while the list is open; false when the key is not for the list.
@@ -201,12 +235,66 @@ impl Interface {
     }
 }
 
-/// The picked choice Enter runs instead of the typed text: only when the text is the start of it
-/// and not a whole command of its own, so `/mode` never runs `/model`.
+/// The picked choice Enter runs instead of the typed text: only when the text is not a whole
+/// command of its own, so `/mode` never runs `/model`.
 fn taken_on_enter(typed: &str, choices: &[Choice], selected: usize) -> Option<String> {
     let whole = choices.iter().any(|choice| choice.name == typed);
     let picked = choices.get(selected)?;
-    (!whole && picked.name.starts_with(typed)).then(|| picked.name.clone())
+    (!whole).then(|| picked.name.clone())
+}
+
+/// How well `typed` matches a command: 0 its name starts so, 1 an alias does, 2 the name holds
+/// it, 3 the name holds its letters in order; none when it does not match.
+fn command_rank(typed: &str, name: &str, aliases: &[&str]) -> Option<u8> {
+    let typed = typed.to_lowercase();
+    let name = name.to_lowercase();
+    let letters = typed.trim_start_matches('/');
+    if name.starts_with(&typed) {
+        Some(0)
+    } else if aliases.iter().any(|alias| alias.starts_with(&typed)) {
+        Some(1)
+    } else if name.contains(letters) {
+        Some(2)
+    } else {
+        let mut rest = name.chars();
+        letters
+            .chars()
+            .all(|letter| rest.any(|character| character == letter))
+            .then_some(3)
+    }
+}
+
+/// The known name nearest to `name`: at most two edits away, or sharing its first three letters.
+fn closest<'known>(name: &str, known: &'known [String]) -> Option<&'known str> {
+    let letters: Vec<char> = name.trim_start_matches('/').chars().collect();
+    known
+        .iter()
+        .filter_map(|candidate| {
+            let other: Vec<char> = candidate.trim_start_matches('/').chars().collect();
+            let distance = edit_distance(&letters, &other);
+            let shared = letters
+                .iter()
+                .zip(&other)
+                .take_while(|(left, right)| left == right)
+                .count();
+            (distance <= 2 || shared >= 3).then_some((distance, candidate.as_str()))
+        })
+        .min_by_key(|(distance, _)| *distance)
+        .map(|(_, candidate)| candidate)
+}
+
+/// Levenshtein distance: the fewest inserts, deletes and swaps of one letter between the two.
+fn edit_distance(left: &[char], right: &[char]) -> usize {
+    let mut previous: Vec<usize> = (0..=right.len()).collect();
+    for (row, left_character) in left.iter().enumerate() {
+        let mut current = vec![row + 1];
+        for (column, right_character) in right.iter().enumerate() {
+            let swap = previous[column] + usize::from(left_character != right_character);
+            current.push(swap.min(previous[column + 1] + 1).min(current[column] + 1));
+        }
+        previous = current;
+    }
+    previous[right.len()]
 }
 
 /// The values whose name or note holds every typed word; a blank name means still asking.
@@ -311,6 +399,29 @@ mod tests {
             Some("/model")
         );
         assert_eq!(taken_on_enter("/mo", &choices, 1).as_deref(), Some("/mode"));
+        assert_eq!(taken_on_enter("/md", &choices, 1).as_deref(), Some("/mode"));
+    }
+
+    #[test]
+    fn commands_match_by_prefix_then_alias_then_substring_then_letters() {
+        assert_eq!(command_rank("/sta", "/status", &[]), Some(0));
+        assert_eq!(command_rank("/ex", "/quit", &["/exit", "/q"]), Some(1));
+        assert_eq!(command_rank("/line", "/statusline", &[]), Some(2));
+        assert_eq!(command_rank("/stl", "/statusline", &[]), Some(3));
+        assert_eq!(command_rank("/xyz", "/status", &[]), None);
+        assert_eq!(command_rank("/", "/help", &[]), Some(0));
+    }
+
+    #[test]
+    fn unknown_commands_suggest_the_closest_name() {
+        let known: Vec<String> = ["/status", "/statusline", "/resume", "/quit"]
+            .map(str::to_owned)
+            .to_vec();
+        assert_eq!(closest("/statx", &known), Some("/status"));
+        assert_eq!(closest("/resme", &known), Some("/resume"));
+        assert_eq!(closest("/statuslines", &known), Some("/statusline"));
+        assert_eq!(closest("/zzzzzz", &known), None);
+        assert_eq!(edit_distance(&['a', 'b'], &['b', 'a']), 2);
     }
 
     #[test]

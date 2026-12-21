@@ -21,7 +21,11 @@ pub fn handle(interface: &mut Interface, event: &Event) {
     match event {
         Event::Key(key) if key.kind != KeyEventKind::Release => {
             if !answer_confirm(interface, key) && !answer_question(interface, key) {
+                let before = interface.editor.text();
                 edit(interface, key);
+                if interface.editor.text() != before {
+                    interface.completion.index = 0;
+                }
                 interface.refresh_mentions();
                 interface.refresh_arguments();
             }

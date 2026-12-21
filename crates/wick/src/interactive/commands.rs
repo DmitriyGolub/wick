@@ -199,7 +199,8 @@ pub fn run(interface: &mut Interface, line: &str) {
         .map_or((line, ""), |(name, rest)| (name, rest.trim()));
     let Some(command) = find(name) else {
         if !skills::start(interface, line) {
-            interface.say(&format!("unknown command {name}; / lists them"));
+            let unknown = interface.unknown_command(name);
+            interface.say(&unknown);
         }
         return;
     };
