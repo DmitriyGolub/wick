@@ -17,6 +17,19 @@ use crate::{ToolContext, ToolOutput};
 
 /// The most output one `bash_output` call returns; older new output is cut from the front.
 const READ_LIMIT: usize = 12_000;
+/// How far from the end of a log `/jobs` reads for its last lines.
+const TAIL_BYTES: u64 = 64 * 1024;
+
+/// One job as `/jobs` lists it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct JobView {
+    pub id: String,
+    pub command: String,
+    /// `running`, or how it ended.
+    pub state: String,
+    pub seconds: u64,
+    pub last_line: String,
+}
 
 #[derive(Default)]
 pub struct Jobs {
@@ -134,6 +147,37 @@ impl Jobs {
         }
     }
 
+    /// Every job, oldest first, with the last line it printed.
+    pub fn list(&self) -> Vec<JobView> {
+        let Ok(mut jobs) = self.jobs.lock() else {
+            return Vec::new();
+        };
+        jobs.iter_mut()
+            .map(|job| JobView {
+                id: job.id.clone(),
+                command: job.command.clone(),
+                state: job.state(),
+                seconds: job.started.elapsed().as_secs(),
+                last_line: last_lines(&job.log, 1),
+            })
+            .collect()
+    }
+
+    /// How many jobs still run.
+    pub fn running(&self) -> usize {
+        self.jobs.lock().map_or(0, |mut jobs| {
+            jobs.iter_mut()
+                .map(Job::state)
+                .filter(|state| state == "running")
+                .count()
+        })
+    }
+
+    /// The last `count` lines of a job's output, without moving what `bash_output` has read.
+    pub fn tail(&self, id: &str, count: usize) -> Result<String, String> {
+        self.with_job(id, |job| last_lines(&job.log, count))
+    }
+
     /// One line per job for `/status`.
     pub fn status_lines(&self) -> Vec<String> {
         let Ok(mut jobs) = self.jobs.lock() else {
@@ -185,6 +229,27 @@ fn read_from(log: &Path, offset: &mut u64) -> String {
     }
     *offset += bytes.len() as u64;
     String::from_utf8_lossy(&bytes).into_owned()
+}
+
+fn last_lines(log: &Path, count: usize) -> String {
+    let Ok(mut file) = File::open(log) else {
+        return String::new();
+    };
+    let length = file.metadata().map_or(0, |metadata| metadata.len());
+    let mut bytes = Vec::new();
+    if file
+        .seek(SeekFrom::Start(length.saturating_sub(TAIL_BYTES)))
+        .is_err()
+        || file.read_to_end(&mut bytes).is_err()
+    {
+        return String::new();
+    }
+    let text = String::from_utf8_lossy(&bytes);
+    let lines: Vec<&str> = text
+        .lines()
+        .filter(|line| !line.trim().is_empty())
+        .collect();
+    lines[lines.len().saturating_sub(count)..].join("\n")
 }
 
 /// `bash` with `run_in_background`: answers at once with the job's id.
@@ -255,6 +320,11 @@ mod tests {
         assert!(!second.contains("first"), "{first} then {second}");
         assert!(second.contains("job1 running"));
         assert_eq!(context.jobs.status_lines().len(), 1);
+        assert_eq!(context.jobs.running(), 1);
+        let listed = context.jobs.list();
+        assert_eq!(listed[0].last_line, "second");
+        assert_eq!(context.jobs.tail("job1", 40).unwrap(), "first\nsecond");
+        assert_eq!(context.jobs.output("job1").unwrap().lines().count(), 1);
         let killed = crate::run("bash_kill", &json!({"id": "job1"}), &context);
         assert_eq!(killed.text, "job1 stopped");
         let unknown = crate::run("bash_output", &json!({"id": "job9"}), &context);

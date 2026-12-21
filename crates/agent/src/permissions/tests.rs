@@ -149,6 +149,9 @@ fn plan_mode_reads_and_runs_read_only_commands_but_never_asks() {
         decide(&permissions, "skill", &json!({"name": "review"})),
         Decision::Allow
     );
+    let plan = json!({"items": [{"text": "read", "status": "doing"}]});
+    assert_eq!(decide(&permissions, "plan", &plan), Decision::Allow);
+    assert_eq!(decide(&ask_mode(), "plan", &plan), Decision::Allow);
 }
 
 #[test]

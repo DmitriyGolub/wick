@@ -24,38 +24,26 @@ pub struct RuleSources {
 
 /// One rule file as it goes into the prompt.
 struct RuleText {
+    path: PathBuf,
     shown: String,
     text: String,
+}
+
+/// A rule file that goes into the prompt, for `/memory` and `/context`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RuleFile {
+    pub path: PathBuf,
+    /// The path from the repository root, or from home as `~/`.
+    pub shown: String,
+    /// Whether another rule file pulled it in with `@path`.
+    pub imported: bool,
+    pub characters: usize,
 }
 
 /// The user's rules, then the project's: one file per folder from the repository root down to
 /// `root`, outer first, so the nearest folder has the last word (agents.md, Codex).
 pub fn rules(root: &Path, sources: &RuleSources) -> String {
-    let top = repository_top(root);
-    let reader = Reader {
-        top: &top,
-        home: sources.home.as_deref(),
-    };
-    let user: Vec<RuleText> = sources
-        .user_files
-        .iter()
-        .flat_map(|path| reader.with_imports(path))
-        .collect();
-    let mut folders: Vec<&Path> = root
-        .ancestors()
-        .take_while(|folder| folder.starts_with(&top))
-        .collect();
-    folders.reverse();
-    let project: Vec<RuleText> = folders
-        .iter()
-        .filter_map(|folder| {
-            RULE_FILES
-                .iter()
-                .map(|name| folder.join(name))
-                .find(|path| path.is_file())
-        })
-        .flat_map(|path| reader.with_imports(&path))
-        .collect();
+    let (user, project) = read_all(root, sources);
     let labelled = user.len() + project.len() > 1;
     let parts = [
         cut(&join(&user, labelled), USER_LIMIT, "user rules"),
@@ -66,6 +54,63 @@ pub fn rules(root: &Path, sources: &RuleSources) -> String {
         .filter(|part| !part.is_empty())
         .collect::<Vec<_>>()
         .join("\n\n")
+}
+
+/// Every file [`rules`] reads, in the same order, imports after the file that names them.
+pub fn rule_files(root: &Path, sources: &RuleSources) -> Vec<RuleFile> {
+    let (user, project) = read_all(root, sources);
+    let firsts: Vec<PathBuf> = sources
+        .user_files
+        .iter()
+        .cloned()
+        .chain(project_files(root))
+        .collect();
+    user.into_iter()
+        .chain(project)
+        .map(|file| RuleFile {
+            imported: !firsts.contains(&file.path),
+            characters: file.text.chars().count(),
+            path: file.path,
+            shown: file.shown,
+        })
+        .collect()
+}
+
+/// The rule file of each folder from the repository root down to `root`, outer first.
+pub fn project_files(root: &Path) -> Vec<PathBuf> {
+    let top = repository_top(root);
+    let mut folders: Vec<&Path> = root
+        .ancestors()
+        .take_while(|folder| folder.starts_with(&top))
+        .collect();
+    folders.reverse();
+    folders
+        .iter()
+        .filter_map(|folder| {
+            RULE_FILES
+                .iter()
+                .map(|name| folder.join(name))
+                .find(|path| path.is_file())
+        })
+        .collect()
+}
+
+fn read_all(root: &Path, sources: &RuleSources) -> (Vec<RuleText>, Vec<RuleText>) {
+    let top = repository_top(root);
+    let reader = Reader {
+        top: &top,
+        home: sources.home.as_deref(),
+    };
+    let user = sources
+        .user_files
+        .iter()
+        .flat_map(|path| reader.with_imports(path))
+        .collect();
+    let project = project_files(root)
+        .iter()
+        .flat_map(|path| reader.with_imports(path))
+        .collect();
+    (user, project)
 }
 
 fn repository_top(root: &Path) -> PathBuf {
@@ -114,6 +159,7 @@ impl Reader<'_> {
             Vec::new()
         };
         found.push(RuleText {
+            path: path.to_path_buf(),
             shown: self.shown(path),
             text,
         });

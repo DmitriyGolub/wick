@@ -266,3 +266,22 @@ fn a_hung_process_is_killed_after_its_startup_timeout() {
 fn marked(text: &str, is_error: bool) -> ToolReply {
     ToolReply::text(format!("{UNTRUSTED_NOTE}\n{text}"), is_error)
 }
+
+#[test]
+fn a_server_restarts_on_demand_and_lists_its_tools_by_their_own_names() {
+    let directory = tempfile::tempdir().unwrap();
+    let connect: Connect = Arc::new(|| Ok(fake::connect(Kind::Modern).0));
+    let servers = Servers::start_with(
+        vec![(config("fake", 5000, 5000), connect)],
+        directory.path().join("blobs"),
+    );
+    servers.wait_started(Duration::from_secs(10));
+    let tools = servers.tools_of("fake").unwrap();
+    assert_eq!(tools[0].0, "echo");
+    assert!(servers.tools_of("other").is_none());
+    servers.restart("fake").unwrap();
+    servers.wait_started(Duration::from_secs(10));
+    assert!(servers.statuses()[0].state.starts_with("ready, 7 tools"));
+    assert!(servers.restart("other").is_err());
+    servers.shutdown();
+}

@@ -77,6 +77,19 @@ fn imports_follow_at_paths_inside_the_project_and_home_only() {
     assert!(text.contains("# ~/mine.md\n\nmy rule"));
     assert!(!text.contains("skipped") && !text.contains("\noutside"));
     assert!(!text.contains("TOKEN"));
+    let files: Vec<(String, bool)> = rule_files(&project, &sources)
+        .into_iter()
+        .map(|file| (file.shown, file.imported))
+        .collect();
+    assert_eq!(
+        files,
+        [
+            ("AGENTS.md".to_owned(), false),
+            ("docs/style.md".to_owned(), true),
+            ("docs/deep.md".to_owned(), true),
+            ("~/mine.md".to_owned(), true),
+        ]
+    );
 }
 
 #[test]

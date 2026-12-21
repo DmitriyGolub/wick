@@ -185,6 +185,47 @@ impl Servers {
             .collect()
     }
 
+    /// The tools of server `name` by their own names, with their descriptions; `None` when no
+    /// server has that name, an empty list while it is not ready.
+    pub fn tools_of(&self, name: &str) -> Option<Vec<(String, String)>> {
+        let servers = self.lock();
+        let server = servers.iter().find(|server| server.config.name == name)?;
+        Some(match &server.state {
+            State::Ready(live) => live
+                .tools
+                .iter()
+                .map(|tool| (tool.name.clone(), tool.description.clone()))
+                .collect(),
+            _ => Vec::new(),
+        })
+    }
+
+    /// Closes server `name` and starts it again in the background; its tools come back when
+    /// it is ready.
+    pub fn restart(&self, name: &str) -> Result<(), String> {
+        let (config, connect, old) = {
+            let mut servers = self.lock();
+            let server = servers
+                .iter_mut()
+                .find(|server| server.config.name == name)
+                .ok_or_else(|| format!("no MCP server {name}"))?;
+            let old = match std::mem::replace(&mut server.state, State::Starting) {
+                State::Ready(live) => Some(live),
+                _ => None,
+            };
+            server.restarts = 0;
+            (server.config.clone(), Arc::clone(&server.connect), old)
+        };
+        let shared = Arc::clone(&self.shared);
+        std::thread::spawn(move || {
+            if let Some(live) = old {
+                live.connection.close();
+            }
+            settle(&shared, &config, &connect);
+        });
+        Ok(())
+    }
+
     /// The tools of every ready server, in config order and then the server's own order, so the
     /// list stays the same from turn to turn.
     pub fn tool_specs(&self) -> Vec<ToolSpec> {

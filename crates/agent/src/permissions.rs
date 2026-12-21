@@ -267,7 +267,7 @@ impl Permissions {
         }
         let reads = matches!(
             tool,
-            "read" | "grep" | "glob" | "agent" | "skill" | "bash_output" | "bash_kill"
+            "read" | "grep" | "glob" | "agent" | "skill" | "bash_output" | "bash_kill" | "plan"
         );
         let network = matches!(tool, "web_fetch" | "web_search");
         let edits = matches!(tool, "edit" | "write" | "image_generate" | "video_generate");

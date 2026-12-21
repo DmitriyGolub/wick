@@ -11,6 +11,7 @@ mod image;
 mod jobs;
 mod media;
 mod output;
+mod plan;
 mod process;
 mod read;
 mod sandbox;
@@ -24,9 +25,13 @@ mod write;
 pub use context::ToolContext;
 pub use glob::project_files;
 pub use image::{NAME as IMAGE_TOOL, spec as image_spec};
-pub use jobs::Jobs;
+pub use jobs::{JobView, Jobs};
 pub use media::{Media, approval_note, is_media_tool};
 pub use output::shorten;
+pub use plan::{
+    Item as PlanItem, NAME as PLAN_TOOL, Status as PlanStatus, current as plan_current,
+    progress as plan_progress, spec as plan_spec,
+};
 pub use process::{kill_group, shell};
 pub use sandbox::{Sandbox, SandboxMode, blocked_reason};
 pub use skills::{Kind as SkillKind, Scope, Skill, Skills};
@@ -83,6 +88,7 @@ pub fn run(name: &str, arguments: &serde_json::Value, context: &ToolContext) -> 
         "grep" => grep::run(arguments, context),
         "glob" => glob::run(arguments, context),
         "skill" => skills::run(arguments, context),
+        plan::NAME => plan::run(arguments, context),
         image::NAME => image::run(arguments, context),
         video::NAME => video::run(arguments, context),
         "web_fetch" => web::run_fetch(arguments, context),

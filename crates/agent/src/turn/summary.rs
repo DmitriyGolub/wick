@@ -47,6 +47,9 @@ pub fn summary(tool: &str, arguments: &Value) -> String {
             arguments["read"]
         );
     }
+    if tool == "plan" {
+        return plan_summary(arguments);
+    }
     let key = match tool {
         "web_search" => "query",
         "grep" | "glob" => "pattern",
@@ -56,6 +59,21 @@ pub fn summary(tool: &str, arguments: &Value) -> String {
         _ => "path",
     };
     arguments[key].as_str().unwrap_or_default().to_owned()
+}
+
+/// `2/5 done · run the tests`: how far the plan is and the step that runs now.
+fn plan_summary(arguments: &Value) -> String {
+    let items = arguments["items"].as_array().map_or(&[][..], Vec::as_slice);
+    let status = |item: &&Value| item["status"].as_str().unwrap_or_default().to_owned();
+    let done = items.iter().filter(|item| status(item) == "done").count();
+    let now = items
+        .iter()
+        .find(|item| status(item) == "doing")
+        .and_then(|item| item["text"].as_str());
+    match now {
+        Some(text) => format!("{done}/{} done · {}", items.len(), one_line(text)),
+        None => format!("{done}/{} done", items.len()),
+    }
 }
 
 /// The summary with paths inside `root` shown from it, as models often pass absolute ones.
@@ -101,6 +119,16 @@ mod tests {
             summary("bash", &json!({"command": "cd x\nmake\nmake test\n"})),
             "cd x … (3 lines)"
         );
+    }
+
+    #[test]
+    fn a_plan_shows_its_progress_and_the_running_step() {
+        let plan = json!({"items": [
+            {"text": "read", "status": "done"},
+            {"text": "test", "status": "doing"},
+        ]});
+        assert_eq!(summary("plan", &plan), "1/2 done · test");
+        assert_eq!(summary("plan", &json!({})), "0/0 done");
     }
 
     #[test]

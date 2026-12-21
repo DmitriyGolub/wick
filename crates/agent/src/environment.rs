@@ -101,22 +101,68 @@ pub fn system_prompt(environment: &Environment, rules: &str, skills: &str) -> St
         prompt.push_str(&environment.git);
         prompt.push('\n');
     }
+    prompt.push_str(&rules_and_skills(rules, skills));
+    prompt
+}
+
+const RULES_HEADING: &str = "\nRules from the user (follow them):\n\n";
+
+fn rules_and_skills(rules: &str, skills: &str) -> String {
+    let mut text = String::new();
     if !rules.is_empty() {
-        prompt.push_str("\nRules from the user (follow them):\n\n");
-        prompt.push_str(rules);
-        prompt.push('\n');
+        text.push_str(RULES_HEADING);
+        text.push_str(rules);
+        text.push('\n');
     }
     if !skills.is_empty() {
-        prompt.push('\n');
-        prompt.push_str(skills);
-        prompt.push('\n');
+        text.push('\n');
+        text.push_str(skills);
+        text.push('\n');
     }
-    prompt
+    text
+}
+
+/// `prompt`, made by [`system_prompt`] with `skills`, with its rules replaced by `rules`, for
+/// `/memory` after a rule file changed.
+pub fn with_rules(prompt: &str, rules: &str, skills: &str) -> String {
+    let old_skills = rules_and_skills("", skills);
+    let start = prompt
+        .find(RULES_HEADING)
+        .or_else(|| {
+            (!skills.is_empty())
+                .then(|| prompt.rfind(&old_skills))
+                .flatten()
+        })
+        .unwrap_or(prompt.len());
+    format!("{}{}", &prompt[..start], rules_and_skills(rules, skills))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rules_are_replaced_in_place_and_the_skills_stay_last() {
+        let environment = Environment {
+            root: PathBuf::from("/work/app"),
+            operating_system: "macos".into(),
+            shell: "zsh".into(),
+            date: "2026-12-20".into(),
+            git: String::new(),
+        };
+        let skills = "Skills:\n- review";
+        let with = system_prompt(&environment, "use tabs", skills);
+        let without = system_prompt(&environment, "", skills);
+        let changed = system_prompt(&environment, "use spaces", skills);
+        assert_eq!(with_rules(&with, "use spaces", skills), changed);
+        assert_eq!(with_rules(&without, "use spaces", skills), changed);
+        assert_eq!(with_rules(&with, "", skills), without);
+        let bare = system_prompt(&environment, "", "");
+        assert_eq!(
+            with_rules(&bare, "x", ""),
+            system_prompt(&environment, "x", "")
+        );
+    }
 
     #[test]
     fn prompt_carries_environment_and_rules() {

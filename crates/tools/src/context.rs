@@ -72,6 +72,8 @@ pub struct ToolContext {
     pub web: Arc<Web>,
     /// Commands started with `run_in_background`.
     pub jobs: Arc<crate::jobs::Jobs>,
+    /// The steps the model listed with `plan`, for the interface to show.
+    pub plan: Arc<Mutex<Vec<crate::plan::Item>>>,
     reads: Mutex<HashMap<PathBuf, Stamp>>,
 }
 
@@ -89,6 +91,7 @@ impl ToolContext {
             blobs: None,
             web: Arc::new(Web::default()),
             jobs: Arc::default(),
+            plan: Arc::default(),
             reads: Mutex::new(HashMap::new()),
         }
     }
