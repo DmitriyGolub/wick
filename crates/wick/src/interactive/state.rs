@@ -141,6 +141,8 @@ pub struct Completion {
     pub files: Vec<String>,
     /// What a command such as `/model` or `/resume` takes, picked from the same list.
     pub arguments: Option<Arguments>,
+    /// `?` on an empty input shows the keys in the list's place until the next key.
+    pub keys_shown: bool,
 }
 
 /// The values one command takes; empty while they are still being asked for.

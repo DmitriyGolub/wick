@@ -72,8 +72,11 @@ fn activity_lines(interface: &Interface) -> Vec<String> {
         lines.push(prefix + &interface.stream.partial);
     }
     lines.extend(running_tool_lines(interface));
-    for queued in &interface.queued {
-        let text = format!("queued: {}", queued.replace('\n', " ↵ "));
+    for (index, queued) in interface.queued.iter().enumerate() {
+        let mut text = format!("queued: {}", queued.replace('\n', " ↵ "));
+        if index + 1 == interface.queued.len() {
+            text.push_str(" · ↑ edits");
+        }
         lines.push(format!("  {}", painter.paint(Color::Dim, &text)));
     }
     if let Some(status) = status_line(interface) {
@@ -116,6 +119,13 @@ fn fit_to_height(above: &mut Vec<String>, choices: &mut Vec<String>, selected: u
 /// The `/` list above the input, the picked line marked.
 fn choice_lines(interface: &Interface) -> Vec<String> {
     let painter = interface.painter;
+    if interface.completion.keys_shown {
+        let lines = super::keys::panel_lines(terminal_width().saturating_sub(1));
+        return lines
+            .iter()
+            .map(|line| painter.paint(Color::Dim, line))
+            .collect();
+    }
     let choices = interface.choices();
     let selected = interface
         .completion
@@ -299,6 +309,12 @@ fn footer(interface: &Interface) -> Vec<String> {
         let hint = format!("  press {key} again to quit");
         return vec![interface.painter.paint(Color::Amber, &hint)];
     }
+    if let Some(super::keys::Pending::Clear { at }) = interface.pending
+        && at.elapsed() < super::keys::CLEAR_WINDOW
+    {
+        let hint = "  press Esc again to clear the input; ↑ brings it back";
+        return vec![interface.painter.paint(Color::Amber, hint)];
+    }
     if let Some(lines) = &interface.services.statusline.lines {
         let width = terminal_width().saturating_sub(1);
         return lines
@@ -338,6 +354,10 @@ fn default_footer(interface: &Interface) -> String {
     if let Some(remote) = super::remote::footer_text(interface) {
         text.push_str(" · ");
         text.push_str(&remote);
+    }
+    let idle = interface.turn.started.is_none() && interface.approval.is_none();
+    if idle && interface.editor.is_empty() {
+        text.push_str(" · ? keys");
     }
     interface.painter.paint(Color::Dim, &text)
 }

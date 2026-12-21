@@ -96,7 +96,7 @@ wick --json -p "…"                            # answer, tokens, cost and sessi
 
 Without `-m`, wick takes `model` from `~/.config/wick/config.toml`, then the model you last picked with `/model`, then the first local server it finds.
 
-In the conversation, type `/` for the list of commands; it narrows as you type, Tab completes, Enter runs. The ones you'll use most:
+In the conversation, type `/` for the list of every command and skill; it narrows as you type, and `/stl` finds `/statusline` too. Tab completes, Enter runs, a typo gets "did you mean". The ones you'll use most:
 
 | Command | What it does |
 |---|---|
@@ -124,11 +124,15 @@ In the conversation, type `/` for the list of commands; it narrows as you type, 
 |---|---|
 | Enter / Shift+Enter, Alt+Enter, Ctrl+J, `\` Enter | send / new line |
 | Esc | stop the turn |
+| `?` on an empty input | show the keys |
 | Shift+Tab | ask → auto-edit → plan |
 | `/` and `@` | command list and project files, narrowing as you type |
 | `!command` | run it in the shell; the output goes to the model with your next message |
-| Up / Down, Ctrl+R | earlier prompts of this project, kept between sessions |
-| Ctrl+V | paste an image |
+| Up / Down, Ctrl+P / Ctrl+N, Ctrl+R | earlier prompts of this project, kept between sessions |
+| Up while messages are queued | takes the last queued message back into the input to edit; Enter queues it again |
+| Ctrl+C, Esc Esc | clear the input; Up brings it back |
+| Ctrl+_, Alt+Z | undo the last word or cut in the input |
+| Ctrl+V, or paste or drag a picture's path | attach an image; so does picking a picture from the `@` list |
 | Ctrl+G, Ctrl+X Ctrl+E | write the prompt in `$EDITOR` |
 | Ctrl+A/E/K/U/W/Y, Alt+B/F/D | readline editing |
 | Ctrl+Z | suspend; `fg` brings wick back |
