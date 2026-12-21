@@ -115,6 +115,7 @@ In the conversation, type `/` for the list of commands; it narrows as you type, 
 | `/copy` | copies the last answer; over SSH through the terminal (OSC 52) |
 | `/export [FILE]` | saves the conversation as Markdown, `wick-ID.md` in the project by default |
 | `/rename NAME` | names the conversation; `/resume` and `wick -r` show the name |
+| `/statusline [WHAT\|COMMAND\|claude\|off]` | your own footer, one to four lines: describe it and the model writes the script, or give a command; `claude` takes your Claude Code status line, which gets the same JSON and runs unchanged |
 | `/remote` | drive this session from Telegram |
 
 ## Keys

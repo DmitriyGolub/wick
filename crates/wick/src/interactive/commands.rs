@@ -157,6 +157,12 @@ pub const COMMANDS: &[Command] = &[
         |interface, arguments| share::rename(interface, arguments.rest),
     ),
     any_time(
+        "/statusline",
+        "[WHAT|COMMAND|claude|off]",
+        "your own footer: the model writes a script, or run yours or Claude Code's",
+        |interface, arguments| super::statusline::command(interface, arguments.rest),
+    ),
+    any_time(
         "/skills",
         "",
         "the skills and commands found here and in your home folder",

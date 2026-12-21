@@ -115,6 +115,7 @@ wick --json -p "…"                            # 以 JSON 输出回答、token�
 | `/copy` | 复制最后一条回答；SSH 下通过终端（OSC 52） |
 | `/export [FILE]` | 把对话保存为 Markdown，默认是项目里的 `wick-ID.md` |
 | `/rename NAME` | 给对话命名；`/resume` 和 `wick -r` 会显示这个名字 |
+| `/statusline [内容\|命令\|claude\|off]` | 自定义底栏，一到四行：描述想显示什么，模型会写好脚本，或直接给命令；`claude` 沿用 Claude Code 的状态栏，它收到同样的 JSON，无需修改 |
 | `/remote` | 用 Telegram 操作这个会话 |
 
 ## 按键

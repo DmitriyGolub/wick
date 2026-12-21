@@ -24,6 +24,8 @@ pub enum Message {
     /// The `/model` list, gathered in the background.
     Models(super::models::Found),
     Price(Option<crate::pricing::Price>),
+    /// The lines the user's `/statusline` command printed.
+    StatusLine(Option<Vec<String>>),
     Approve {
         tool: String,
         summary: String,

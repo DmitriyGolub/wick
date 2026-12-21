@@ -130,6 +130,7 @@ pub struct Services {
     pub remote: Option<crate::remote::Remote>,
     /// News of a newer wick.
     pub update: Option<String>,
+    pub statusline: super::statusline::StatusLine,
 }
 
 /// The list above the input: the picked line, the text it was closed at, the project's files.

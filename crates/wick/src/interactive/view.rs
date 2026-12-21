@@ -27,7 +27,8 @@ pub fn live(interface: &Interface) -> Live {
         };
         bottom.push(lead + row);
     }
-    bottom.extend([rule, footer(interface)]);
+    bottom.push(rule);
+    bottom.extend(footer(interface));
     let mut choices = choice_lines(interface);
     let room = terminal_height().saturating_sub(1 + bottom.len());
     fit_to_height(&mut lines, &mut choices, interface.completion.index, room);
@@ -291,13 +292,25 @@ fn width_of(characters: &[char]) -> usize {
         .sum()
 }
 
-fn footer(interface: &Interface) -> String {
+fn footer(interface: &Interface) -> Vec<String> {
     if let Some(super::keys::Pending::Quit { key, at }) = interface.pending
         && at.elapsed() < super::keys::QUIT_WINDOW
     {
         let hint = format!("  press {key} again to quit");
-        return interface.painter.paint(Color::Amber, &hint);
+        return vec![interface.painter.paint(Color::Amber, &hint)];
     }
+    if let Some(lines) = &interface.services.statusline.lines {
+        let width = terminal_width().saturating_sub(1);
+        return lines
+            .iter()
+            .map(|line| super::screen::fit(&format!("  {line}"), width))
+            .collect();
+    }
+    vec![default_footer(interface)]
+}
+
+/// wick's own footer: model, context, tokens, cache, cost, time and mode.
+fn default_footer(interface: &Interface) -> String {
     let tokens = interface.meter.usage.input
         + interface.meter.usage.cache_read
         + interface.meter.usage.output;

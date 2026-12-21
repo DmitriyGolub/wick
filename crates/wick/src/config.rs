@@ -44,6 +44,15 @@ pub struct Config {
     /// `[models."lmstudio/qwen/qwen3.5-9b"]` with `context`, the context size in tokens, over
     /// what the server says.
     pub models: BTreeMap<String, ModelConfig>,
+    /// `[statusline] command = "~/.config/wick/statusline.sh"`: a command whose output replaces
+    /// the footer. It reads Claude Code's status line JSON on stdin; `"off"` keeps the footer.
+    pub statusline: StatusLineConfig,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct StatusLineConfig {
+    pub command: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]

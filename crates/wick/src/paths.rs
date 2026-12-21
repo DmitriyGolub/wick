@@ -84,6 +84,11 @@ impl Paths {
         self.state.join("last-model")
     }
 
+    /// The command `/statusline` chose, for the next start.
+    pub fn statusline(&self) -> PathBuf {
+        self.state.join("statusline")
+    }
+
     /// Pasted images, named by a hash of their bytes.
     pub fn blobs(&self) -> PathBuf {
         self.state.join("blobs")

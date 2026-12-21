@@ -21,6 +21,7 @@ mod share;
 mod skills;
 mod state;
 mod status;
+mod statusline;
 mod terminal;
 mod transcript;
 mod turns;
@@ -175,6 +176,7 @@ impl Interface {
             jobs: Arc::clone(&tools.jobs),
             remote: None,
             update: None,
+            statusline: statusline::StatusLine::load(&crate::config::load_or_default()),
         };
         Self {
             screen: Screen::new(),
@@ -245,6 +247,7 @@ impl Interface {
                 self.model.sees_images = facts.sees_images;
             }
             Message::Price(price) => self.meter.price = price,
+            Message::StatusLine(lines) => statusline::answered(self, lines),
             Message::Approve {
                 tool,
                 summary,
@@ -286,6 +289,7 @@ impl Interface {
             terminal::set_title(title);
             self.title = title;
         }
+        statusline::refresh(self);
         let finished = std::mem::take(&mut self.finished);
         let live = view::live(self);
         self.screen.draw(&finished, &live);
