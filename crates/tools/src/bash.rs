@@ -27,6 +27,9 @@ pub fn run(arguments: &Value, context: &ToolContext) -> ToolOutput {
     if broad_search(command) {
         output.text.insert_str(0, BROAD_SEARCH);
     }
+    if opens_a_page(command) {
+        output.text.push_str(OPENS_A_PAGE);
+    }
     output
 }
 
@@ -110,6 +113,19 @@ impl Patience {
 
 /// Said before the output of a recursive search over the home folder or the whole disk.
 const BROAD_SEARCH: &str = "note: this searched the home folder or the whole disk recursively, which takes minutes; search the project or a named folder instead\n";
+
+/// Said after a command that hands a web address to the desktop: the model sees none of it.
+const OPENS_A_PAGE: &str = "\nnote: this opened the page in the user's browser, where you cannot see it; to look at it yourself, use the browser tool (open, then snapshot)";
+
+/// `open`, `xdg-open` or `start` given a web address.
+fn opens_a_page(command: &str) -> bool {
+    command.split(['|', ';', '&', '\n']).any(|part| {
+        let mut words = part.split_whitespace();
+        let program = words.next().unwrap_or_default();
+        ["open", "xdg-open", "start"].contains(&program)
+            && words.any(|word| word.trim_matches(['\'', '"']).starts_with("http"))
+    })
+}
 
 /// A recursive `grep`, `rg`, `find` or `du` over `~`, `$HOME`, `/` or `/Users`.
 fn broad_search(command: &str) -> bool {
@@ -495,6 +511,9 @@ mod tests {
         assert!(!broad_search("grep -rn foo src"));
         assert!(!broad_search("grep -n foo ~/notes.txt"));
         assert!(!broad_search("ls ~"));
+        assert!(opens_a_page("open http://localhost:5173"));
+        assert!(opens_a_page("sleep 2 && xdg-open 'https://example.com'"));
+        assert!(!opens_a_page("open src/main.ts"));
     }
 
     #[test]
