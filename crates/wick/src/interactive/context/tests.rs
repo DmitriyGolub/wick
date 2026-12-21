@@ -77,13 +77,36 @@ fn the_rows_end_with_what_is_free_when_the_window_is_known() {
         tokens: 250,
         color: Color::Leaf,
     }];
-    let lines = render(Painter::plain(), &parts, Some(1_000));
+    let lines = render(Painter::plain(), &parts, Some(1_000), 120);
     assert!(lines[0].contains("~250 of 1.0k · 25% used"), "{}", lines[0]);
     assert_eq!(lines[1].matches('█').count(), 13);
     assert!(lines[3].contains("free") && lines[3].contains("75%"));
-    let unknown = render(Painter::plain(), &parts, None);
+    let unknown = render(Painter::plain(), &parts, None, 120);
     assert!(unknown[0].contains("window unknown"));
     assert_eq!(unknown.len(), 3);
+}
+
+#[test]
+fn every_row_fits_a_narrow_terminal() {
+    let parts = vec![
+        Part {
+            name: "rules ~/.config/wick/AGENTS.md with a long name".into(),
+            tokens: 2_500,
+            color: Color::Moss,
+        },
+        Part {
+            name: "messages".into(),
+            tokens: 250,
+            color: Color::Leaf,
+        },
+    ];
+    for width in [40, 60] {
+        let lines = render(Painter::plain(), &parts, Some(100_000), width);
+        for line in &lines {
+            let shown = crate::interactive::screen::visible_width(line);
+            assert!(shown < width, "{width}: {line}");
+        }
+    }
 }
 
 #[test]

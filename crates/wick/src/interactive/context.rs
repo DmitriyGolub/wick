@@ -50,7 +50,8 @@ pub fn show(interface: &mut Interface) {
         .model
         .window
         .and_then(|window| usize::try_from(window).ok());
-    let lines = render(interface.painter, &parts, window);
+    let width = super::screen::terminal_width();
+    let lines = render(interface.painter, &parts, window, width);
     let hint = hint(&parts, &agent.tools);
     for line in lines {
         interface.finished.push(line);
@@ -151,7 +152,15 @@ fn block_tokens(block: &ContentBlock) -> usize {
     }
 }
 
-fn render(painter: crate::style::Painter, parts: &[Part], window: Option<usize>) -> Vec<String> {
+/// The heading, the bar and a row per part, each within `width` columns.
+fn render(
+    painter: crate::style::Painter,
+    parts: &[Part],
+    window: Option<usize>,
+    width: usize,
+) -> Vec<String> {
+    let bar_width = BAR_WIDTH.min(width.saturating_sub(3)).max(10);
+    let name_width = NAME_WIDTH.min(width.saturating_sub(19)).max(8);
     let used: usize = parts.iter().map(|part| part.tokens).sum();
     let whole = window.filter(|window| *window > 0).unwrap_or(used).max(1);
     let share = |tokens: usize| tokens * 100 / whole;
@@ -170,17 +179,18 @@ fn render(painter: crate::style::Painter, parts: &[Part], window: Option<usize>)
     let mut bar = String::new();
     let mut filled = 0;
     for part in parts {
-        let cells = (part.tokens * BAR_WIDTH)
+        let cells = (part.tokens * bar_width)
             .div_ceil(whole)
-            .min(BAR_WIDTH - filled);
+            .min(bar_width - filled);
         bar.push_str(&painter.paint(part.color, &"█".repeat(cells)));
         filled += cells;
     }
-    bar.push_str(&painter.paint(Color::Dim, &"░".repeat(BAR_WIDTH - filled)));
-    let mut lines = vec![
-        format!("  {}", painter.paint(Color::Dim, &heading)),
-        format!("  {bar}"),
-    ];
+    bar.push_str(&painter.paint(Color::Dim, &"░".repeat(bar_width - filled)));
+    let mut lines: Vec<String> = crate::text::wrapped(&heading, width.saturating_sub(3))
+        .iter()
+        .map(|row| format!("  {}", painter.paint(Color::Dim, row)))
+        .collect();
+    lines.push(format!("  {bar}"));
     let mut rows: Vec<(String, usize, Color)> = parts
         .iter()
         .map(|part| (part.name.clone(), part.tokens, part.color))
@@ -189,9 +199,9 @@ fn render(painter: crate::style::Painter, parts: &[Part], window: Option<usize>)
         rows.push(("free".into(), window - used, Color::Dim));
     }
     for (name, tokens, color) in rows {
-        let name = crate::text::cut(&name, NAME_WIDTH);
+        let name = crate::text::cut(&name, name_width);
         let amount = format!("~{}", thousands(tokens as u64));
-        let text = format!("{name:<NAME_WIDTH$}{amount:>8}{:>5}%", share(tokens));
+        let text = format!("{name:<name_width$}{amount:>8}{:>5}%", share(tokens));
         lines.push(format!(
             "  {} {}",
             painter.paint(color, "■"),
