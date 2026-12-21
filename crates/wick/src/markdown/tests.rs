@@ -155,3 +155,20 @@ fn a_fence_tag_picks_the_highlighter() {
     markdown.line(painter, "```", 80);
     assert!(markdown.code.is_none());
 }
+
+#[test]
+fn a_painted_quote_bar_keeps_wrapped_lines_under_it() {
+    let painter = crate::style::Painter::true_color();
+    let mut markdown = super::Markdown::default();
+    let lines = markdown.line(
+        painter,
+        "> a quoted line that is long enough to need wrapping",
+        24,
+    );
+    assert!(lines.len() > 1);
+    for line in &lines {
+        assert!(super::text_width(line) <= 24, "{line:?}");
+    }
+    assert!(super::text_width(&lines[1]) < 24);
+    assert!(lines[1].contains("▎ "));
+}

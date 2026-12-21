@@ -50,6 +50,14 @@ impl Painter {
         }
     }
 
+    #[cfg(test)]
+    pub fn true_color() -> Self {
+        Self {
+            depth: Depth::TrueColor,
+            theme: Theme::Dark,
+        }
+    }
+
     /// The same depth of color in another theme, for samples in `/theme`.
     pub fn with_theme(self, theme: Theme) -> Self {
         Self { theme, ..self }

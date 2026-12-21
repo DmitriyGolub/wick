@@ -90,6 +90,7 @@ impl Markdown {
             let rule = "─".repeat(width.clamp(10, RULE_WIDTH));
             return vec![painter.paint(Color::Stem, &rule)];
         }
+        let quoted = body.starts_with('>');
         let (lead, body, look) = if let Some((level, title)) = heading(body) {
             let look = match level {
                 1 => Look::Title,
@@ -117,7 +118,11 @@ impl Markdown {
             (" ".repeat(indent), body, Look::Plain)
         };
         let pieces = wrap_spans(&spans(body, look), width.saturating_sub(text_width(&lead)));
-        let hang = " ".repeat(text_width(&lead));
+        let hang = if quoted {
+            lead.clone()
+        } else {
+            " ".repeat(text_width(&lead))
+        };
         pieces
             .iter()
             .enumerate()
@@ -382,10 +387,21 @@ fn paint_spans(painter: Painter, runs: &[(String, Look)]) -> String {
     output
 }
 
+/// Columns `text` takes, colour codes left out: a painted quote bar or task mark is one or two
+/// columns, not the length of its codes.
 fn text_width(text: &str) -> usize {
-    text.chars()
-        .map(|character| character.width().unwrap_or(0))
-        .sum()
+    let mut width = 0;
+    let mut in_escape = false;
+    for character in text.chars() {
+        if character == '\x1b' {
+            in_escape = true;
+        } else if in_escape {
+            in_escape = !character.is_ascii_alphabetic();
+        } else {
+            width += character.width().unwrap_or(0);
+        }
+    }
+    width
 }
 
 #[cfg(test)]
