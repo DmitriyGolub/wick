@@ -108,7 +108,7 @@ impl Interface {
             lines.push(if index == self.hints.plan_choice {
                 format!(
                     "  {} {}",
-                    painter.paint(Color::Leaf, "›"),
+                    painter.paint(Color::Leaf, "❯"),
                     painter.bold(Some(Color::Leaf), &text)
                 )
             } else {

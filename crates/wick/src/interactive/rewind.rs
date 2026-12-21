@@ -207,7 +207,7 @@ pub fn lines(painter: Painter, picking: &Picking) -> Vec<String> {
         lines.push(if index == picking.index {
             format!(
                 "{} {}",
-                painter.paint(Color::Leaf, "›"),
+                painter.paint(Color::Leaf, "❯"),
                 painter.bold(Some(Color::Leaf), &label)
             )
         } else {

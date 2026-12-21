@@ -222,7 +222,7 @@ fn choice_lines(interface: &Interface) -> Vec<String> {
             if index == selected {
                 format!(
                     "{} {}  {}",
-                    painter.paint(Color::Leaf, "›"),
+                    painter.paint(Color::Leaf, "❯"),
                     painter.bold(Some(Color::Leaf), &name),
                     painter.paint(Color::Dim, &choice.hint)
                 )

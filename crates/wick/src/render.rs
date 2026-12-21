@@ -204,7 +204,7 @@ fn preview(painter: Painter, body: &str, failed: bool) -> Vec<String> {
         .iter()
         .enumerate()
         .map(|(index, line)| {
-            let branch = if index == 0 { "╰╴ " } else { "   " };
+            let branch = if index == 0 { "⎿ " } else { "  " };
             let line: String = line.chars().take(PREVIEW_WIDTH).collect();
             stem(
                 painter,
@@ -301,16 +301,11 @@ mod tests {
         let lines = tool_result_lines(Painter::plain(), "bash", "seq 8", &output, false);
         assert_eq!(
             lines,
-            [
-                "│ bash  seq 8 · exit 0",
-                "│ ╰╴ 1",
-                "│    2",
-                "│    … +6 lines"
-            ]
+            ["│ bash  seq 8 · exit 0", "│ ⎿ 1", "│   2", "│   … +6 lines"]
         );
         let failed = tool_result_lines(Painter::plain(), "bash", "seq 8", &output, true);
-        assert_eq!(failed[1], "│ ╰╴ … +6 lines");
-        assert_eq!(failed[3], "│    8");
+        assert_eq!(failed[1], "│ ⎿ … +6 lines");
+        assert_eq!(failed[3], "│   8");
         let quiet = tool_result_lines(Painter::plain(), "bash", "true", "exit 0", false);
         assert_eq!(quiet, ["│ bash  true · exit 0"]);
     }

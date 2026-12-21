@@ -10,8 +10,8 @@ use crate::style::{Color, Painter};
 const SHOW_TIME_AFTER: std::time::Duration = std::time::Duration::from_secs(3);
 /// And this long, how to stop it or let it run on.
 const BACKGROUND_AFTER: std::time::Duration = std::time::Duration::from_secs(30);
-const FIRST_BRANCH: &str = "╰╴ ";
-const NEXT_BRANCH: &str = "   ";
+const FIRST_BRANCH: &str = "⎿ ";
+const NEXT_BRANCH: &str = "  ";
 
 /// One call: what it did and to what, `List` and `~/Downloads`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -409,8 +409,8 @@ mod tests {
         one.calls = 1;
         let header = block_lines(Painter::plain(), &one, 200)[0].replace("\x1b[0m", "");
         assert_eq!(header, "│ explored ctrl+o");
-        assert_eq!(lines[1], "│ ╰╴ Run pwd");
-        assert!(lines[2].starts_with("│    List ., ~/Downloads, /Applications"));
+        assert_eq!(lines[1], "│ ⎿ Run pwd");
+        assert!(lines[2].starts_with("│   List ., ~/Downloads, /Applications"));
         assert_eq!(lines.len(), 5);
     }
 }

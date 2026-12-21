@@ -58,7 +58,7 @@ fn lists_every_match_across_providers() {
     );
     assert_eq!(found.lines[0], "openrouter");
     assert_eq!(found.lines[1], "    1  qwen/qwen3-coder  · 256K context");
-    assert_eq!(found.lines[3], "•   2  qwen3:8b  · 40K context");
+    assert_eq!(found.lines[3], "✓   2  qwen3:8b  · 40K context");
     let none = pick(&listings(), "ollama/qwen3:8b", "mistral", known);
     assert!(none.choices.is_empty() && none.lines[0].contains("no model matches"));
 }
@@ -115,7 +115,7 @@ fn the_list_under_the_input_names_every_model_with_its_notes() {
         [
             (
                 "openrouter/qwen/qwen3-coder".into(),
-                "current · 256K context".into()
+                "✓ current · 256K context".into()
             ),
             (
                 "openrouter/anthropic/claude-opus-5-5".into(),

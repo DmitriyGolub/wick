@@ -247,7 +247,7 @@ fn layout(listings: &[Listing], current: &str, filtered: bool) -> Found {
         };
         for model in models.iter().take(shown) {
             let name = format!("{provider}/{}", model.id);
-            let mark = if name == current { "•" } else { " " };
+            let mark = if name == current { "✓" } else { " " };
             let window = model.window.map_or_else(String::new, |window| {
                 format!("  · {} context", window_label(window))
             });
@@ -297,7 +297,7 @@ fn list_choices(listings: &[Listing], current: &str) -> Vec<Choice> {
                 let name = format!("{provider}/{}", model.id);
                 let mut notes = Vec::new();
                 if name == current {
-                    notes.push("current".to_owned());
+                    notes.push("✓ current".to_owned());
                 }
                 if model.loaded == Some(true) {
                     notes.push("loaded".to_owned());
@@ -338,7 +338,7 @@ pub fn answered(interface: &mut Interface, found: Found) {
             if typed_nothing {
                 interface.completion.index = listed
                     .iter()
-                    .position(|choice| choice.hint.starts_with("current"))
+                    .position(|choice| choice.hint.starts_with("✓ current"))
                     .unwrap_or(0);
             }
             arguments.choices = listed;

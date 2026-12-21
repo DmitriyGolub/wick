@@ -449,7 +449,7 @@ fn subagent_ending(
 ) -> Vec<String> {
     if is_error {
         let reason = output.lines().next().unwrap_or("failed");
-        let text = format!("╰╴ failed: {reason}");
+        let text = format!("⎿ failed: {reason}");
         return vec![render::stem(painter, &painter.paint(Color::Rose, &text))];
     }
     lines.into_iter().skip(1).collect()
@@ -472,13 +472,10 @@ mod tests {
 
     #[test]
     fn a_subagent_call_goes_under_its_agent_line() {
-        let lines = vec![
-            "│ bash  ls · exit 0".to_owned(),
-            "│ ╰╴ notes.txt".to_owned(),
-        ];
+        let lines = vec!["│ bash  ls · exit 0".to_owned(), "│ ⎿ notes.txt".to_owned()];
         assert_eq!(
             super::nest(crate::style::Painter::plain(), lines),
-            ["│ ↳ bash  ls · exit 0", "│   ╰╴ notes.txt"]
+            ["│ ↳ bash  ls · exit 0", "│   ⎿ notes.txt"]
         );
     }
 }

@@ -9,7 +9,7 @@ pub fn command(interface: &mut Interface, wanted: Option<&str>) {
     let Some(wanted) = wanted else {
         let current = saved(&paths);
         for (name, hint, _) in STYLES {
-            let mark = if *name == current { "›" } else { " " };
+            let mark = if *name == current { "✓" } else { " " };
             interface.say(&format!("{mark} {name:<12} {hint}"));
         }
         interface.say("/output-style NAME switches; the choice is kept");
