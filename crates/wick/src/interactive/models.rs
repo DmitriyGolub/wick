@@ -36,6 +36,21 @@ pub fn command(interface: &mut Interface, wanted: Option<&str>) {
         open_list(interface);
         return;
     }
+    if let Some(name) = chosen(interface, wanted) {
+        switch(interface, &name);
+        return;
+    }
+    if wanted.is_some_and(|wanted| wanted.starts_with('/')) {
+        interface.say("a model name does not start with /; /model lists them");
+        return;
+    }
+    let filter = wanted.map(str::to_owned);
+    interface.say("asking the providers for their models…");
+    ask_providers(interface, filter);
+}
+
+/// The model picked from the list under the input, or numbered in the last printed list.
+fn chosen(interface: &mut Interface, wanted: Option<&str>) -> Option<String> {
     let listed = interface
         .completion
         .arguments
@@ -48,18 +63,11 @@ pub fn command(interface: &mut Interface, wanted: Option<&str>) {
                 .find(|choice| Some(choice.name.as_str()) == wanted)
         })
         .map(|choice| choice.name);
-    let chosen = listed.or_else(|| {
+    listed.or_else(|| {
         wanted
             .and_then(|wanted| wanted.parse::<usize>().ok())
             .and_then(|number| interface.model.choices.get(number.wrapping_sub(1)).cloned())
-    });
-    if let Some(name) = chosen {
-        switch(interface, &name);
-        return;
-    }
-    let filter = wanted.map(str::to_owned);
-    interface.say("asking the providers for their models…");
-    ask_providers(interface, filter);
+    })
 }
 
 /// The list under the input after `/model `: a waiting line until the providers answer.
@@ -154,7 +162,8 @@ fn gather(
 }
 
 /// The model `wanted` names: an exact `provider/model`, a model of the current provider, a
-/// model of a provider that did not answer, or the only one whose name holds the text.
+/// `provider/model` of a provider that did not answer, or the only one whose name holds the
+/// text. A bare name no provider listed is not taken: the current model stays.
 fn pick(listings: &[Listing], current: &str, wanted: &str, known: impl Fn(&str) -> bool) -> Found {
     let current_provider = current.split('/').next().unwrap_or_default();
     let full_names = || {
@@ -174,13 +183,8 @@ fn pick(listings: &[Listing], current: &str, wanted: &str, known: impl Fn(&str) 
         .find(|name| name == wanted || *name == on_current)
         .or_else(|| {
             let provider = wanted.split('/').next().unwrap_or_default();
-            let unlisted_provider = wanted.contains('/') && known(provider) && !listed(provider);
-            let silent_server = !known(provider) && !listed(current_provider);
-            if unlisted_provider {
-                Some(wanted.to_owned())
-            } else {
-                silent_server.then_some(on_current)
-            }
+            let named = known(provider) || provider == current_provider;
+            (wanted.contains('/') && named && !listed(provider)).then(|| wanted.to_owned())
         });
     if let Some(name) = exact {
         return Found {
@@ -210,11 +214,24 @@ fn pick(listings: &[Listing], current: &str, wanted: &str, known: impl Fn(&str) 
             switch: Some(only.clone()),
             ..Found::default()
         },
-        [] => Found {
-            lines: vec![format!("no model matches {wanted}; /model lists them")],
-            ..Found::default()
-        },
+        [] => not_found(listings, current, wanted),
         _ => found,
+    }
+}
+
+/// Why nothing matched `wanted`; the current model stays either way.
+fn not_found(listings: &[Listing], current: &str, wanted: &str) -> Found {
+    let line = if listings.iter().all(|(_, models)| models.is_empty()) {
+        let provider = current.split('/').next().unwrap_or_default();
+        format!(
+            "no provider listed its models, so {wanted} was not found; still on {current} · /model {provider}/{wanted} switches anyway"
+        )
+    } else {
+        format!("no model matches {wanted}; /model lists them")
+    };
+    Found {
+        lines: vec![line],
+        ..Found::default()
     }
 }
 

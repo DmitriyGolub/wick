@@ -64,10 +64,19 @@ fn lists_every_match_across_providers() {
 }
 
 #[test]
-fn a_silent_server_takes_the_name_as_it_is() {
+fn a_silent_server_takes_a_full_name_as_it_is() {
     let silent = vec![("local".to_owned(), Vec::new())];
-    let found = pick(&silent, "local/old", "qwen/qwen3.5-9b", known);
+    let found = pick(&silent, "local/old", "local/qwen/qwen3.5-9b", known);
     assert_eq!(found.switch.as_deref(), Some("local/qwen/qwen3.5-9b"));
+}
+
+#[test]
+fn a_bare_name_no_provider_listed_keeps_the_model() {
+    let silent = vec![("local".to_owned(), Vec::new())];
+    let found = pick(&silent, "local/old", "zzz", known);
+    assert_eq!(found.switch, None);
+    assert!(found.lines[0].contains("zzz was not found; still on local/old"));
+    assert!(found.lines[0].contains("/model local/zzz switches anyway"));
 }
 
 #[test]
