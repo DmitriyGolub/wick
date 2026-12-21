@@ -5,7 +5,8 @@ use std::time::Instant;
 use wick_agent::bus::{AgentEvent, Stopper, SubagentEnding, SubagentNews};
 use wick_wire::StreamEvent;
 
-use super::{Entry, Key, State, duration};
+use super::{Entry, Key, State};
+use crate::clock::duration;
 use crate::interactive::Interface;
 use crate::render;
 use crate::spend::Kind;
@@ -135,7 +136,7 @@ fn end(interface: &mut Interface, key: &Key, state: State) -> Option<String> {
     let text = format!(
         "{} {word} · {} · {tokens} tokens",
         entry.name,
-        duration(entry.elapsed())
+        duration(entry.elapsed().as_secs())
     );
     Some(format!(
         "  {} {}",

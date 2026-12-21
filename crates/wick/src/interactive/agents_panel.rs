@@ -151,15 +151,5 @@ impl Agents {
     }
 }
 
-/// `1m 12s` or `33s`.
-fn duration(elapsed: Duration) -> String {
-    let seconds = elapsed.as_secs();
-    if seconds < 60 {
-        format!("{seconds}s")
-    } else {
-        format!("{}m {}s", seconds / 60, seconds % 60)
-    }
-}
-
 #[cfg(test)]
 mod tests;

@@ -5,7 +5,8 @@ use std::fmt::Write;
 
 use std::time::{Duration, Instant};
 
-use super::text::{cut, duration, escape};
+use super::text::{cut, escape};
+use crate::clock::duration;
 
 const SPINNER: [&str; 8] = ["⡀", "⡄", "⡆", "⡇", "⣇", "⣧", "⣷", "⣿"];
 /// Steps the status message lists; older ones are counted.

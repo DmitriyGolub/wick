@@ -29,6 +29,15 @@ pub fn session_id() -> String {
     )
 }
 
+/// `34s`, `1m 12s`, `1h 3m`.
+pub fn duration(seconds: u64) -> String {
+    match seconds {
+        0..60 => format!("{seconds}s"),
+        60..3600 => format!("{}m {}s", seconds / 60, seconds % 60),
+        _ => format!("{}h {}m", seconds / 3600, seconds % 3600 / 60),
+    }
+}
+
 /// How long ago `time` was, in the largest whole unit: `just now`, `5 min ago`, `2 h ago`,
 /// `3 days ago`.
 pub fn ago(time: SystemTime) -> String {
@@ -103,7 +112,14 @@ fn civil_date(days: i64) -> (i64, u32, u32) {
 mod tests {
     use std::time::{Duration, SystemTime};
 
-    use super::{ago, civil_date, parse_offset};
+    use super::{ago, civil_date, duration, parse_offset};
+
+    #[test]
+    fn says_how_long_in_two_units() {
+        assert_eq!(duration(33), "33s");
+        assert_eq!(duration(72), "1m 12s");
+        assert_eq!(duration(3720), "1h 2m");
+    }
 
     #[test]
     fn says_how_long_ago_in_one_unit() {

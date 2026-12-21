@@ -4,7 +4,8 @@
 use std::fmt::Write as _;
 use std::time::Instant;
 
-use super::{Entry, Key, State, duration};
+use super::{Entry, Key, State};
+use crate::clock::duration;
 use crate::interactive::Interface;
 use crate::interactive::screen::terminal_width;
 use crate::render;
@@ -97,7 +98,7 @@ fn entry_row(entry: &Entry, wide: bool, local: bool) -> Row {
         _ if entry.doing.is_empty() => "Starting".to_owned(),
         _ => entry.doing.clone(),
     };
-    let mut stats = duration(entry.elapsed());
+    let mut stats = duration(entry.elapsed().as_secs());
     if wide {
         let _ = write!(stats, " · {}", tokens(&entry.usage));
         let cost = if local {
@@ -154,17 +155,13 @@ fn job_row(job: wick_tools::JobView) -> Row {
         color,
         name: job.id,
         doing: crate::text::one_line(&format!("{}{last}", job.command), 200),
-        stats: format!("{} · {}", age(job.seconds), job.state),
+        stats: format!("{} · {}", duration(job.seconds), job.state),
     }
 }
 
 fn spinner(started: Instant) -> &'static str {
     let frame = started.elapsed().as_millis() / SPINNER_STEP_MS;
     SPINNER[usize::try_from(frame).unwrap_or(0) % SPINNER.len()]
-}
-
-fn age(seconds: u64) -> String {
-    duration(std::time::Duration::from_secs(seconds))
 }
 
 /// The panel under the footer, at most `most_rows` lines; nothing while only main is there.

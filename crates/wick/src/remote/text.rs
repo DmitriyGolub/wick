@@ -82,15 +82,6 @@ pub fn phase(name: &str, summary: &str) -> String {
     doing.trim_end().to_owned()
 }
 
-/// `34s`, `1m 12s`, `1h 3m`.
-pub fn duration(seconds: u64) -> String {
-    match seconds {
-        0..60 => format!("{seconds}s"),
-        60..3600 => format!("{}m {}s", seconds / 60, seconds % 60),
-        _ => format!("{}h {}m", seconds / 3600, seconds % 3600 / 60),
-    }
-}
-
 /// `text` on one line, at most `most` characters with `…` when it was longer.
 pub fn cut(text: &str, most: usize) -> String {
     let flat = text.split_whitespace().collect::<Vec<_>>().join(" ");
@@ -149,8 +140,6 @@ mod tests {
         );
         assert_eq!(phase("edit", "src/main.rs"), "editing src/main.rs");
         assert_eq!(phase("mcp__docs__find", ""), "running mcp__docs__find");
-        assert_eq!(duration(72), "1m 12s");
-        assert_eq!(duration(3720), "1h 2m");
         assert_eq!(cut("abcdef", 4), "abc…");
     }
 }
