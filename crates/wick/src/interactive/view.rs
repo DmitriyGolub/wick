@@ -35,7 +35,8 @@ pub fn live(interface: &Interface) -> Live {
         } else {
             " ".repeat(PROMPT.chars().count())
         };
-        bottom.push(lead + row);
+        let known = |name: &str| interface.runs_command(name);
+        bottom.push(lead + &super::marks::paint_row(painter, row, index == 0, known));
     }
     bottom.push(rule);
     bottom.extend(footer(interface));

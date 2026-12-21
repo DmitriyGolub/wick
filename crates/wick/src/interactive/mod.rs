@@ -21,6 +21,7 @@ mod host;
 mod info;
 mod jobs_view;
 mod keys;
+mod marks;
 mod mcp_view;
 mod memory;
 mod mode;

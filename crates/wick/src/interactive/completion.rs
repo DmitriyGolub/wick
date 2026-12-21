@@ -99,6 +99,14 @@ impl Interface {
     }
 
     /// What `/name` that is neither a command nor a skill gets: the closest name, if one is near.
+    /// `/name` runs a command or a skill.
+    pub(super) fn runs_command(&self, name: &str) -> bool {
+        super::commands::find(name).is_some()
+            || self
+                .invocable_skills()
+                .any(|skill| name.strip_prefix('/') == Some(skill.name.as_str()))
+    }
+
     pub(super) fn unknown_command(&self, name: &str) -> String {
         let commands = super::commands::COMMANDS
             .iter()
