@@ -7,9 +7,10 @@ use wick_wire::{PromptPrint, Usage};
 
 /// Misses of this many prompt tokens or fewer are noise: servers cache in blocks.
 const NOISE_TOKENS: u64 = 512;
-/// A server miss is shown only on a prefix at least this long that lost more than half: smaller
-/// ones cost little and stay in `/status`.
+/// A server miss is shown only on a prefix at least this long that lost more than
+/// `SHOWN_MISSED_SHARE` of it: smaller ones cost little and stay in `/status`.
 const SHOWN_PREFIX_TOKENS: u64 = 4096;
+const SHOWN_MISSED_SHARE: f64 = 0.5;
 
 #[derive(Debug, Default)]
 pub struct CacheDoctor {
@@ -84,7 +85,8 @@ impl CacheDoctor {
             usage.cache_read
         ));
         let repeated = std::mem::replace(&mut self.server_missed, true);
-        let large = expected >= SHOWN_PREFIX_TOKENS && missed * 2 > expected;
+        let large =
+            expected >= SHOWN_PREFIX_TOKENS && missed as f64 > expected as f64 * SHOWN_MISSED_SHARE;
         if let Some(provider) = remote.filter(|_| !shared) {
             let first = large && self.blamed.is_none();
             if first {
