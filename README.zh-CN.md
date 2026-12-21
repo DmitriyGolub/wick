@@ -313,6 +313,19 @@ wick 运行 Claude Code 格式的钩子，现有脚本无需修改：`SessionSta
 
 任何可能改动项目的操作，wick 都会先询问，并在提问中显示 diff、新文件内容或完整命令。读取文件以及 `ls`、`git status`、`rg` 这类命令不需要确认。命令在操作系统沙箱中运行，只能写项目内的文件和已知的工具缓存，除 localhost 外无网络：macOS 用 Seatbelt，Linux 用 bubblewrap，Windows 暂无。提问会以边框对话框取代输入框，显示命令或 diff，以及一个列表：是；是，并在本次会话中不再询问（命令按 `npm run *`，修改按文件，抓取按域名）；同样的规则永久保存到本项目；切换到 auto-edit；否并说明原因。用方向键、数字或 `y a p n` 选择。项目授权写进你自己的配置，而不是仓库。长命令运行时会显示最后几行输出；`run_in_background` 可让开发服务器在后台运行；wick 退出、收到 SIGTERM 或失去终端时，会停止它以及它留下的进程。命令先收到 SIGTERM，有一秒清理时间，然后是 SIGKILL。`bash_output` 可以等待 `ready` 这样的行，不必轮询。模式、规则、沙箱和 `--no-ask` 见 [docs/permissions.md](docs/permissions.md)（英文）。
 
+这些判断所依据的列表（只读命令、在沙箱内可联网的命令、需要在沙箱外运行的程序）放在同一个数据文件 [`defaults.toml`](crates/agent/src/permissions/defaults.toml) 中。配置可以追加条目，`/permissions` 会列出每一项及其来源：
+
+```toml
+[permissions]
+read_only = ["mytool status"]        # 无需确认；read_only_replace = true 会去掉内置列表
+
+[sandbox]
+network_commands = ["deploy pull"]   # 在沙箱内获得网络
+outside_sandbox = ["electron"]       # 第一次调用就请求在沙箱外运行
+```
+
+程序在沙箱中崩溃（SIGABRT、SIGSEGV 等）时，模型会收到提示，用 `"unsandboxed": true` 重试；本次会话中该程序之后的调用会直接请求在沙箱外运行。
+
 ## 技能
 
 wick 读取 [Agent Skills](https://agentskills.io/specification)：带 `SKILL.md` 的文件夹，与 Codex、Claude Code 等代理通用。查找顺序：项目里的 `.agents/skills`、`.wick/skills` 和 `.claude/skills`（从当前文件夹一直到仓库根目录），然后是 `~/.config/wick/skills`、`~/.agents/skills` 和 `~/.claude/skills`。同名时项目里的技能优先。

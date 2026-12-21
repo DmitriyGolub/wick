@@ -313,6 +313,19 @@ wick runs hooks in the Claude Code format, so your scripts work unchanged: `Sess
 
 wick asks before anything that can change your project, and the question shows the diff, the new file or the whole command. Reading files and commands like `ls`, `git status` or `rg` run without asking. Commands run in an OS sandbox that writes only inside the project and to known tool caches, with no network except localhost: Seatbelt on macOS, bubblewrap on Linux, none yet on Windows. A question opens a box in place of the input, with the command or the diff and a list: yes, yes and don't ask again this session (`npm run *` for a command, the file for an edit, the host for a fetch), the same saved for this project, switch to auto-edit, or no with a reason. Arrows, digits or `y a p n` pick. Project grants go to your own config, not to the repository. Long commands show their last lines as they run; `run_in_background` keeps a dev server going, and wick stops it, with whatever it left running, when wick exits, is killed with SIGTERM or loses its terminal. A command first gets SIGTERM and a second to clean up, then SIGKILL; `bash_output` can wait for a line such as `ready` instead of polling. Modes, rules, the sandbox and `--no-ask` are in [docs/permissions.md](docs/permissions.md).
 
+The lists behind these decisions (read-only commands, commands that get the network in the sandbox, programs that run outside it) live in one data file, [`defaults.toml`](crates/agent/src/permissions/defaults.toml). The config adds to them, and `/permissions` shows each entry with its source:
+
+```toml
+[permissions]
+read_only = ["mytool status"]        # runs without asking; read_only_replace = true drops the built-in list
+
+[sandbox]
+network_commands = ["deploy pull"]   # gets the network inside the sandbox
+outside_sandbox = ["electron"]       # asks to run outside the sandbox from the first call
+```
+
+A program that crashes inside the sandbox (SIGABRT, SIGSEGV and the like) gets the same treatment for the rest of the session: the model is told to retry with `"unsandboxed": true`, and the next call of that program asks to run outside up front.
+
 ## Skills
 
 wick reads [Agent Skills](https://agentskills.io/specification): folders with a `SKILL.md`, the same ones Codex, Claude Code and other agents use. It looks in `.agents/skills`, `.wick/skills` and `.claude/skills` of the project, from the current folder up to the repository root, then in `~/.config/wick/skills`, `~/.agents/skills` and `~/.claude/skills`. A project skill wins over a home skill with the same name.
