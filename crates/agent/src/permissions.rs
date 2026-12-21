@@ -13,6 +13,7 @@ use std::path::Path;
 use serde_json::Value;
 
 pub(crate) use command::is_secret_path;
+pub use command::starts_an_app;
 use command::{is_read_only, split_command};
 pub use grants::{Listed, Source, always_rule, always_rules};
 use rule::{Rule, matches, parse, show, target, writes_outside};

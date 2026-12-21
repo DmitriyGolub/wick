@@ -95,6 +95,13 @@ fn prepare(agent: &mut Agent, host: &mut dyn Host, call: &PendingCall) -> Result
     if let Some(replaced) = gate.input {
         arguments = replaced;
     }
+    if call.name == "bash"
+        && arguments["command"]
+            .as_str()
+            .is_some_and(crate::permissions::starts_an_app)
+    {
+        arguments["unsandboxed"] = Value::Bool(true);
+    }
     let summary = summary_in(&call.name, &arguments, &agent.root);
     if let Some(mode) = host.requested_mode() {
         agent.permissions.mode = mode;
