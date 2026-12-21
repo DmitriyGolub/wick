@@ -76,7 +76,7 @@ fn grep_and_glob_respect_gitignore() {
     std::fs::write(directory.path().join("main.rs"), "fn main() {}\n").unwrap();
     assert_eq!(
         run("grep", &json!({"pattern": "fn \\w+"}), &context).text,
-        "main.rs:1:fn main() {}"
+        "main.rs\n1:fn main() {}"
     );
     assert_eq!(
         run(
@@ -85,7 +85,7 @@ fn grep_and_glob_respect_gitignore() {
             &context
         )
         .text,
-        "main.rs:1:fn main() {}"
+        "main.rs\n1:fn main() {}"
     );
     assert_eq!(
         run("glob", &json!({"pattern": "**/*.rs"}), &context).text,
