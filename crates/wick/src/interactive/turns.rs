@@ -8,7 +8,7 @@ use wick_agent::permissions::Decision;
 use wick_wire::{ContentBlock, Message, Role};
 
 use super::host::Session;
-use super::{Block, Interface, commands, host};
+use super::{Block, Interface, host};
 
 impl Interface {
     pub(super) fn submit(&mut self) {
@@ -41,8 +41,7 @@ impl Interface {
     pub(super) fn start(&mut self, prompt: &str) {
         self.hints.plan_offer = false;
         if prompt.starts_with('/') {
-            self.echo_command(prompt);
-            commands::run(self, prompt);
+            self.run_command(prompt);
             return;
         }
         self.echo_prompt(prompt);

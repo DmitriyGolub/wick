@@ -3,7 +3,6 @@
 use super::{Interface, assist, compaction, diff, models, permissions, remote, sessions, share};
 use super::{directories, doctor, info, pr_comments, release, side, style, terminal_setup};
 use super::{rewind, skills, status, undo, vim, workflows};
-use crate::style::Color;
 
 /// The keys, `·` between them; `/help` prints the lines and `?` lays the keys out in columns.
 pub const KEYS: [&str; 8] = [
@@ -32,6 +31,8 @@ pub struct Command {
     pub aliases: &'static [&'static str],
     /// It works on the session, so it waits while a turn has it.
     pub needs_session: bool,
+    /// Alone, it opens a list under the input; the pick is echoed, not the bare command.
+    pub opens_list: bool,
     pub run: Handler,
 }
 
@@ -50,6 +51,7 @@ const fn on_session(
         help,
         aliases: &[],
         needs_session: true,
+        opens_list: false,
         run,
     }
 }
@@ -82,6 +84,7 @@ pub const COMMANDS: &[Command] = &[
         )
     },
     Command {
+        opens_list: true,
         aliases: &["/sessions", "/continue"],
         ..on_session(
             "/resume",
@@ -100,6 +103,7 @@ pub const COMMANDS: &[Command] = &[
         )
     },
     Command {
+        opens_list: true,
         aliases: &["/checkpoint", "/timeline", "/restore"],
         ..on_session(
             "/rewind",
@@ -108,12 +112,15 @@ pub const COMMANDS: &[Command] = &[
             |interface, arguments| rewind::command(interface, arguments.rest),
         )
     },
-    on_session(
-        "/undo",
-        "[N]",
-        "take back the last N turns: messages and file changes; alone, as /rewind",
-        |interface, arguments| undo::propose(interface, arguments.first),
-    ),
+    Command {
+        opens_list: true,
+        ..on_session(
+            "/undo",
+            "[N]",
+            "take back the last N turns: messages and file changes; alone, as /rewind",
+            |interface, arguments| undo::propose(interface, arguments.first),
+        )
+    },
     on_session(
         "/redo",
         "",
@@ -130,6 +137,7 @@ pub const COMMANDS: &[Command] = &[
         )
     },
     Command {
+        opens_list: true,
         aliases: &["/models"],
         ..on_session(
             "/model",
@@ -195,12 +203,15 @@ pub const COMMANDS: &[Command] = &[
         "fetch the pull request's review comments with gh and give them to the model",
         |interface, arguments| pr_comments::fetch(interface, arguments.first),
     ),
-    on_session(
-        "/workflows",
-        "[NAME [TEXT]]",
-        "list the workflows to pick one, or run NAME: its steps run as subagents",
-        |interface, arguments| workflows::command(interface, arguments.rest),
-    ),
+    Command {
+        opens_list: true,
+        ..on_session(
+            "/workflows",
+            "[NAME [TEXT]]",
+            "list the workflows to pick one, or run NAME: its steps run as subagents",
+            |interface, arguments| workflows::command(interface, arguments.rest),
+        )
+    },
     Command {
         aliases: &["/side"],
         ..on_session(
@@ -250,6 +261,7 @@ pub const COMMANDS: &[Command] = &[
         |interface, _| super::context::show(interface),
     ),
     Command {
+        opens_list: true,
         aliases: &["/bashes", "/tasks", "/ps"],
         ..any_time(
             "/jobs",
@@ -277,6 +289,7 @@ pub const COMMANDS: &[Command] = &[
         )
     },
     Command {
+        opens_list: true,
         aliases: &["/auth", "/connect"],
         ..on_session(
             "/login",
@@ -285,12 +298,15 @@ pub const COMMANDS: &[Command] = &[
             |interface, arguments| super::onboarding::command(interface, arguments.first),
         )
     },
-    any_time(
-        "/logout",
-        "[PROVIDER]",
-        "forget a saved key",
-        |interface, arguments| super::onboarding::logout(interface, arguments.first),
-    ),
+    Command {
+        opens_list: true,
+        ..any_time(
+            "/logout",
+            "[PROVIDER]",
+            "forget a saved key",
+            |interface, arguments| super::onboarding::logout(interface, arguments.first),
+        )
+    },
     any_time(
         "/editor",
         "",
@@ -488,19 +504,6 @@ pub fn run(interface: &mut Interface, line: &str) {
     (command.run)(interface, &arguments);
 }
 
-impl Interface {
-    pub(super) fn say(&mut self, text: &str) {
-        let room = super::screen::terminal_width().saturating_sub(3);
-        for row in text
-            .split('\n')
-            .flat_map(|line| crate::text::wrapped(line, room))
-        {
-            let line = format!("  {}", self.painter.paint(Color::Dim, &row));
-            self.finished.push(line);
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -520,5 +523,27 @@ mod tests {
         assert!(names.iter().all(|name| name.starts_with('/')));
         assert_eq!(find("/q").map(|command| command.name), Some("/quit"));
         assert!(find("/nothing").is_none());
+    }
+
+    #[test]
+    fn commands_that_open_a_list_alone_are_marked() {
+        let marked: Vec<&str> = COMMANDS
+            .iter()
+            .filter(|command| command.opens_list)
+            .map(|command| command.name)
+            .collect();
+        assert_eq!(
+            marked,
+            [
+                "/resume",
+                "/rewind",
+                "/undo",
+                "/model",
+                "/workflows",
+                "/jobs",
+                "/login",
+                "/logout"
+            ]
+        );
     }
 }

@@ -12,6 +12,7 @@ mod context;
 mod diff;
 mod directories;
 mod doctor;
+mod echo;
 mod editor;
 mod explore;
 mod external;
@@ -364,6 +365,7 @@ impl Interface {
         statusline::refresh(self);
         spending::remember_session(self);
         let finished = std::mem::take(&mut self.finished);
+        self.printed(&finished);
         let live = view::live(self);
         self.screen.draw(&finished, &live);
     }

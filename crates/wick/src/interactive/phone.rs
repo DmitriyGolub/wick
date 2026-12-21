@@ -188,6 +188,7 @@ fn new_conversation(interface: &mut Interface) {
         return;
     }
     super::sessions::new_conversation(interface);
+    interface.finished.push(String::new());
     interface.reply("new conversation; the earlier one is in /resume in the terminal");
 }
 

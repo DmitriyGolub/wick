@@ -90,6 +90,8 @@ pub struct Stream {
     /// A call is already in the scrollback since the last answer; the next one gets a blank
     /// line above it.
     pub step_shown: bool,
+    /// The running `/` command's echo, and how the scrollback ends.
+    pub echo: super::echo::Echo,
 }
 
 /// What the session used and cost, and how full the context is.

@@ -312,7 +312,8 @@ impl Interface {
 /// The picked choice Enter runs instead of the typed text: only when the text is not a whole
 /// command of its own, so `/mode` never runs `/model`.
 fn taken_on_enter(typed: &str, choices: &[Choice], selected: usize) -> Option<String> {
-    let whole = choices.iter().any(|choice| choice.name == typed);
+    let whole =
+        choices.iter().any(|choice| choice.name == typed) || super::commands::find(typed).is_some();
     let picked = choices.get(selected)?;
     (!whole).then(|| picked.name.clone())
 }
@@ -474,6 +475,8 @@ mod tests {
         );
         assert_eq!(taken_on_enter("/mo", &choices, 1).as_deref(), Some("/mode"));
         assert_eq!(taken_on_enter("/md", &choices, 1).as_deref(), Some("/mode"));
+        let quit = [Choice::new("/quit", String::new())];
+        assert_eq!(taken_on_enter("/exit", &quit, 0), None);
     }
 
     #[test]

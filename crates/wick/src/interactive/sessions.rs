@@ -10,6 +10,12 @@ use wick_agent::session::{self as sessions, LISTED};
 const FORK_TRIES: usize = 100;
 
 pub fn new_conversation(interface: &mut Interface) {
+    start_over(interface);
+    interface.say("new conversation");
+}
+
+/// Forgets the conversation, its checkpoints and what it cost.
+fn start_over(interface: &mut Interface) {
     if let Some(session) = interface.session.as_mut() {
         crate::setup::restart(&mut session.agent);
         session.checkpoints.clear();
@@ -20,14 +26,12 @@ pub fn new_conversation(interface: &mut Interface) {
     interface.meter.last_prompt = 0;
     interface.shell_notes.clear();
     super::plan_view::forget(interface);
-    interface.say("new conversation");
-    interface.finished.push(String::new());
 }
 
 /// `/clear`: a new conversation on an empty screen that starts with the start screen again,
 /// as a fresh `wick` would.
 pub fn clear(interface: &mut Interface) {
-    new_conversation(interface);
+    start_over(interface);
     interface.finished.clear();
     interface.screen.wipe();
     let model = interface.session.as_ref().map(|session| {
@@ -37,6 +41,9 @@ pub fn clear(interface: &mut Interface) {
     interface
         .finished
         .extend(crate::welcome::lines(true, model.as_deref()));
+    interface.blank_line();
+    interface.echo_again();
+    interface.say("new conversation");
 }
 
 pub fn resume(interface: &mut Interface, wanted: Option<&str>) {
