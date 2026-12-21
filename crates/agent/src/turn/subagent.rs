@@ -140,7 +140,7 @@ impl Agent {
     /// it is done.
     fn child(&mut self, history: Vec<Message>, session: Option<SessionLog>) -> Agent {
         Agent {
-            client: self.client.clone(),
+            client: self.client.for_helper(),
             target: self.target.clone(),
             system: self.system.clone(),
             tools: self.tools.clone(),

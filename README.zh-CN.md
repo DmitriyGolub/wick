@@ -179,7 +179,7 @@ wick --json -p "…"                            # 以 JSON 输出回答、token�
 | Ctrl+Z | 挂起；`fg` 恢复 |
 | 按两次 Ctrl+C 或 Ctrl+D | 退出；wick 会打印 `wick -r ID` 以便继续 |
 
-会话中只要运行过子代理、workflow 步骤或后台命令，底栏下方就会出现一个面板：第一行是 `◼ main`，下面是其余各项。每行有状态标记（运行中转圈，`✓` 完成，`✗` 失败，`◼` 已停止，`!` 等待批准）、名称、当前在做什么（`Running cargo test`）、耗时、token 和费用。子代理的名称取自模型传给 `agent` 工具的 `name`，没有时取任务的前几个词；workflow 步骤用它的 `##` 标题。输入为空时按 Down 选中一行，Up 和 Down 移动，Enter 在输入框上方显示该代理自己的记录（`viewing explore · esc back to main`），`x` 只停止这一个，连同它正在运行的命令，Esc 返回。子代理结束时，主记录里会多一行，例如 `✓ explore finished · 1m 12s · 57.1k tokens`。已结束的行在 15 分钟后、下一轮开始时移除。
+会话中只要运行过子代理、workflow 步骤或后台命令，底栏下方就会出现一个面板：第一行是 `◼ main`，下面是其余各项。每行有状态标记（运行中转圈，`✓` 完成，`✗` 失败，`◼` 已停止，`!` 等待批准）、名称、当前在做什么（`Running cargo test`）、耗时、token 和费用。子代理的名称取自模型传给 `agent` 工具的 `name`，没有时取任务的前几个词；workflow 步骤用它的 `##` 标题。输入为空时按 Down 选中一行，Up 和 Down 移动，Enter 在输入框上方显示该代理自己的记录（`viewing explore · esc back to main`），`x` 只停止这一个，连同它正在运行的命令，Esc 返回。子代理结束时，主记录里会多一行，例如 `✓ explore finished · 1m 12s · 57.1k tokens`。已结束的行在 15 分钟后、下一轮开始时移除。在槽位数量有限的本地服务器上（或设置了 `[limits] parallel_requests` 时），你正在对话的主会话请求优先于正在等待的子代理和 workflow 步骤请求，回复不会排在助手后面。
 
 长段粘贴显示为 `[Pasted 43 lines]`，模型会收到完整内容。`cat log | wick -p "解释"` 会把管道里的文本附加到输入中；已给出提问时，wick 最多等两秒让管道开始输出，没有就继续，所以打开却没有数据的 stdin 不会卡住它。`wick -p -` 从 stdin 读取提问本身。输出接到 `head` 这类程序、读取方提前关闭时，wick 安静退出。
 

@@ -29,6 +29,7 @@ pub struct Endpoint {
 pub struct Client {
     agent: Agent,
     gate: RequestGate,
+    priority: crate::Priority,
 }
 
 impl Client {
@@ -44,6 +45,17 @@ impl Client {
         Self {
             agent,
             gate: RequestGate::default(),
+            priority: crate::Priority::Main,
+        }
+    }
+
+    /// The same client, sharing the gate, for work the conversation handed off: its requests
+    /// wait while the conversation's own are waiting.
+    #[must_use]
+    pub fn for_helper(&self) -> Self {
+        Self {
+            priority: crate::Priority::Helper,
+            ..self.clone()
         }
     }
 
@@ -68,8 +80,9 @@ impl Client {
         let agent = self.agent.clone();
         let endpoint = endpoint.clone();
         let gate = self.gate.clone();
+        let priority = self.priority;
         std::thread::spawn(move || {
-            let Some(_permit) = gate.enter(&cancel) else {
+            let Some(_permit) = gate.enter(&cancel, priority) else {
                 let _ = sender.send(StreamEvent::Done {
                     stop: StopReason::Cancelled,
                 });

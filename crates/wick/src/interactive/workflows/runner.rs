@@ -143,7 +143,7 @@ fn follow_run(run: Arc<AtomicBool>, steps: Vec<Arc<AtomicBool>>) -> Arc<AtomicBo
 fn step_agent(parent: &Agent, config: &crate::config::Config, cancel: Arc<AtomicBool>) -> Agent {
     let hooks = crate::setup::hooks(config, &cancel).unwrap_or_default();
     Agent {
-        client: parent.client.clone(),
+        client: parent.client.for_helper(),
         target: parent.target.clone(),
         system: parent.system.clone(),
         tools: parent.tools.clone(),

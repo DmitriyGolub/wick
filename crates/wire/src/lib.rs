@@ -20,7 +20,7 @@ pub mod windows;
 
 pub use client::{Client, Endpoint};
 pub use event::{StopReason, StreamEvent, Usage, WireError};
-pub use gate::RequestGate;
+pub use gate::{Priority, RequestGate};
 pub use images::{ImageBackend, ImageRequest, InputImage, Size};
 pub use local::{LocalServer, ModelEntry, ModelFacts, is_local};
 pub use media::{MediaApi, MediaKind, MediaModel, MediaModels};
