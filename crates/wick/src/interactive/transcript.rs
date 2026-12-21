@@ -23,17 +23,17 @@ impl Interface {
         super::agents_panel::observe(self, &event);
         match event {
             AgentEvent::Stream(StreamEvent::TextDelta(text)) => {
-                self.streamed();
+                self.streamed(text.chars().count());
                 self.turn.streamed_characters += text.chars().count();
                 self.tell_phone(|remote| remote.text(&text));
                 self.answer_text(&text);
             }
             AgentEvent::Stream(StreamEvent::ToolCallDelta { arguments, .. }) => {
-                self.streamed();
+                self.streamed(arguments.chars().count());
                 self.turn.streamed_characters += arguments.chars().count();
             }
             AgentEvent::Stream(StreamEvent::ThinkingDelta(text)) => {
-                self.streamed();
+                self.streamed(text.chars().count());
                 self.turn.streamed_characters += text.chars().count();
                 self.think(&text);
             }
@@ -74,9 +74,14 @@ impl Interface {
         self.end_answer();
         self.flush_explored();
         self.separate(Block::Work);
+        if usage == wick_wire::Usage::default() {
+            self.stream.previous = None;
+            return;
+        }
         let mut line = render::finish_line(self.painter, usage, elapsed_ms);
         let width = terminal_width();
-        if let Some(rate) = super::working::rate(usage.output, self.streaming_so_far()) {
+        let pieces = self.turn.pieces;
+        if let Some(rate) = super::working::rate(usage.output, self.streaming_so_far(), pieces) {
             let rate = self.painter.paint(Color::Dim, &format!(" · {rate}"));
             let visible = crate::text::visible_width;
             if visible(&line) + visible(&rate) < width {

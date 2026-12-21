@@ -67,6 +67,7 @@ pub struct Turn {
     /// per second.
     pub streaming: std::time::Duration,
     pub first_delta: Option<Instant>,
+    pub pieces: super::working::Pieces,
     pub last_delta: Option<Instant>,
     pub compacting: bool,
     /// The history's length before the turn, to tell whether it added anything.

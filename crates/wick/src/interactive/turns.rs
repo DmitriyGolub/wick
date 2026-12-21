@@ -84,6 +84,7 @@ impl Interface {
         self.turn.streaming = std::time::Duration::ZERO;
         self.turn.last_delta = None;
         self.turn.first_delta = None;
+        self.turn.pieces = super::working::Pieces::default();
         self.turn.running_tool = None;
         self.turn_cost_starts();
         let mut content: Vec<ContentBlock> = self

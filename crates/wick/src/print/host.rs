@@ -82,7 +82,9 @@ impl PrintHost {
 
     fn finish(&mut self, usage: Usage, elapsed_ms: u64) {
         self.end_answer();
-        eprintln!("{}", render::finish_line(self.err, usage, elapsed_ms));
+        if usage != Usage::default() {
+            eprintln!("{}", render::finish_line(self.err, usage, elapsed_ms));
+        }
     }
 }
 

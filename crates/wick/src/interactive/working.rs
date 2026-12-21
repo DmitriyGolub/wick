@@ -44,7 +44,7 @@ pub fn working_lines(interface: &Interface, now: Option<String>) -> Option<Strin
         interface.turn.count + usize::try_from(elapsed.as_secs() / WORD_SECONDS).unwrap_or(0);
     let word = WORDS[turn % WORDS.len()];
     let tokens = tokens(interface);
-    let speed = rate(tokens, interface.streaming_so_far())
+    let speed = rate(tokens, interface.streaming_so_far(), interface.turn.pieces)
         .map_or_else(String::new, |rate| format!(" · {rate}"));
     let detail = format!(
         "({} · ↓ {} tokens{speed} · esc to stop)",
@@ -69,10 +69,35 @@ pub fn working_lines(interface: &Interface, now: Option<String>) -> Option<Strin
 const FASTEST_RATE: f64 = 1000.0;
 /// Streaming shorter than this gives no rate worth showing.
 const SHORTEST_RATE: Duration = Duration::from_secs(1);
+/// Fewer pieces than this, or one piece holding more than half the text, and the stream came
+/// in bursts that say nothing about the model's speed.
+const FEWEST_PIECES: u32 = 8;
+
+/// The pieces the stream came in, to tell a steady stream from a buffered burst.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct Pieces {
+    pub count: u32,
+    pub characters: usize,
+    pub largest: usize,
+}
+
+impl Pieces {
+    fn add(&mut self, characters: usize) {
+        self.count += 1;
+        self.characters += characters;
+        self.largest = self.largest.max(characters);
+    }
+
+    /// Many small pieces: the time between them is the model writing.
+    pub fn steady(self) -> bool {
+        self.count >= FEWEST_PIECES && self.largest * 2 <= self.characters
+    }
+}
 
 impl Interface {
     /// Notes a piece of the stream: a reply streams from its first piece to its last.
-    pub(super) fn streamed(&mut self) {
+    pub(super) fn streamed(&mut self, characters: usize) {
+        self.turn.pieces.add(characters);
         let now = std::time::Instant::now();
         self.turn.first_delta.get_or_insert(now);
         self.turn.last_delta = Some(now);
@@ -95,11 +120,11 @@ impl Interface {
     }
 }
 
-/// How fast the model writes: `42 tok/s`, once it has streamed long enough to tell.
-pub fn rate(tokens: u64, streaming: Duration) -> Option<String> {
+/// How fast the model writes: `42 tok/s`, once a steady stream ran long enough to tell.
+pub fn rate(tokens: u64, streaming: Duration, pieces: Pieces) -> Option<String> {
     let per_second = tokens as f64 / streaming.as_secs_f64().max(f64::EPSILON);
-    (streaming >= SHORTEST_RATE && per_second <= FASTEST_RATE)
-        .then(|| format!("{per_second:.0} tok/s"))
+    let telling = streaming >= SHORTEST_RATE && pieces.steady() && tokens > 0;
+    (telling && per_second <= FASTEST_RATE).then(|| format!("{per_second:.0} tok/s"))
 }
 
 /// Tokens the turn produced: what the server counted, and an estimate of what streamed since.
@@ -135,12 +160,26 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_rate_needs_a_second_of_streaming() {
-        assert_eq!(rate(500, Duration::from_millis(500)), None);
+    fn a_rate_needs_a_second_of_steady_streaming() {
+        let mut steady = Pieces::default();
+        for _ in 0..20 {
+            steady.add(12);
+        }
+        assert_eq!(rate(500, Duration::from_millis(500), steady), None);
         assert_eq!(
-            rate(500, Duration::from_secs(10)).as_deref(),
+            rate(500, Duration::from_secs(10), steady).as_deref(),
             Some("50 tok/s")
         );
+        assert_eq!(rate(0, Duration::from_secs(10), steady), None);
+        let mut burst = steady;
+        burst.add(4000);
+        assert_eq!(rate(500, Duration::from_secs(10), burst), None);
+        let few = Pieces {
+            count: 3,
+            characters: 30,
+            largest: 10,
+        };
+        assert_eq!(rate(500, Duration::from_secs(10), few), None);
     }
 
     #[test]
