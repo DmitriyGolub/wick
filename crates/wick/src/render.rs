@@ -124,6 +124,7 @@ pub fn tool_result_lines(
     if name == "bash" {
         let (output, hint) = without_sandbox_hint(output);
         let (body, ending) = output.rsplit_once('\n').unwrap_or(("", output));
+        let body = without_job_note(body);
         let ending = if hint {
             format!("{ending} · the sandbox may have blocked it")
         } else {
@@ -178,6 +179,20 @@ pub fn without_sandbox_hint(output: &str) -> (&str, bool) {
         }
         _ => (output, false),
     }
+}
+
+/// The output of a command that went on as a job, without the note that tells the model how
+/// to reach it.
+fn without_job_note(body: &str) -> &str {
+    match body.rsplit_once('\n') {
+        Some((rest, last)) if is_job_note(last) => rest,
+        None if is_job_note(body) => "",
+        _ => body,
+    }
+}
+
+fn is_job_note(line: &str) -> bool {
+    line.contains("bash_output {\"id\": \"job") && line.ends_with("bash_kill stops it")
 }
 
 /// A short look at a command's output under a branch: its first lines, or its last ones when
@@ -290,6 +305,25 @@ pub fn thousands(count: u64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_command_gone_on_as_a_job_shows_its_output_without_the_note_for_the_model() {
+        let note = "bash_output {\"id\": \"job1\"} with wait or until reads on, bash_kill stops it";
+        let output = format!("start\n{note}\nstill running after 3s as job1");
+        let lines = tool_result_lines(Painter::plain(), "bash", "sleep 9", &output, false);
+        assert_eq!(
+            lines,
+            [
+                "│ bash  sleep 9 · still running after 3s as job1",
+                "│ ⎿ start"
+            ]
+        );
+        let moved = format!(
+            "the user moved this command to the background; it still runs. {note}\nmoved to background as job1"
+        );
+        let lines = tool_result_lines(Painter::plain(), "bash", "sleep 9", &moved, false);
+        assert_eq!(lines, ["│ bash  sleep 9 · moved to background as job1"]);
+    }
 
     #[test]
     fn command_shows_its_ending_and_a_short_preview() {

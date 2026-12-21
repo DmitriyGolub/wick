@@ -60,7 +60,7 @@ fn done_count(items: &[PlanItem]) -> usize {
         .count()
 }
 
-/// `  Todos 1/3 ⎿ ◼ run the tests`, one row cut to the width, while a turn runs and a step is
+/// `  Todos 1/3 · ◼ run the tests`, one row cut to the width, while a turn runs and a step is
 /// left.
 fn row(interface: &Interface) -> Option<String> {
     interface.turn.started?;
@@ -74,13 +74,13 @@ fn row(interface: &Interface) -> Option<String> {
 fn row_for(painter: Painter, items: &[PlanItem], width: usize) -> Option<String> {
     let current = plan_current(items)?;
     let count = format!("{HEADING} {}/{}", done_count(items), items.len());
-    let plain_head = format!("{LEAD}{count} {BRANCH}{} ", mark(current.status));
+    let plain_head = format!("{LEAD}{count} · {} ", mark(current.status));
     let room = width.saturating_sub(crate::text::visible_width(&plain_head));
     let text = crate::text::cut(&one_line(&current.text), room);
     let head = format!(
-        "{LEAD}{} {}{} ",
+        "{LEAD}{} {} {} ",
         painter.paint(Color::Dim, &count),
-        painter.paint(Color::Dim, BRANCH),
+        painter.paint(Color::Dim, "·"),
         mark_styled(painter, current.status)
     );
     Some(head + &styled(painter, current.status, &text))

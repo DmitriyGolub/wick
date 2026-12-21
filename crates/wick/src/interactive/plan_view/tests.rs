@@ -25,7 +25,7 @@ fn the_row_names_the_running_step_and_goes_when_all_are_done() {
     let mut items = plan();
     assert_eq!(
         row_for(painter, &items, 80).as_deref(),
-        Some("  Todos 1/3 ⎿ ◼ run the tests")
+        Some("  Todos 1/3 · ◼ run the tests")
     );
     for item in &mut items {
         item.status = PlanStatus::Done;
