@@ -174,6 +174,16 @@ wick --json -p "…"                            # 以 JSON 输出回答、token�
 
 长段粘贴显示为 `[Pasted 43 lines]`，模型会收到完整内容。`cat log | wick -p "解释"` 会把管道里的文本附加到输入中。
 
+## 屏幕上显示什么
+
+- 只查看不修改的调用（`read`、`grep`、`glob`，以及 `ls`、`cat`、`rg`、`git status` 这类命令）合并成一个块：`explored 7 calls · ctrl+o`，下面每类动作一行，如 `List ~/Downloads, /Applications`、`Read src/main.rs`。其他命令显示输出的前两行，失败时显示最后两行。Ctrl+O 查看全部输出。
+- 一轮运行时，状态行每秒更新：时间、已生成的 token 和每秒 token 数，`Rooting… (1m 08s · ↓ 7.7k tokens · 41 tok/s · esc to stop)`。下面一行是正在运行的调用及其时间和输出行数，`bash  cargo test (12s · 340 lines)`，没有调用时显示提示。一轮结束的汇总行也带上速度。
+- 运行中输入的消息排在状态行下面，底色和提示相同，标注 `Queued · ↑ edits`。
+- 回答中的标题、粗体、斜体、删除线、引用、任务列表、分隔线和表格都会渲染。代码块和 diff 由内置的小型高亮器着色，支持 Rust、Python、JS/TS、Go、类 C 语言、shell、Ruby、Lua、SQL、JSON、TOML 和 YAML；原地修改的行里，改动的词用更亮的背景标出。链接、裸地址和存在的路径都可以点击。
+- 输入时，已知的 `/命令`、`@路径` 提及和 `[Image #1]` 占位符会着色。
+- 只有当超过 4k token 的提示有一半以上被重新读取时，缓存未命中才显示一行暗色提示；所有未命中都在 `/status` 里。
+- 其他工具的命令名也能用：`/models`、`/sessions`、`/continue`、`/branch`、`/checkpoint`、`/compress`、`/settings`、`/themes`、`/share`（导出 Markdown）、`/rc`、`/about`、`/?` 等。输入 `/redo`、`/cd`、`/todos` 等时，wick 会说明用什么代替。`/editor` 在 `$EDITOR` 中编写消息。
+
 ## 模型
 
 | 位置 | 方式 |

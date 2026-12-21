@@ -174,6 +174,16 @@ Once a subagent, a workflow step or a background command has run, a panel under 
 
 A long paste shows as `[Pasted 43 lines]`; the model gets all of it. `cat log | wick -p "explain"` adds the piped text to the prompt.
 
+## What you see
+
+- Calls that only look around (`read`, `grep`, `glob`, and commands such as `ls`, `cat`, `rg`, `git status`) gather into one block: `explored 7 calls · ctrl+o`, then a line per kind, `List ~/Downloads, /Applications`, `Read src/main.rs`. Other commands show their first two lines of output, or the last two when they fail. Ctrl+O shows all of it.
+- While a turn runs, the status line ticks every second: time, tokens so far and tokens per second, `Rooting… (1m 08s · ↓ 7.7k tokens · 41 tok/s · esc to stop)`. The line under it shows the running call with its time and output lines, `bash  cargo test (12s · 340 lines)`, or a tip. The summary after a turn ends with the same rate.
+- Messages typed during a turn wait on the prompt's band under the status, marked `Queued · ↑ edits`.
+- Answers render headings, bold, italic, strike, quotes, task lists, rules and tables. Code blocks and diffs are colored by a small built-in highlighter for Rust, Python, JS/TS, Go, C-like languages, shell, Ruby, Lua, SQL, JSON, TOML and YAML; in a line changed in place, the changed words get a brighter background. Links, bare addresses and paths that exist are clickable.
+- In the input, a known `/command`, `@path` mentions and `[Image #1]` placeholders are colored as you type.
+- A cache miss gets one dim line only when more than half of a prompt over 4k tokens is read again; `/status` keeps every miss.
+- Names from other agents work too: `/models`, `/sessions`, `/continue`, `/branch`, `/checkpoint`, `/compress`, `/settings`, `/themes`, `/share` (exports Markdown), `/rc`, `/about`, `/?` and more. `/redo`, `/cd`, `/todos` and a few others say what wick does instead. `/editor` opens `$EDITOR` for the message.
+
 ## Models
 
 | Where | How |
