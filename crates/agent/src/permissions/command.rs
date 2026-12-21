@@ -47,6 +47,25 @@ const READ_ONLY_COMMANDS: &[&str] = &[
     "gh workflow list",
     "gh workflow view",
     "gh search",
+    "sort",
+    "uniq",
+    "cut",
+    "tr",
+    "nl",
+    "diff",
+    "du",
+    "tree",
+    "basename",
+    "dirname",
+    "realpath",
+    "jq",
+    "column",
+    "pdfinfo",
+    "pdftotext",
+    "pdffonts",
+    "shasum",
+    "md5",
+    "date",
 ];
 
 /// Flags that turn a reading command into one that writes files or runs other programs.
@@ -65,25 +84,44 @@ const UNSAFE_FLAGS: &[&str] = &[
     "-fls",
 ];
 
-/// Splits `a && b | c` into simple commands. `None` when the command can't be judged by parts.
+/// Splits `make && test | less` into simple commands, leaving quoted text whole: `grep 'a|b'` is one
+/// command. `None` when the command can't be judged by parts: a substitution, a redirect to a
+/// file or a second line outside single quotes.
 pub(super) fn split_command(command: &str) -> Option<Vec<String>> {
     let command = HARMLESS_REDIRECTS
         .iter()
         .fold(command.to_owned(), |command, redirect| {
             command.replace(redirect, "")
         });
-    if command.contains("$(")
-        || command.contains('`')
-        || command.contains('>')
-        || command.contains('\n')
-    {
+    let mut parts = Vec::new();
+    let mut current = String::new();
+    let mut quote: Option<char> = None;
+    let mut previous = ' ';
+    for character in command.chars() {
+        match (quote, character) {
+            (Some(open), _) if character == open => quote = None,
+            (Some('\''), _) => {}
+            (Some(_), '`') | (None, '`' | '>' | '\n') => return None,
+            (Some(_) | None, '(') if previous == '$' => return None,
+            (None, '\'' | '"') => quote = Some(character),
+            (None, '|' | ';' | '&') => {
+                parts.push(std::mem::take(&mut current));
+                previous = character;
+                continue;
+            }
+            _ => {}
+        }
+        current.push(character);
+        previous = character;
+    }
+    if quote.is_some() {
         return None;
     }
-    let parts: Vec<String> = command
-        .split(['|', ';', '&'])
-        .map(str::trim)
+    parts.push(current);
+    let parts: Vec<String> = parts
+        .iter()
+        .map(|part| part.trim().to_owned())
         .filter(|part| !part.is_empty())
-        .map(str::to_owned)
         .collect();
     (!parts.is_empty()).then_some(parts)
 }
@@ -99,7 +137,9 @@ pub(super) fn is_read_only(command: &str) -> bool {
         .split_whitespace()
         .map(|word| word.trim_matches(['\'', '"']))
         .collect();
+    let writes_a_file = words.first() == Some(&"pdftotext") && !words.contains(&"-");
     listed
+        && !writes_a_file
         && !words.iter().any(|word| {
             UNSAFE_FLAGS
                 .iter()
@@ -107,6 +147,7 @@ pub(super) fn is_read_only(command: &str) -> bool {
                 || (words.first() == Some(&"git")
                     && words.get(1) == Some(&"branch")
                     && word.starts_with('-'))
+                || (words.first() == Some(&"sort") && word.starts_with("-o"))
                 || is_secret_path(word)
         })
 }
@@ -159,5 +200,36 @@ mod app_tests {
         assert!(starts_an_app("npx playwright test"));
         assert!(!starts_an_app("cargo test"));
         assert!(!starts_an_app("pandoc a.html -o a.pdf"));
+    }
+}
+
+#[cfg(test)]
+mod split_tests {
+    use super::{is_read_only, split_command};
+
+    #[test]
+    fn quoted_pipes_and_angle_brackets_stay_in_one_command() {
+        let command = "pdftotext -bbox a.pdf - | grep -E 'СДЕЛАНО|ВЕС' | head -20; echo ---";
+        assert_eq!(
+            split_command(command).unwrap(),
+            [
+                "pdftotext -bbox a.pdf -",
+                "grep -E 'СДЕЛАНО|ВЕС'",
+                "head -20",
+                "echo ---"
+            ]
+        );
+        assert_eq!(split_command("grep -n '<td>' a.html").unwrap().len(), 1);
+        assert_eq!(split_command("echo a > out.txt"), None);
+        assert_eq!(split_command("echo \"$(cat x)\""), None);
+        assert_eq!(split_command("echo 'it''s"), None);
+        assert!(
+            split_command(command)
+                .unwrap()
+                .iter()
+                .all(|part| is_read_only(part))
+        );
+        assert!(!is_read_only("pdftotext a.pdf out.txt"));
+        assert!(!is_read_only("sort -o out.txt in.txt"));
     }
 }
