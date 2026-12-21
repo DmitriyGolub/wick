@@ -251,6 +251,27 @@ mod macos {
     }
 
     #[test]
+    fn signals_only_what_the_command_started() {
+        let mut stranger = std::process::Command::new("/bin/sleep")
+            .arg("30")
+            .spawn()
+            .unwrap();
+        let project = tempfile::tempdir().unwrap();
+        let command = format!(
+            "/bin/sleep 30 & own=$!; kill {}; kill $own && echo own stopped",
+            stranger.id()
+        );
+        let output = run(
+            "bash",
+            &json!({"command": command}),
+            &context(project.path()),
+        );
+        assert!(output.text.contains("own stopped"), "{}", output.text);
+        assert!(stranger.try_wait().unwrap().is_none(), "{}", output.text);
+        stranger.kill().unwrap();
+    }
+
+    #[test]
     fn a_server_started_in_the_sandbox_answers_inside_it() {
         let project = tempfile::tempdir().unwrap();
         let command = "/usr/bin/nc -l 127.0.0.1 47891 >/dev/null & sleep 0.3; /usr/bin/nc -z -w 2 127.0.0.1 47891";

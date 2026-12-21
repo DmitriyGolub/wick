@@ -1,6 +1,6 @@
 //! A Seatbelt profile for `sandbox-exec`: everything is allowed except writes outside the
-//! granted folders, the terminal, launching apps and, unless allowed, the network beyond
-//! loopback.
+//! granted folders, the terminal, launching apps, signals to programs the command did not
+//! start and, unless allowed, the network beyond loopback.
 
 use std::fmt::Write;
 use std::path::PathBuf;
@@ -21,6 +21,10 @@ const TERMINAL: &str = "(deny file-read* file-write* file-ioctl (literal \"/dev/
 /// `open` and `osascript` ask Launch Services to start an app, which runs outside the sandbox.
 const LAUNCHING: &str = "(deny mach-lookup (global-name-prefix \"com.apple.coreservices.\") \
 (global-name-prefix \"com.apple.lsd\"))\n";
+
+/// `pkill node` or `killall node` would stop every such program of the user, other projects'
+/// servers included; a command may signal only what it started itself.
+const SIGNALS: &str = "(deny signal)\n(allow signal (target same-sandbox))\n";
 
 /// With the network off, loopback stays open, as in Codex: a dev server can listen and tests
 /// can reach it. Binding any address is allowed, but only connections from and to this
@@ -52,6 +56,7 @@ pub fn profile(grants: &Grants, network: bool) -> (String, Vec<(String, PathBuf)
     );
     profile.push_str(TERMINAL);
     profile.push_str(LAUNCHING);
+    profile.push_str(SIGNALS);
     if !network {
         profile.push_str(NO_NETWORK);
     }
