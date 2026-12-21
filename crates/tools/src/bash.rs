@@ -129,6 +129,7 @@ moved to background as {id}"
 
 fn start(mut shell: Command, cwd: &std::path::Path) -> std::io::Result<Child> {
     crate::process::remove_secrets(&mut shell);
+    crate::login_path::use_login_path(&mut shell);
     shell
         .current_dir(cwd)
         .stdin(Stdio::null())

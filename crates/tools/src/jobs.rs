@@ -108,6 +108,7 @@ impl Jobs {
             .map_err(|error| format!("cannot create {}: {error}", log.display()))?;
         let errors = file.try_clone().map_err(|error| error.to_string())?;
         crate::process::remove_secrets(&mut shell);
+        crate::login_path::use_login_path(&mut shell);
         shell
             .stdin(Stdio::null())
             .stdout(Stdio::from(file))

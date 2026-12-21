@@ -9,6 +9,7 @@ mod glob;
 mod grep;
 mod image;
 mod jobs;
+mod login_path;
 mod media;
 mod output;
 mod plan;
@@ -26,6 +27,7 @@ pub use context::ToolContext;
 pub use glob::project_files;
 pub use image::{NAME as IMAGE_TOOL, spec as image_spec};
 pub use jobs::{JobView, Jobs};
+pub use login_path::{find_login_path, use_login_path};
 pub use media::{Media, approval_note, is_media_tool};
 pub use output::shorten;
 pub use plan::{

@@ -52,6 +52,7 @@ impl Connection {
         for name in &config.hidden_environment {
             command.env_remove(name);
         }
+        wick_tools::use_login_path(&mut command);
         command
             .args(&config.arguments)
             .envs(&config.environment)

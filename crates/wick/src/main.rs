@@ -36,6 +36,7 @@ use cli::Command;
 
 fn main() -> ExitCode {
     let arguments: Vec<String> = std::env::args().skip(1).collect();
+    wick_tools::find_login_path(paths::Paths::detect().state.join("login-path"));
     match cli::parse(&arguments) {
         Ok(Command::Help) => print!("{}", cli::usage()),
         Ok(Command::Interactive(mut options)) => {

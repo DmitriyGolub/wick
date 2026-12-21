@@ -12,7 +12,7 @@ const STOP_POLL: Duration = Duration::from_millis(25);
 /// Process groups of the commands and jobs that run now, for `stop_all`.
 static GROUPS: Mutex<Vec<u32>> = Mutex::new(Vec::new());
 
-/// `sh -c`, or `powershell -Command` on Windows.
+/// `sh -c`, or `powershell -Command` on Windows, with the login PATH when wick's is thin.
 pub fn shell(script: &str) -> Command {
     if cfg!(windows) {
         let mut shell = Command::new("powershell");
@@ -21,6 +21,7 @@ pub fn shell(script: &str) -> Command {
     } else {
         let mut shell = Command::new("sh");
         shell.args(["-c", script]);
+        crate::login_path::use_login_path(&mut shell);
         shell
     }
 }
