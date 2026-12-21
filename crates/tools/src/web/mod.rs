@@ -136,6 +136,8 @@ pub(crate) fn markdown_of(html: &str, url: &str) -> String {
 }
 pub use search::run as run_search;
 
+const TEXT_FILE_ENDINGS: [&str; 4] = [".md", ".markdown", ".txt", ".mdx"];
+
 /// Turns a response into text the model can read, or says why it cannot.
 fn readable(response: http::Response) -> Result<Readable, String> {
     let kind = response
@@ -175,6 +177,7 @@ fn readable(response: http::Response) -> Result<Readable, String> {
         || kind.contains("javascript")
         || kind.contains("yaml")
         || kind.contains("toml");
+    let textual = textual || (is_unknown_binary(&kind) && names_text_file(&response.url));
     if !textual || response.body.contains(&0) {
         return Err(format!(
             "{} is {kind}, not text; wick reads only text pages",
@@ -187,6 +190,23 @@ fn readable(response: http::Response) -> Result<Readable, String> {
         text: text.into_owned(),
         truncated: response.truncated,
     })
+}
+
+/// A type servers send when they do not know better, such as for `.md` files.
+fn is_unknown_binary(kind: &str) -> bool {
+    matches!(kind, "application/octet-stream" | "binary/octet-stream")
+}
+
+/// Whether the address ends in a text file name, such as the `.html.md` pages of docs sites.
+fn names_text_file(url: &str) -> bool {
+    let path = url
+        .split(['?', '#'])
+        .next()
+        .unwrap_or(url)
+        .to_ascii_lowercase();
+    TEXT_FILE_ENDINGS
+        .iter()
+        .any(|ending| path.ends_with(ending))
 }
 
 /// Page text inside the marker, with any closing marker in the page itself broken up.

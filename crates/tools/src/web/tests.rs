@@ -138,7 +138,7 @@ fn follows_redirects_on_the_same_site_only() {
 }
 
 #[test]
-fn reads_gzip_text_json_and_refuses_pdf() {
+fn reads_gzip_text_json_and_markdown_files_and_refuses_pdf() {
     let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
     encoder.write_all(b"plain words").unwrap();
     let gzip = encoder.finish().unwrap();
@@ -163,6 +163,22 @@ fn reads_gzip_text_json_and_refuses_pdf() {
             "/png",
             reply(200, &[("content-type", "image/png")], b"\x89PNG\0"),
         ),
+        (
+            "/docs/scene.Graphics.html.md",
+            reply(
+                200,
+                &[("content-type", "binary/octet-stream")],
+                b"# Graphics",
+            ),
+        ),
+        (
+            "/blob",
+            reply(
+                200,
+                &[("content-type", "application/octet-stream")],
+                b"# Not named",
+            ),
+        ),
     ]);
     let (_directory, context) = context(local());
     let fetch = |path: &str| {
@@ -176,6 +192,12 @@ fn reads_gzip_text_json_and_refuses_pdf() {
     assert!(fetch("/json").text.contains("{\"a\":1}"));
     assert!(fetch("/pdf").text.contains("not supported yet"));
     assert!(fetch("/png").is_error);
+    assert!(
+        fetch("/docs/scene.Graphics.html.md")
+            .text
+            .contains("\n# Graphics\n")
+    );
+    assert!(fetch("/blob").is_error);
 }
 
 #[test]
