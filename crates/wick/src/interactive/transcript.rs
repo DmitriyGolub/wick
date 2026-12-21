@@ -333,6 +333,30 @@ impl Interface {
         self.stream.in_answer = false;
     }
 
+    /// Why the turn ended without an answer, wrapped under its mark: amber when stopped,
+    /// red when it failed.
+    fn show_problem(&mut self, problem: &str, stopped: bool) {
+        if self.finished.last().is_some_and(String::is_empty) {
+            self.finished.pop();
+        }
+        let (color, mark) = if stopped {
+            (Color::Amber, " ")
+        } else {
+            (Color::Rose, render::FAILED_MARK)
+        };
+        let room = terminal_width().saturating_sub(3);
+        for (index, row) in crate::text::wrapped(problem, room).iter().enumerate() {
+            let lead = if index == 0 { mark } else { " " };
+            let line = format!(
+                "{} {}",
+                self.painter.paint(color, lead),
+                self.painter.paint(color, row)
+            );
+            self.finished.push(line);
+        }
+        self.finished.push(String::new());
+    }
+
     pub(super) fn turn_done(&mut self, session: Box<Session>, end: &TurnEnd) {
         self.end_answer();
         self.flush_explored();
@@ -346,20 +370,7 @@ impl Interface {
         };
         self.tell_phone(|remote| remote.turn_end(problem.as_deref()));
         if let Some(problem) = problem {
-            if self.finished.last().is_some_and(String::is_empty) {
-                self.finished.pop();
-            }
-            let line = if matches!(end, TurnEnd::Cancelled) {
-                format!("  {}", self.painter.paint(Color::Amber, &problem))
-            } else {
-                format!(
-                    "{} {}",
-                    self.painter.paint(Color::Rose, render::FAILED_MARK),
-                    self.painter.paint(Color::Rose, &problem)
-                )
-            };
-            self.finished.push(line);
-            self.finished.push(String::new());
+            self.show_problem(&problem, matches!(end, TurnEnd::Cancelled));
         }
         let withdrawn = matches!(end, TurnEnd::Cancelled | TurnEnd::Blocked { .. })
             && session.agent.history.len() == self.turn.history_before;
