@@ -278,7 +278,10 @@ impl crate::jobs::Resource for Browser {
         };
         Some(crate::JobView {
             id: NAME.into(),
-            command: format!("{name} · {mode} · {} tabs", status.tabs),
+            command: match status.tabs {
+                1 => format!("{name} · {mode} · 1 tab"),
+                tabs => format!("{name} · {mode} · {tabs} tabs"),
+            },
             state: "running".into(),
             seconds: status.seconds,
             last_line: if status.title.is_empty() {
@@ -302,6 +305,20 @@ impl crate::jobs::Resource for Browser {
     }
 }
 
+/// The action a call asks for; models that leave it out mean `open` when they give a URL and
+/// `fill` when they give fields.
+pub fn action_of(arguments: &serde_json::Value) -> &str {
+    match arguments["action"]
+        .as_str()
+        .filter(|action| !action.is_empty())
+    {
+        Some(action) => action,
+        None if arguments["url"].is_string() => "open",
+        None if arguments["fields"].is_object() => "fill",
+        None => "snapshot",
+    }
+}
+
 /// The host of a URL in lowercase, without user or port.
 pub fn host_of(url: &str) -> String {
     let after_scheme = url.split_once("://").map_or(url, |(_, rest)| rest);
@@ -319,4 +336,18 @@ pub fn host_of(url: &str) -> String {
         host.split(':').next().unwrap_or(host)
     };
     host.to_ascii_lowercase()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_missing_action_follows_the_arguments() {
+        assert_eq!(action_of(&json!({"url": "example.com"})), "open");
+        assert_eq!(action_of(&json!({"fields": {"e1": "a"}})), "fill");
+        assert_eq!(action_of(&json!({})), "snapshot");
+        assert_eq!(action_of(&json!({"action": "click", "url": "x"})), "click");
+        assert_eq!(host_of("https://User@Example.com:8080/a"), "example.com");
+    }
 }

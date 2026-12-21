@@ -12,7 +12,7 @@ use crate::{ToolContext, ToolOutput};
 
 pub fn run(arguments: &Value, context: &ToolContext) -> ToolOutput {
     let browser = &context.browser;
-    let action = arguments["action"].as_str().unwrap_or("snapshot");
+    let action = super::action_of(arguments);
     let tab = tab_number(arguments);
     if action == "close" && tab.is_none() {
         return ToolOutput::ok(browser.close());

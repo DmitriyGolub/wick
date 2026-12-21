@@ -28,7 +28,8 @@ pub fn describe(arguments: &Value, context: &ToolContext) -> Value {
         .map(|(key, value)| (key.clone(), value.clone()))
         .collect();
     let browser = &context.browser;
-    let action = arguments["action"].as_str().unwrap_or_default();
+    let action = super::action_of(arguments);
+    described.insert("action".into(), json!(action));
     let current = browser
         .session
         .lock()
