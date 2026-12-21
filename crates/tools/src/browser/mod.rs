@@ -29,8 +29,8 @@ pub const NAME: &str = "browser";
 const DESCRIPTION: &str = "A real browser the user can watch. snapshot: the screen as lines \
 with refs like [e5]; act on refs: click ref, type ref text (submit:true presses Enter), fill \
 fields {ref: text}, select ref text, press text=key, scroll text=down|up, wait text, open url, \
-read: the page as text, back, tabs text=N, close. Replies show what changed. On a CAPTCHA or \
-bot check stop and ask the user to solve it.";
+read: the page as text, back, tabs text=N, close (only when asked). Replies show what changed. \
+On a CAPTCHA or bot check stop and ask the user to solve it.";
 
 const ACTIONS: [&str; 13] = [
     "open", "snapshot", "read", "click", "type", "fill", "select", "press", "scroll", "back",

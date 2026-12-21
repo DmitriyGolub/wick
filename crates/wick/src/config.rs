@@ -55,6 +55,7 @@ pub struct Config {
     /// project". They live in the user config, so a repository cannot grant itself anything.
     pub projects: BTreeMap<String, ProjectConfig>,
     pub tools: ToolsConfig,
+    pub browser: crate::browser::BrowserConfig,
 }
 
 /// `[hooks]`: hook commands by event, and `pass_keys = true` to let them see the model keys,

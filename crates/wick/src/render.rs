@@ -121,6 +121,9 @@ pub fn tool_result_lines(
     is_error: bool,
 ) -> Vec<String> {
     let call = tool_line(painter, name, summary);
+    if name == wick_tools::browser::NAME {
+        return crate::browser::result_lines(painter, call, output, is_error);
+    }
     if name == "bash" {
         let (output, hint) = without_sandbox_hint(output);
         let (body, ending) = output.rsplit_once('\n').unwrap_or(("", output));
@@ -279,6 +282,7 @@ pub fn tool_verb(name: &str) -> Option<&'static str> {
         "write" => "writing",
         "web_fetch" => "fetching",
         "web_search" => "searching the web for",
+        "browser" => "in the browser:",
         "agent" => "a subagent works on",
         _ => return None,
     };

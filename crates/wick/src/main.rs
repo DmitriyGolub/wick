@@ -3,6 +3,7 @@
 #![allow(clippy::print_stdout)]
 
 mod auth;
+mod browser;
 mod cleanup;
 mod cli;
 mod clock;

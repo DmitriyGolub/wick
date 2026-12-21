@@ -145,6 +145,10 @@ impl Host for PrintHost {
         Some(crate::reader::Reader::shared(&self.tools, &self.servers))
     }
 
+    fn describe_call(&mut self, name: &str, arguments: &Value) -> Option<Value> {
+        crate::browser::describe(name, arguments, &self.tools)
+    }
+
     fn run_tool(&mut self, name: &str, arguments: &Value) -> ToolReply {
         let reply = crate::reader::run_tool(name, arguments, &self.tools, &self.servers);
         if !self.quiet && name == "edit" && !reply.is_error {

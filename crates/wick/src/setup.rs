@@ -71,13 +71,16 @@ pub fn prepare(options: &Options, interactive: bool) -> Result<Setup, String> {
         trusted,
         &providers::key_variables(&config),
     );
+    let browser = Arc::new(crate::browser::browser(&config.browser, &paths));
     let mut tools = ToolContext::new(agent.root.clone(), paths.spill())
         .with_cancel(Arc::clone(&agent.cancel))
         .with_sandbox(sandbox)
         .with_media(media, agent.blobs.clone())
         .with_web(web)
+        .with_browser(browser)
         .with_skills(skills);
     tools.limits.bash_yield_secs = config.tools.bash_yield_secs;
+    crate::browser::offer_tool(&mut agent, &tools);
     Ok(Setup {
         agent,
         tools,

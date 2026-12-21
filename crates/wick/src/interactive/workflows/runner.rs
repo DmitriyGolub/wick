@@ -268,6 +268,10 @@ impl Host for StepHost {
             .unwrap_or(stopped)
     }
 
+    fn describe_call(&mut self, name: &str, arguments: &Value) -> Option<Value> {
+        crate::browser::describe(name, arguments, &self.tools)
+    }
+
     fn run_tool(&mut self, name: &str, arguments: &Value) -> ToolReply {
         crate::reader::run_tool(name, arguments, &self.tools, &self.servers)
     }

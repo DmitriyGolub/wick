@@ -165,6 +165,7 @@ pub struct Services {
     pub progress: Arc<Mutex<String>>,
     /// Commands the model started in the background; they stop when wick leaves.
     pub jobs: Arc<Jobs>,
+    pub browser: Arc<wick_tools::browser::Browser>,
     pub remote: Option<crate::remote::Remote>,
     /// News of a newer wick.
     pub update: Option<String>,

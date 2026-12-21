@@ -48,6 +48,10 @@ pub fn of(tool: &str, arguments: &Value, tools: &ToolContext) -> Preview {
         ),
         "bash" => ("run this command?", Some(Body::Whole(text("command")))),
         "web_fetch" => ("fetch this page?", Some(Body::Whole(text("url")))),
+        wick_tools::browser::NAME => (
+            "let the browser do this?",
+            crate::browser::approval_note(arguments).map(Body::Note),
+        ),
         wick_tools::IMAGE_TOOL => ("make this image?", Some(Body::Note(text("prompt")))),
         wick_tools::VIDEO_TOOL => ("make this video?", Some(Body::Note(text("prompt")))),
         _ => ("run this?", None),
@@ -83,6 +87,7 @@ fn title(tool: &str, arguments: &Value, tools: &ToolContext) -> String {
         }
         "web_fetch" => "Fetch",
         "web_search" => "Web search",
+        wick_tools::browser::NAME => "Browser",
         wick_tools::IMAGE_TOOL => "Generate image",
         wick_tools::VIDEO_TOOL => "Generate video",
         other => return format!("Tool {other}"),

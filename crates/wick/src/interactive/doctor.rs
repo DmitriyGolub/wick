@@ -37,6 +37,10 @@ pub fn run(interface: &mut Interface) {
     };
     let mut skill_warnings = interface.services.skills.warnings.clone();
     skill_warnings.truncate(3);
+    let browser = match crate::browser::doctor_finding(&interface.services.browser) {
+        Ok(found) => format!("{GOOD}browser  {found}"),
+        Err(missing) => format!("{BAD}browser  {missing}"),
+    };
     interface.say("checking…");
     in_background(
         &interface.sender,
@@ -45,6 +49,7 @@ pub fn run(interface: &mut Interface) {
             for line in lines {
                 interface.say(&line);
             }
+            interface.say(&browser);
             for warning in skill_warnings {
                 interface.say(&format!("{BAD}skills: {warning}"));
             }

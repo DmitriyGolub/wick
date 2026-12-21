@@ -200,6 +200,10 @@ impl Host for ChannelHost<'_> {
         answer
     }
 
+    fn describe_call(&mut self, name: &str, arguments: &Value) -> Option<Value> {
+        crate::browser::describe(name, arguments, self.tools)
+    }
+
     fn requested_mode(&mut self) -> Option<Mode> {
         self.requested_mode.lock().ok()?.take()
     }
@@ -272,6 +276,7 @@ pub fn start_turn(mut session: Box<Session>, prompt: wick_wire::Message, sender:
         session_ref.redo = None;
         crate::media::offer_tools(&mut session_ref.agent, &session_ref.tools.media);
         crate::mcp::offer_tools(&mut session_ref.agent, &session_ref.servers);
+        crate::browser::offer_tool(&mut session_ref.agent, &session_ref.tools);
         session_ref
             .checkpoints
             .begin_turn(session_ref.agent.history.len());

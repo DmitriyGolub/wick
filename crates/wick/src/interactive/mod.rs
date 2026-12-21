@@ -4,6 +4,7 @@ mod agents_panel;
 mod approval;
 mod asks;
 mod assist;
+mod browser_view;
 mod clipboard;
 mod commands;
 mod compaction;
@@ -193,6 +194,7 @@ fn services(
         media: Arc::clone(&tools.media),
         progress: Arc::clone(&tools.progress),
         jobs: Arc::clone(&tools.jobs),
+        browser: Arc::clone(&tools.browser),
         plan: Arc::clone(&tools.plan),
         remote: None,
         update: None,

@@ -40,6 +40,9 @@ pub fn steps(name: &str, summary: &str) -> Option<Vec<Step>> {
         "glob" if summary.contains(" in ") => Some(vec![step("Find", summary)]),
         "glob" => Some(vec![step("Find", &format!("{summary} in ."))]),
         "skill" => Some(vec![step("Load skill", summary)]),
+        "browser" => {
+            crate::browser::looking_step(summary).map(|(verb, target)| vec![step(verb, &target)])
+        }
         "bash" if !summary.contains("  (") && !summary.contains(" … (") => {
             wick_agent::permissions::command_reads_only(summary).then(|| command_steps(summary))
         }

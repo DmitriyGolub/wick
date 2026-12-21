@@ -258,6 +258,12 @@ pub const COMMANDS: &[Command] = &[
             |interface, arguments| super::jobs_view::command(interface, arguments.rest),
         )
     },
+    any_time(
+        "/browser",
+        "[show|headless|close]",
+        "the browser the model uses: its page, a window to watch, close it",
+        |interface, arguments| super::browser_view::command(interface, arguments.first),
+    ),
     Command {
         aliases: &["/mcps"],
         ..any_time(
