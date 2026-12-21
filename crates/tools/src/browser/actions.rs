@@ -34,6 +34,9 @@ pub enum Show {
 }
 
 pub fn stale(reference: &str) -> String {
+    if reference.is_empty() {
+        return "give ref, the element's id from the snapshot, such as e3".into();
+    }
     format!("no element {reference} on the page now; take a snapshot for fresh refs")
 }
 
@@ -155,7 +158,12 @@ impl Session {
 
     /// Types `text` into the field, replacing what it held; a file field takes a path instead.
     pub fn type_into(&mut self, reference: &str, text: &str, root: &Path) -> Result<(), String> {
-        let focused = self.evaluate(&format!("__wick.focus({})", json!(reference)))?;
+        let target = if reference.is_empty() {
+            "null".to_owned()
+        } else {
+            json!(reference).to_string()
+        };
+        let focused = self.evaluate(&format!("__wick.focus({target})"))?;
         match focused["kind"].as_str() {
             None => Err(stale(reference)),
             Some("file") => self.upload(reference, text, root),

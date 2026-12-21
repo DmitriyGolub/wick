@@ -88,7 +88,12 @@ fn element_facts(
         .as_str()
         .unwrap_or_default()
         .trim_matches(['[', ']']);
-    let element = look_up(browser, if action == "press" { "" } else { reference });
+    let element = match action {
+        "press" => look_up(browser, ""),
+        "type" => look_up(browser, reference),
+        _ if reference.is_empty() => Value::Null,
+        _ => look_up(browser, reference),
+    };
     let name = element["name"].as_str().unwrap_or_default();
     let submit = arguments["submit"].as_bool() == Some(true);
     facts.label = match action {
@@ -197,7 +202,10 @@ fn form_fields(browser: &Browser, element: &Value, arguments: &Value) -> Vec<(St
                     })
                     .collect()
             });
-    if let (Some(reference), Some(text)) = (arguments["ref"].as_str(), arguments["text"].as_str()) {
+    if arguments["action"] == "type"
+        && let Some(text) = arguments["text"].as_str()
+    {
+        let reference = arguments["ref"].as_str().unwrap_or_default();
         typed.push((reference.to_owned(), text.to_owned()));
     }
     for (reference, value) in typed {

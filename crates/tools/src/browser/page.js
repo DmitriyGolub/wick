@@ -281,7 +281,7 @@
   };
 
   wick.describe = (ref) => {
-    const element = ref ? wick.find(ref) : document.activeElement;
+    const element = ref ? wick.find(ref) : wick.field();
     if (!element) return null;
     const role = roleOf(element, false) || element.tagName.toLowerCase();
     const form = element.form || (element.closest && element.closest('form'));
@@ -306,8 +306,16 @@
     return { role, name: clip(nameOf(element, role), 60), submits, form: form != null, typing: TYPING.has(role), href, download, fields, secret: type === 'password', file: type === 'file', host: location.host };
   };
 
+  wick.field = () => {
+    const active = document.activeElement;
+    if (active && active !== document.body && TYPING.has(roleOf(active, true))) return active;
+    const fields = Array.from(document.querySelectorAll('input, textarea, [contenteditable="true"]'));
+    return fields.find((field) => TYPING.has(roleOf(field, true)) && shown(field, 'textbox')
+      && field.getBoundingClientRect().width > 0) || null;
+  };
+
   wick.focus = (ref) => {
-    const element = wick.find(ref);
+    const element = ref ? wick.find(ref) : wick.field();
     if (!element) return { error: 'gone' };
     element.scrollIntoView({ block: 'center', behavior: 'instant' });
     element.focus();
