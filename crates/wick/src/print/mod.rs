@@ -23,6 +23,8 @@ use host::PrintHost;
 pub const EXIT_ERROR: u8 = 1;
 pub const EXIT_USAGE: u8 = 2;
 pub const EXIT_CANCELLED: u8 = 130;
+/// How long `-p "task"` waits for piped text to start before it goes on without it.
+const STDIN_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
 
 /// Hints that name interface commands, and what print mode says instead.
 const PRINT_HINTS: [(&str, &str); 5] = [
@@ -144,17 +146,45 @@ fn first_message(
 }
 
 /// The prompt and the text piped into stdin; `-p -` takes the prompt itself from stdin.
+/// With the prompt given, stdin is read only when it starts to give text within a moment,
+/// so a pipe that is open but silent, as under a CI runner or another agent, never blocks.
 fn read_prompt(given: &str) -> Result<(String, Option<String>), String> {
-    let stdin = std::io::stdin();
-    if given != "-" && stdin.is_terminal() {
+    if given != "-" && std::io::stdin().is_terminal() {
         return Ok((given.to_owned(), None));
     }
-    let mut piped = String::new();
-    stdin
-        .lock()
-        .read_to_string(&mut piped)
-        .map_err(|error| format!("cannot read stdin: {error}"))?;
-    prompt_parts(given, piped)
+    let (sender, receiver) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let mut chunk = [0_u8; 8 * 1024];
+        let mut stdin = std::io::stdin().lock();
+        loop {
+            match stdin.read(&mut chunk) {
+                Ok(0) => break,
+                Ok(read) => {
+                    if sender.send(Ok(chunk[..read].to_vec())).is_err() {
+                        break;
+                    }
+                }
+                Err(error) if error.kind() == std::io::ErrorKind::Interrupted => {}
+                Err(error) => {
+                    let _ = sender.send(Err(format!("cannot read stdin: {error}")));
+                    break;
+                }
+            }
+        }
+    });
+    let first = if given == "-" {
+        receiver.recv().ok()
+    } else {
+        receiver.recv_timeout(STDIN_WAIT).ok()
+    };
+    let mut piped = Vec::new();
+    if let Some(first) = first {
+        piped.extend(first?);
+        for chunk in receiver {
+            piped.extend(chunk?);
+        }
+    }
+    prompt_parts(given, String::from_utf8_lossy(&piped).into_owned())
 }
 
 fn prompt_parts(given: &str, piped: String) -> Result<(String, Option<String>), String> {
