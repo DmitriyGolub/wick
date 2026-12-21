@@ -112,13 +112,11 @@ pub fn change(tool: &str, arguments: &Value, tools: &ToolContext) -> Option<Body
     } else {
         let old = arguments["old"].as_str()?.replace("\r\n", "\n");
         let new = arguments["new"].as_str()?.replace("\r\n", "\n");
-        match current.filter(|current| !old.is_empty() && current.contains(&old)) {
-            Some(current) if arguments["all"].as_bool() == Some(true) => {
-                diff::between(&current, &current.replace(&old, &new), diff::CONTEXT)
-            }
-            Some(current) => {
-                diff::between(&current, &current.replacen(&old, &new, 1), diff::CONTEXT)
-            }
+        let edited = current.and_then(|current| {
+            wick_tools::edited_text(&current, arguments).map(|after| (current, after))
+        });
+        match edited {
+            Some((current, after)) => diff::between(&current, &after, diff::CONTEXT),
             None => diff::between(&old, &new, diff::CONTEXT),
         }
     };
