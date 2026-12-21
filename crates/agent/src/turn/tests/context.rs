@@ -160,3 +160,31 @@ fn a_session_and_its_subagents_share_one_cache_key_where_it_is_taken() {
     agent.target.endpoint.base_url = "http://127.0.0.1:1234/v1".into();
     assert!(agent.request(&[], &[]).get("prompt_cache_key").is_none());
 }
+
+#[test]
+fn a_resumed_session_sends_the_prompt_it_started_with() {
+    use crate::environment::{Environment, system_prompt};
+    let directory = std::env::temp_dir().join(format!("wick-resume-facts-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&directory);
+    let prompt = |date: &str, git: &str| {
+        let environment = Environment {
+            root: PathBuf::from("/work"),
+            operating_system: "macos".into(),
+            shell: "zsh".into(),
+            date: date.into(),
+            git: git.into(),
+        };
+        system_prompt(&environment, "use tabs", "")
+    };
+    let mut first = agent("http://127.0.0.1:9".into(), Mode::Ask);
+    first.system = prompt("2026-12-20", "## main");
+    first.session = crate::session::SessionLog::create(&directory, "s1", json!({})).ok();
+    first.remember(Message::user_text("hi"), None);
+    let mut later = agent("http://127.0.0.1:9".into(), Mode::Ask);
+    later.system = prompt("2026-12-21", "## main\n M a.rs");
+    later.session = crate::session::SessionLog::create(&directory, "s2", json!({})).ok();
+    let saved = crate::session::list(&directory).remove(0);
+    crate::session::resume(&mut later, &saved).unwrap();
+    assert_eq!(later.system, first.system);
+    std::fs::remove_dir_all(directory).unwrap();
+}

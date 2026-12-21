@@ -6,6 +6,7 @@ use serde_json::{Value, json};
 use wick_wire::{ContentBlock, Message, Role, Usage};
 
 use crate::Agent;
+use crate::environment::{SessionFacts, session_facts, with_session_facts};
 use crate::redact;
 
 const TITLE_CHARS: usize = 60;
@@ -79,6 +80,15 @@ impl SessionLog {
             last_entry: (counter > 0).then(|| format!("e{counter}")),
             counter,
         })
+    }
+
+    /// Keeps the date and git state of `system` in the header while it is not written yet, so
+    /// a resumed session can send the same prompt.
+    pub fn describe_prompt(&mut self, system: &str) {
+        let (Some(header), Some(facts)) = (&mut self.header, session_facts(system)) else {
+            return;
+        };
+        header["prompt"] = json!({"project": facts.project, "git": facts.git});
     }
 
     /// Records that the conversation went back to its first `keep` messages.
@@ -322,8 +332,22 @@ pub fn resume(agent: &mut Agent, saved: &Saved) -> std::io::Result<()> {
         let _ = std::fs::remove_file(&empty.path);
     }
     agent.history = messages;
+    if let Some(facts) = saved_facts(&saved.path) {
+        agent.system = with_session_facts(&agent.system, &facts);
+    }
     agent.cache.forget();
     Ok(())
+}
+
+/// The date and git state the session's prompt started with, from its header.
+fn saved_facts(path: &Path) -> Option<SessionFacts> {
+    let text = std::fs::read_to_string(path).ok()?;
+    let header: Value = serde_json::from_str(text.lines().next()?).ok()?;
+    let prompt = &header["prompt"];
+    Some(SessionFacts {
+        project: prompt["project"].as_str()?.to_owned(),
+        git: prompt["git"].as_str()?.to_owned(),
+    })
 }
 
 #[cfg(test)]

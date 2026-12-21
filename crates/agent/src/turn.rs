@@ -253,6 +253,7 @@ impl Agent {
         let model =
             (message.role == wick_wire::Role::Assistant).then_some(self.target.model.as_str());
         if let Some(session) = &mut self.session {
+            session.describe_prompt(&self.system);
             let _ = session.message(&message, usage, model);
         }
         self.history.push(message);

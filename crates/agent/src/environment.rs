@@ -84,8 +84,8 @@ impl Environment {
     }
 }
 
-/// The prompt for the whole session. `skills` is the list of skill names and descriptions; it
-/// comes last and is built once, so the start stays the same from turn to turn.
+/// The prompt for the whole session, built once so it stays the same from turn to turn. What
+/// changes most between sessions goes last: the rules and the skill list, then the git state.
 pub fn system_prompt(environment: &Environment, rules: &str, skills: &str) -> String {
     let mut prompt = String::from(BASE_PROMPT);
     let _ = write!(
@@ -96,16 +96,17 @@ pub fn system_prompt(environment: &Environment, rules: &str, skills: &str) -> St
         environment.shell,
         environment.date
     );
+    prompt.push_str(&rules_and_skills(rules, skills));
     if !environment.git.is_empty() {
-        prompt.push_str("\nGit at the start of the session:\n");
+        prompt.push_str(GIT_HEADING);
         prompt.push_str(&environment.git);
         prompt.push('\n');
     }
-    prompt.push_str(&rules_and_skills(rules, skills));
     prompt
 }
 
 const RULES_HEADING: &str = "\nRules from the user (follow them):\n\n";
+const GIT_HEADING: &str = "\nGit at the start of the session:\n";
 
 fn rules_and_skills(rules: &str, skills: &str) -> String {
     let mut text = String::new();
@@ -122,60 +123,124 @@ fn rules_and_skills(rules: &str, skills: &str) -> String {
     text
 }
 
+/// Where the git block of `prompt` starts, or its end without one.
+fn git_start(prompt: &str) -> usize {
+    prompt.rfind(GIT_HEADING).unwrap_or(prompt.len())
+}
+
 /// `prompt`, made by [`system_prompt`] with `skills`, with its rules replaced by `rules`, for
 /// `/memory` after a rule file changed.
 pub fn with_rules(prompt: &str, rules: &str, skills: &str) -> String {
+    let (head, git) = prompt.split_at(git_start(prompt));
     let old_skills = rules_and_skills("", skills);
-    let start = prompt
+    let start = head
         .find(RULES_HEADING)
         .or_else(|| {
             (!skills.is_empty())
-                .then(|| prompt.rfind(&old_skills))
+                .then(|| head.rfind(&old_skills))
                 .flatten()
         })
-        .unwrap_or(prompt.len());
-    format!("{}{}", &prompt[..start], rules_and_skills(rules, skills))
+        .unwrap_or(head.len());
+    format!("{}{}{git}", &head[..start], rules_and_skills(rules, skills))
+}
+
+/// The lines of `prompt` that hold the moment its session started: the project line with the
+/// date, and the git block. A resumed session puts them back with [`with_session_facts`], so
+/// its prompt, and the server's cache of it, stays the same.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SessionFacts {
+    pub project: String,
+    pub git: String,
+}
+
+fn project_lines(prompt: &str) -> Option<std::ops::Range<usize>> {
+    let start = BASE_PROMPT.len();
+    let rest = prompt.strip_prefix(BASE_PROMPT)?;
+    let system = rest.find("\nSystem: ")? + 1;
+    let end = system + rest[system..].find('\n')? + 1;
+    Some(start..start + end)
+}
+
+pub fn session_facts(prompt: &str) -> Option<SessionFacts> {
+    let project = project_lines(prompt)?;
+    Some(SessionFacts {
+        project: prompt[project].to_owned(),
+        git: prompt[git_start(prompt)..].to_owned(),
+    })
+}
+
+/// `prompt` with the project line and git block of `facts`; unchanged when it has no
+/// project line, as a prompt of another wick version may not.
+pub fn with_session_facts(prompt: &str, facts: &SessionFacts) -> String {
+    let Some(project) = project_lines(prompt) else {
+        return prompt.to_owned();
+    };
+    let middle = &prompt[project.end..git_start(prompt)];
+    format!(
+        "{}{}{middle}{}",
+        &prompt[..project.start],
+        facts.project,
+        facts.git
+    )
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    #[test]
-    fn rules_are_replaced_in_place_and_the_skills_stay_last() {
-        let environment = Environment {
+    fn environment(date: &str, git: &str) -> Environment {
+        Environment {
             root: PathBuf::from("/work/app"),
             operating_system: "macos".into(),
             shell: "zsh".into(),
-            date: "2026-12-20".into(),
-            git: String::new(),
-        };
-        let skills = "Skills:\n- review";
-        let with = system_prompt(&environment, "use tabs", skills);
-        let without = system_prompt(&environment, "", skills);
-        let changed = system_prompt(&environment, "use spaces", skills);
-        assert_eq!(with_rules(&with, "use spaces", skills), changed);
-        assert_eq!(with_rules(&without, "use spaces", skills), changed);
-        assert_eq!(with_rules(&with, "", skills), without);
-        let bare = system_prompt(&environment, "", "");
-        assert_eq!(
-            with_rules(&bare, "x", ""),
-            system_prompt(&environment, "x", "")
-        );
+            date: date.into(),
+            git: git.into(),
+        }
+    }
+
+    #[test]
+    fn rules_are_replaced_in_place_and_the_git_state_stays_last() {
+        for git in ["", "## main\n M a.rs"] {
+            let environment = environment("2026-12-20", git);
+            let skills = "Skills:\n- review";
+            let with = system_prompt(&environment, "use tabs", skills);
+            let without = system_prompt(&environment, "", skills);
+            let changed = system_prompt(&environment, "use spaces", skills);
+            assert_eq!(with_rules(&with, "use spaces", skills), changed);
+            assert_eq!(with_rules(&without, "use spaces", skills), changed);
+            assert_eq!(with_rules(&with, "", skills), without);
+            let bare = system_prompt(&environment, "", "");
+            assert_eq!(
+                with_rules(&bare, "x", ""),
+                system_prompt(&environment, "x", "")
+            );
+        }
     }
 
     #[test]
     fn prompt_carries_environment_and_rules() {
-        let environment = Environment {
-            root: PathBuf::from("/work/app"),
-            operating_system: "macos".into(),
-            shell: "zsh".into(),
-            date: "2026-12-20".into(),
-            git: String::new(),
-        };
+        let environment = environment("2026-12-20", "");
         let prompt = system_prompt(&environment, "use tabs", "");
         assert!(prompt.contains("Project: /work/app\n") && prompt.ends_with("use tabs\n"));
         let with_skills = system_prompt(&environment, "use tabs", "Skills:\n- pdf: PDFs");
         assert!(with_skills.starts_with(&prompt) && with_skills.ends_with("- pdf: PDFs\n"));
+    }
+
+    #[test]
+    fn a_resumed_prompt_gets_back_the_date_and_git_state_it_started_with() {
+        let first = system_prompt(&environment("2026-12-20", "## main"), "use tabs", "Skills:");
+        let facts = session_facts(&first).unwrap();
+        for git in ["", "## main\n M a.rs\nrecent commits:\nabc fix"] {
+            let later = system_prompt(&environment("2026-12-21", git), "use tabs", "Skills:");
+            assert_eq!(with_session_facts(&later, &facts), first);
+        }
+        let changed_rules = system_prompt(&environment("2026-12-21", ""), "use spaces", "");
+        let resumed = with_session_facts(&changed_rules, &facts);
+        assert!(resumed.contains("date 2026-12-20") && resumed.contains("use spaces"));
+        assert!(resumed.ends_with("Git at the start of the session:\n## main\n"));
+        assert_eq!(
+            with_session_facts("an older prompt", &facts),
+            "an older prompt"
+        );
     }
 }
