@@ -2,8 +2,14 @@ use std::fmt::Write;
 
 use serde_json::Value;
 
-use crate::files::TextFile;
+use crate::files::{NOT_UTF8, TextFile};
 use crate::{ToolContext, ToolOutput};
+
+mod picture;
+mod places;
+
+const LOSSY: &str = "(not UTF-8: bytes that are not text show as \u{fffd}; edit cannot change this file, \
+use bash)\n";
 
 const LONG_LINE: usize = 2000;
 const MAX_FILES: usize = 20;
@@ -55,13 +61,25 @@ fn read_many(paths: &[Value], arguments: &Value, context: &ToolContext) -> ToolO
 fn read_one(path: &str, arguments: &Value, context: &ToolContext) -> ToolOutput {
     let path = context.resolve(path);
     if path.is_dir() {
-        return ToolOutput::error(format!("{} is a folder; use glob", context.show(&path)));
+        return places::folder(&path, context);
     }
-    let file = match TextFile::load(&path) {
-        Ok(file) => file,
+    if !path.exists() {
+        return places::missing(&path, context);
+    }
+    if let Some(output) = picture::read(&path, context) {
+        return output;
+    }
+    let (text, note) = match TextFile::load(&path) {
+        Ok(file) => {
+            context.remember_read(&path);
+            (file.text, "")
+        }
+        Err(error) if error == NOT_UTF8 => match std::fs::read(&path) {
+            Ok(bytes) => (String::from_utf8_lossy(&bytes).into_owned(), LOSSY),
+            Err(error) => return ToolOutput::error(format!("{}: {error}", context.show(&path))),
+        },
         Err(error) => return ToolOutput::error(format!("{}: {error}", context.show(&path))),
     };
-    context.remember_read(&path);
     let offset =
         usize::try_from(arguments["offset"].as_u64().unwrap_or(1).max(1)).unwrap_or(usize::MAX);
     let limit = arguments["limit"]
@@ -69,12 +87,13 @@ fn read_one(path: &str, arguments: &Value, context: &ToolContext) -> ToolOutput 
         .map_or(context.limits.read_lines, |limit| {
             usize::try_from(limit).unwrap_or(usize::MAX)
         });
-    ToolOutput::ok(numbered(
-        &file.text,
+    let shown = numbered(
+        &text,
         offset,
         limit.min(context.limits.read_lines),
         context.limits.read_bytes,
-    ))
+    );
+    ToolOutput::ok(format!("{note}{shown}"))
 }
 
 fn numbered(text: &str, offset: usize, limit: usize, max_bytes: usize) -> String {
@@ -85,8 +104,7 @@ fn numbered(text: &str, offset: usize, limit: usize, max_bytes: usize) -> String
     let mut output = String::new();
     let mut last = offset - 1;
     for (index, line) in text.lines().enumerate().skip(offset - 1).take(limit) {
-        let shown: String = line.chars().take(LONG_LINE).collect();
-        let row = format!("{:>6}│{shown}\n", index + 1);
+        let row = format!("{:>6}│{}\n", index + 1, cut_line(line));
         if output.len() + row.len() > max_bytes {
             break;
         }
@@ -104,6 +122,19 @@ fn numbered(text: &str, offset: usize, limit: usize, max_bytes: usize) -> String
         );
     }
     output
+}
+
+/// A line of at most `LONG_LINE` characters, with how many more there were.
+fn cut_line(line: &str) -> std::borrow::Cow<'_, str> {
+    match line.char_indices().nth(LONG_LINE) {
+        Some((end, _)) => format!(
+            "{} [… {} more characters]",
+            &line[..end],
+            line[end..].chars().count()
+        )
+        .into(),
+        None => line.into(),
+    }
 }
 
 #[cfg(test)]
@@ -139,6 +170,24 @@ mod tests {
             numbered("a\n", 5, 10, 10_000),
             "offset 5 is past the end (1 lines)"
         );
+    }
+
+    #[test]
+    fn says_how_much_of_a_long_line_was_cut() {
+        let output = numbered(&"y".repeat(LONG_LINE + 5), 1, 10, 100_000);
+        assert!(output.ends_with("y [… 5 more characters]\n"), "{output}");
+    }
+
+    #[test]
+    fn shows_text_that_is_not_utf8() {
+        let guard = tempfile::tempdir().unwrap();
+        let directory = guard.path().to_path_buf();
+        std::fs::write(directory.join("latin.txt"), b"caf\xe9\n").unwrap();
+        let context = ToolContext::new(directory.clone(), directory.join("spill"));
+        let output = run(&serde_json::json!({"path": "latin.txt"}), &context);
+        assert!(!output.is_error);
+        assert!(output.text.contains("1│caf\u{fffd}"), "{}", output.text);
+        assert!(context.check_fresh(&directory.join("latin.txt")).is_err());
     }
 
     #[test]

@@ -5,6 +5,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 
 const BOM: &str = "\u{feff}";
+pub const NOT_UTF8: &str = "not UTF-8 text";
 
 /// File text with LF line endings plus what is needed to write it back unchanged.
 pub struct TextFile {
@@ -19,7 +20,7 @@ impl TextFile {
         if bytes.iter().take(8000).any(|byte| *byte == 0) {
             return Err("binary file".into());
         }
-        let raw = String::from_utf8(bytes).map_err(|_| "not UTF-8 text".to_owned())?;
+        let raw = String::from_utf8(bytes).map_err(|_| NOT_UTF8.to_owned())?;
         Ok(Self::parse(&raw))
     }
 
