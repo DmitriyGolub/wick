@@ -51,11 +51,11 @@ pub fn wrapped(line: &str, room: usize) -> Vec<String> {
         .map_or(indent, |column| indent + column);
     let first_room = room.saturating_sub(indent).max(8);
     let mut rows = crate::markdown::wrap_plain(body, first_room);
-    let rest = rows.split_off(1.min(rows.len())).join(" ");
-    let mut shown: Vec<String> = rows
-        .into_iter()
-        .map(|row| format!("{}{}", &line[..indent], row.trim_end()))
-        .collect();
+    let later = rows.split_off(1.min(rows.len())).join(" ");
+    let first = rows.pop().unwrap_or_default();
+    let first = first.trim_end();
+    let rest = body.strip_prefix(first).map_or(later, str::to_owned);
+    let mut shown = vec![format!("{}{first}", &line[..indent])];
     let rest = rest.trim();
     if !rest.is_empty() {
         let lead = " ".repeat(hang);
@@ -172,6 +172,19 @@ mod tests {
         let usage = wrapped("model    fake · 15.0k in · 80 out · 1 local · free", 30);
         assert_eq!(usage[0], "model    fake · 15.0k in · 80");
         assert!(usage[1..].iter().all(|row| row.starts_with("         ")));
+    }
+
+    #[test]
+    fn a_long_word_breaks_without_spaces_put_in() {
+        let path = format!(
+            "/state/sessions/244e50a94d04/{}.jsonl",
+            "20261221-115519-1306b".repeat(5)
+        );
+        let line = format!("session  {path}");
+        let rows = wrapped(&line, 40);
+        assert!(rows.iter().all(|row| row.width() <= 40), "{rows:?}");
+        let joined: String = rows.iter().map(|row| row.trim()).collect();
+        assert_eq!(joined, format!("session{path}"));
     }
 
     #[test]
