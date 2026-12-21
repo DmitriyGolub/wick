@@ -123,16 +123,17 @@ fn hint(painter: Painter, width: usize, command: &str, what: &str) -> Vec<String
             painter.paint(Color::Dim, what)
         )];
     }
-    vec![
-        format!(
-            "  {}",
-            painter.paint(Color::Moss, &cut(command, width.saturating_sub(3)))
-        ),
-        format!(
+    let mut lines = vec![format!(
+        "  {}",
+        painter.paint(Color::Moss, &cut(command, width.saturating_sub(3)))
+    )];
+    for part in crate::markdown::wrap_plain(what, width.saturating_sub(5)) {
+        lines.push(format!(
             "    {}",
-            painter.paint(Color::Dim, &cut(what, width.saturating_sub(5)))
-        ),
-    ]
+            painter.paint(Color::Dim, part.trim_end())
+        ));
+    }
+    lines
 }
 
 fn pixel_color(pixel: u8) -> Option<Color> {
@@ -197,5 +198,25 @@ fn model_line() -> String {
             format!("{model} · local server on :{port}")
         }
         None => "none yet · start a local server or pass -m".into(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_hint_wraps_on_a_narrow_terminal_and_keeps_every_word() {
+        let what = "keys and commands · esc stops a turn · ctrl+d quits";
+        for width in [30, 40, 60] {
+            let lines = hint(Painter::plain(), width, "/help", what);
+            assert!(lines.iter().all(|line| line.width() < width), "{lines:?}");
+            let words: Vec<&str> = lines
+                .iter()
+                .flat_map(|line| line.split_whitespace())
+                .collect();
+            assert!(words.ends_with(&["ctrl+d", "quits"]), "{lines:?}");
+        }
+        assert_eq!(hint(Painter::plain(), 100, "/help", what).len(), 1);
     }
 }
