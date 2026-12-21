@@ -1,6 +1,7 @@
 //! Rules `tool(pattern)` with allow, ask and deny lists plus a mode.
 
 mod command;
+mod directories;
 mod glob;
 mod grants;
 mod mcp;
@@ -68,6 +69,8 @@ pub struct Permissions {
     /// `allowed-tools` of every skill by name, and the rules of the skills active this turn.
     skill_rules: BTreeMap<String, Vec<Rule>>,
     active_skills: Vec<Rule>,
+    /// Folders added with `/add-dir`: writes there count as inside the project.
+    added: Vec<std::path::PathBuf>,
 }
 
 /// Notes wick adds before a prompt; they start with `[wick: ` and are not shown as prompts.
@@ -119,6 +122,7 @@ impl Permissions {
             read_only: BTreeSet::new(),
             skill_rules: BTreeMap::new(),
             active_skills: Vec::new(),
+            added: Vec::new(),
         }
     }
 
@@ -179,7 +183,7 @@ impl Permissions {
         if let Some(rule) = self.deny.iter().find(|rule| matches(rule, tool, &target)) {
             return Decision::Deny(format!("blocked by rule {}", show(rule)));
         }
-        if writes_outside(tool, arguments, root) {
+        if writes_outside(tool, arguments, root) && !self.writes_inside_added(arguments) {
             return Decision::Ask;
         }
         if tool == "bash" {

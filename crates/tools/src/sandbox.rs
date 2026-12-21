@@ -129,8 +129,33 @@ pub(crate) fn launch(script: &str, cwd: &Path, context: &ToolContext, escalated:
             confinement: Confinement::Off,
         };
     }
-    let grants = grants(context.sandbox.mode, &context.root, &context.spill_dir);
+    let mut grants = grants(context.sandbox.mode, &context.root, &context.spill_dir);
+    if context.sandbox.mode == SandboxMode::WorkspaceWrite {
+        grants
+            .writable
+            .extend(existing(&context.added_directories()));
+    }
     confined(script, cwd, &grants, context.sandbox.network)
+}
+
+/// Starts `true` in the sandbox, for `/doctor`: why it cannot start when it cannot.
+pub fn probe(root: &Path) -> Result<(), String> {
+    let mut launch = confined("true", root, &Grants::default(), false);
+    if let Confinement::Unavailable(reason) = launch.confinement {
+        return Err(reason);
+    }
+    let status = launch
+        .command
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .map_err(|error| format!("the sandbox did not start: {error}"))?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err(format!("the sandbox did not start: {status}"))
+    }
 }
 
 #[cfg(target_os = "macos")]

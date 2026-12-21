@@ -33,7 +33,7 @@ pub use plan::{
     progress as plan_progress, spec as plan_spec,
 };
 pub use process::{kill_group, shell};
-pub use sandbox::{Sandbox, SandboxMode, blocked_reason};
+pub use sandbox::{Sandbox, SandboxMode, blocked_reason, probe as probe_sandbox};
 pub use skills::{Kind as SkillKind, Scope, Skill, Skills};
 pub use spec::specs;
 pub use undo::{Checkpoints, TurnMark};

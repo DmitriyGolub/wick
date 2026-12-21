@@ -464,3 +464,17 @@ fn background_jobs_are_read_and_stopped_without_asking_but_never_started_early()
         &json!({"command": "tail -f log", "run_in_background": true})
     ));
 }
+
+#[test]
+fn writes_inside_an_added_folder_follow_the_mode() {
+    let mut permissions = Permissions::new(Mode::AutoEdit, &[], &[], &[]);
+    let root = Path::new("/work/app");
+    let inside = json!({"path": "/work/shared/notes.md", "content": ""});
+    let escaping = json!({"path": "/work/shared/../secret.md", "content": ""});
+    assert_eq!(permissions.decide("write", &inside, root), Decision::Ask);
+    permissions.add_directory(std::path::PathBuf::from("/work/shared"));
+    permissions.add_directory(std::path::PathBuf::from("/work/shared"));
+    assert_eq!(permissions.added_directories().len(), 1);
+    assert_eq!(permissions.decide("write", &inside, root), Decision::Allow);
+    assert_eq!(permissions.decide("write", &escaping, root), Decision::Ask);
+}

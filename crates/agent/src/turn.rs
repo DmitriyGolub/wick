@@ -7,6 +7,7 @@ mod hooked;
 mod parallel;
 mod room;
 mod send;
+pub mod side;
 pub mod subagent;
 mod summary;
 

@@ -75,6 +75,8 @@ pub struct ToolContext {
     /// The steps the model listed with `plan`, for the interface to show.
     pub plan: Arc<Mutex<Vec<crate::plan::Item>>>,
     reads: Mutex<HashMap<PathBuf, Stamp>>,
+    /// Folders added with `/add-dir`, writable inside the sandbox like the project.
+    added: Mutex<Vec<PathBuf>>,
 }
 
 impl ToolContext {
@@ -93,6 +95,7 @@ impl ToolContext {
             jobs: Arc::default(),
             plan: Arc::default(),
             reads: Mutex::new(HashMap::new()),
+            added: Mutex::default(),
         }
     }
 
@@ -141,6 +144,21 @@ impl ToolContext {
         } else {
             self.root.join(path)
         }
+    }
+
+    /// Lets sandboxed commands write in `folder` too, for the rest of the session.
+    pub fn add_directory(&self, folder: PathBuf) {
+        if let Ok(mut added) = self.added.lock()
+            && !added.contains(&folder)
+        {
+            added.push(folder);
+        }
+    }
+
+    pub fn added_directories(&self) -> Vec<PathBuf> {
+        self.added
+            .lock()
+            .map_or_else(|_| Vec::new(), |added| added.clone())
     }
 
     pub fn remember_read(&self, path: &Path) {

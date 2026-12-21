@@ -183,6 +183,22 @@ mod macos {
     }
 
     #[test]
+    fn an_added_folder_becomes_writable() {
+        let project = tempfile::tempdir().unwrap();
+        let shared = outside();
+        let context = context(project.path());
+        let target = shared.path().join("c.txt");
+        let command = format!("echo hi > '{}'", target.display());
+        let blocked = run("bash", &json!({"command": command}), &context);
+        assert!(blocked.is_error, "{}", blocked.text);
+        context.add_directory(shared.path().to_path_buf());
+        let allowed = run("bash", &json!({"command": command}), &context);
+        assert!(!allowed.is_error, "{}", allowed.text);
+        assert!(target.exists());
+        assert_eq!(crate::probe_sandbox(project.path()), Ok(()));
+    }
+
+    #[test]
     fn keeps_git_hooks_closed() {
         let project = tempfile::tempdir().unwrap();
         std::fs::create_dir_all(project.path().join(".git/hooks")).unwrap();
