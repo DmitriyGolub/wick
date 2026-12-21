@@ -1,5 +1,5 @@
 use super::*;
-use crate::interactive::screen::visible_width;
+use crate::text::visible_width;
 
 fn item(text: &str, status: PlanStatus) -> PlanItem {
     PlanItem {

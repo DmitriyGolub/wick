@@ -7,8 +7,8 @@ use super::intake::{apply, doing};
 use super::rows::{Row, row_line, window};
 use super::viewing::transcript;
 use super::*;
-use crate::interactive::screen::visible_width;
 use crate::style::{Color, Painter};
+use crate::text::visible_width;
 
 fn entry(id: u64) -> Entry {
     Entry::new(

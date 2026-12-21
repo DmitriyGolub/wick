@@ -103,7 +103,7 @@ fn every_row_fits_a_narrow_terminal() {
     for width in [40, 60] {
         let lines = render(Painter::plain(), &parts, Some(100_000), width);
         for line in &lines {
-            let shown = crate::interactive::screen::visible_width(line);
+            let shown = crate::text::visible_width(line);
             assert!(shown < width, "{width}: {line}");
         }
     }

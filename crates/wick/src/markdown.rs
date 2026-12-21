@@ -10,6 +10,7 @@ use unicode_width::UnicodeWidthChar;
 
 use crate::highlight::{self, Highlighter};
 use crate::style::{Color, Painter};
+use crate::text::visible_width;
 use table::{draw_table, is_separator, table_row};
 
 mod links;
@@ -119,11 +120,12 @@ impl Markdown {
         } else {
             (" ".repeat(indent), body, Look::Plain)
         };
-        let pieces = wrap_spans(&spans(body, look), width.saturating_sub(text_width(&lead)));
+        let lead_width = visible_width(&lead);
+        let pieces = wrap_spans(&spans(body, look), width.saturating_sub(lead_width));
         let hang = if quoted {
             lead.clone()
         } else {
-            " ".repeat(text_width(&lead))
+            " ".repeat(lead_width)
         };
         pieces
             .iter()
@@ -314,7 +316,7 @@ fn wrap_spans(runs: &[(String, Look)], width: usize) -> Vec<Vec<(String, Look)>>
             continue;
         }
         for word in text.split_inclusive(' ') {
-            let word_width = text_width(word.trim_end());
+            let word_width = visible_width(word.trim_end());
             if used > 0 && used + word_width > width {
                 trim_line_end(lines.last_mut());
                 lines.push(Vec::new());
@@ -387,23 +389,6 @@ fn paint_spans(painter: Painter, runs: &[(String, Look)]) -> String {
         output.push_str(LINK_END);
     }
     output
-}
-
-/// Columns `text` takes, colour codes left out: a painted quote bar or task mark is one or two
-/// columns, not the length of its codes.
-fn text_width(text: &str) -> usize {
-    let mut width = 0;
-    let mut in_escape = false;
-    for character in text.chars() {
-        if character == '\x1b' {
-            in_escape = true;
-        } else if in_escape {
-            in_escape = !character.is_ascii_alphabetic();
-        } else {
-            width += character.width().unwrap_or(0);
-        }
-    }
-    width
 }
 
 #[cfg(test)]

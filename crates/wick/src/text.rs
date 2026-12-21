@@ -66,6 +66,69 @@ pub fn wrapped(line: &str, room: usize) -> Vec<String> {
     shown
 }
 
+/// Cuts a line with color codes to `width` visible columns so the live area never wraps.
+pub fn fit(line: &str, width: usize) -> String {
+    let mut output = String::with_capacity(line.len());
+    let mut used = 0;
+    let mut characters = line.chars().peekable();
+    while let Some(character) = characters.next() {
+        if character == '\x1b' {
+            output.push(character);
+            for code in characters.by_ref() {
+                output.push(code);
+                if code.is_ascii_alphabetic() {
+                    break;
+                }
+            }
+            continue;
+        }
+        let character = if character.is_control() {
+            ' '
+        } else {
+            character
+        };
+        let character_width = character.width().unwrap_or(0);
+        if used + character_width > width.saturating_sub(1) {
+            output.push('…');
+            break;
+        }
+        used += character_width;
+        output.push(character);
+    }
+    output.push_str("\x1b[0m");
+    output
+}
+
+/// Visible width of text without color codes.
+pub fn visible_width(text: &str) -> usize {
+    let mut width = 0;
+    let mut in_escape = false;
+    for character in text.chars() {
+        if character == '\x1b' {
+            in_escape = true;
+        } else if in_escape {
+            in_escape = !character.is_ascii_alphabetic();
+        } else {
+            width += character.width().unwrap_or(0);
+        }
+    }
+    width
+}
+
+/// The characters of `line` without its colour codes.
+pub fn visible_text(line: &str) -> String {
+    let mut text = String::new();
+    let mut in_escape = false;
+    for character in line.chars() {
+        match character {
+            '\x1b' => in_escape = true,
+            _ if in_escape => in_escape = !character.is_ascii_alphabetic(),
+            _ => text.push(character),
+        }
+    }
+    text
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -100,5 +163,22 @@ mod tests {
         let usage = wrapped("model    fake · 15.0k in · 80 out · 1 local · free", 30);
         assert_eq!(usage[0], "model    fake · 15.0k in · 80");
         assert!(usage[1..].iter().all(|row| row.starts_with("         ")));
+    }
+
+    #[test]
+    fn cuts_by_visible_width_and_keeps_colors() {
+        let line = "\x1b[38;5;150mпривет\x1b[0m мир";
+        assert_eq!(visible_width(line), 10);
+        let cut = fit(line, 5);
+        assert_eq!(visible_width(&cut), 5);
+        assert!(cut.starts_with("\x1b[38;5;150mприв…"));
+        assert_eq!(fit("a\nb", 10), "a b\x1b[0m");
+        assert_eq!(visible_text("\x1b[1;31mred\x1b[0m"), "red");
+    }
+
+    #[test]
+    fn wide_characters_count_twice() {
+        assert_eq!(visible_width("修复"), 4);
+        assert_eq!(visible_width(&fit("修复测试", 4)), 3);
     }
 }

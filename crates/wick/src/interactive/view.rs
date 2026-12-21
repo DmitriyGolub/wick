@@ -164,8 +164,8 @@ fn queued_lines(interface: &Interface) -> Vec<String> {
         .queued
         .iter()
         .map(|queued| {
-            let text = super::screen::fit(&format!("› {}", queued.replace('\n', " ↵ ")), width);
-            let padding = width.saturating_sub(super::screen::visible_width(&text));
+            let text = crate::text::fit(&format!("› {}", queued.replace('\n', " ↵ ")), width);
+            let padding = width.saturating_sub(crate::text::visible_width(&text));
             painter.on(Color::Shade, &format!("{text}{}", " ".repeat(padding)))
         })
         .collect();
@@ -282,7 +282,7 @@ fn running_tool_line(interface: &Interface) -> Option<String> {
             format!(" ({})", details.join(" · "))
         };
         let used =
-            super::screen::visible_width(&lead) + name.chars().count() + detail.chars().count();
+            crate::text::visible_width(&lead) + name.chars().count() + detail.chars().count();
         let room = terminal_width().saturating_sub(used + 8);
         if room >= wanted || details.len() <= 1 {
             break (detail, room);
@@ -421,7 +421,7 @@ fn footer(interface: &Interface) -> Vec<String> {
         let width = terminal_width().saturating_sub(1);
         return lines
             .iter()
-            .map(|line| super::screen::fit(&format!("  {line}"), width))
+            .map(|line| crate::text::fit(&format!("  {line}"), width))
             .collect();
     }
     let width = terminal_width().saturating_sub(1);

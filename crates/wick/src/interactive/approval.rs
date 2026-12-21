@@ -247,8 +247,8 @@ fn call_lines(interface: &Interface, approval: &Approval, inner: usize) -> Vec<S
 fn boxed(painter: Painter, title: &str, body: &[String], width: usize) -> Vec<String> {
     let inner = width - 4;
     let border = |text: &str| painter.paint(Color::Stem, text);
-    let title = super::screen::fit(title, width.saturating_sub(6));
-    let rest = width.saturating_sub(super::screen::visible_width(&title) + 5);
+    let title = crate::text::fit(title, width.saturating_sub(6));
+    let rest = width.saturating_sub(crate::text::visible_width(&title) + 5);
     let mut lines = vec![format!(
         "{} {} {}",
         border("╭─"),
@@ -257,7 +257,7 @@ fn boxed(painter: Painter, title: &str, body: &[String], width: usize) -> Vec<St
     )];
     for line in body {
         let fitted = fit_in_box(line, inner);
-        let pad = inner.saturating_sub(super::screen::visible_width(&fitted));
+        let pad = inner.saturating_sub(crate::text::visible_width(&fitted));
         lines.push(format!(
             "{} {fitted}{} {}",
             border("│"),
@@ -271,9 +271,9 @@ fn boxed(painter: Painter, title: &str, body: &[String], width: usize) -> Vec<St
 
 /// `line` cut to `inner` columns; a cut that only drops padding, as a diff row has, leaves no `…`.
 fn fit_in_box(line: &str, inner: usize) -> String {
-    let fitted = super::screen::fit(line, inner);
-    let overflow_is_blank = super::screen::visible_width(line) >= inner
-        && visible_text(line)
+    let fitted = crate::text::fit(line, inner);
+    let overflow_is_blank = crate::text::visible_width(line) >= inner
+        && crate::text::visible_text(line)
             .chars()
             .skip(inner.saturating_sub(1))
             .all(char::is_whitespace);
@@ -283,20 +283,6 @@ fn fit_in_box(line: &str, inner: usize) -> String {
         }
         _ => fitted,
     }
-}
-
-/// The characters of `line` without its colour codes.
-fn visible_text(line: &str) -> String {
-    let mut text = String::new();
-    let mut in_escape = false;
-    for character in line.chars() {
-        match character {
-            '\x1b' => in_escape = true,
-            _ if in_escape => in_escape = !character.is_ascii_alphabetic(),
-            _ => text.push(character),
-        }
-    }
-    text
 }
 
 /// An answer as `2. text`, wrapped to `inner` columns after the two the marker takes, the
@@ -320,9 +306,9 @@ fn numbered(number: usize, text: &str, inner: usize) -> Vec<String> {
 fn joined_parts(parts: &[&str], inner: usize) -> Vec<String> {
     let mut lines: Vec<String> = Vec::new();
     for part in parts {
-        let width = super::screen::visible_width(part);
+        let width = crate::text::visible_width(part);
         match lines.last_mut() {
-            Some(line) if super::screen::visible_width(line) + 3 + width <= inner => {
+            Some(line) if crate::text::visible_width(line) + 3 + width <= inner => {
                 line.push_str(" · ");
                 line.push_str(part);
             }
@@ -356,7 +342,7 @@ pub fn settled(painter: Painter, approval: &Approval, answer: &Answer) -> String
         Answer::AlwaysInProject => format!("✓ allowed in this project · {call}"),
         Answer::Yes => format!("✓ allowed · {call}"),
     };
-    let fitted = super::screen::fit(&text, terminal_width().saturating_sub(3));
+    let fitted = crate::text::fit(&text, terminal_width().saturating_sub(3));
     format!("  {}", painter.paint(Color::Dim, &fitted))
 }
 
@@ -546,7 +532,6 @@ mod tests {
     fn padding_cut_at_the_border_leaves_no_ellipsis() {
         assert_eq!(fit_in_box("ab      ", 4), "ab  \x1b[0m");
         assert_eq!(fit_in_box("abcdef", 4), "abc…\x1b[0m");
-        assert_eq!(visible_text("\x1b[1;31mred\x1b[0m"), "red");
         assert_eq!(fit_in_box("… 5 more", 20), "… 5 more\x1b[0m");
     }
 

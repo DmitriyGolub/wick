@@ -6,7 +6,6 @@ use std::io::{Stdout, Write};
 use crossterm::cursor::{MoveTo, MoveToColumn, MoveUp};
 use crossterm::queue;
 use crossterm::terminal::{Clear, ClearType};
-use unicode_width::UnicodeWidthChar;
 
 /// Synchronized output (DEC mode 2026): the terminal shows a frame whole, without flicker;
 /// terminals without it ignore the marks.
@@ -63,8 +62,8 @@ impl Screen {
         write_finished(&mut self.frame, finished);
         self.drawn_widths.clear();
         for (index, line) in live.lines.iter().enumerate() {
-            let line = fit(line, width);
-            self.drawn_widths.push(visible_width(&line));
+            let line = crate::text::fit(line, width);
+            self.drawn_widths.push(crate::text::visible_width(&line));
             let _ = write!(self.frame, "{line}");
             if index + 1 < live.lines.len() {
                 let _ = write!(self.frame, "\r\n");
@@ -160,67 +159,9 @@ fn to_u16(value: usize) -> u16 {
     u16::try_from(value).unwrap_or(u16::MAX)
 }
 
-/// Cuts a line with color codes to `width` visible columns so the live area never wraps.
-pub fn fit(line: &str, width: usize) -> String {
-    let mut output = String::with_capacity(line.len());
-    let mut used = 0;
-    let mut characters = line.chars().peekable();
-    while let Some(character) = characters.next() {
-        if character == '\x1b' {
-            output.push(character);
-            for code in characters.by_ref() {
-                output.push(code);
-                if code.is_ascii_alphabetic() {
-                    break;
-                }
-            }
-            continue;
-        }
-        let character = if character.is_control() {
-            ' '
-        } else {
-            character
-        };
-        let character_width = character.width().unwrap_or(0);
-        if used + character_width > width.saturating_sub(1) {
-            output.push('…');
-            break;
-        }
-        used += character_width;
-        output.push(character);
-    }
-    output.push_str("\x1b[0m");
-    output
-}
-
-/// Visible width of text without color codes.
-pub fn visible_width(text: &str) -> usize {
-    let mut width = 0;
-    let mut in_escape = false;
-    for character in text.chars() {
-        if character == '\x1b' {
-            in_escape = true;
-        } else if in_escape {
-            in_escape = !character.is_ascii_alphabetic();
-        } else {
-            width += character.width().unwrap_or(0);
-        }
-    }
-    width
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn cuts_by_visible_width_and_keeps_colors() {
-        let line = "\x1b[38;5;150mпривет\x1b[0m мир";
-        assert_eq!(visible_width(line), 10);
-        let cut = fit(line, 5);
-        assert_eq!(visible_width(&cut), 5);
-        assert!(cut.starts_with("\x1b[38;5;150mприв…"));
-    }
 
     #[test]
     fn counts_rewrapped_rows_after_the_window_narrowed() {
@@ -237,12 +178,5 @@ mod tests {
             String::from_utf8(frame).unwrap(),
             "one\x1b[0m\r\ntwo\x1b[0m\r\n\x1b[0m\r\n\x1b[0m\r\n"
         );
-        assert_eq!(fit("a\nb", 10), "a b\x1b[0m");
-    }
-
-    #[test]
-    fn wide_characters_count_twice() {
-        assert_eq!(visible_width("修复"), 4);
-        assert_eq!(visible_width(&fit("修复测试", 4)), 3);
     }
 }

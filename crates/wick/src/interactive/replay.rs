@@ -135,7 +135,7 @@ impl Interface {
         }
         let width = screen::terminal_width().saturating_sub(1);
         let flat = command.replace('\n', " ↵ ");
-        let line = screen::fit(&format!("› {flat}"), width);
+        let line = crate::text::fit(&format!("› {flat}"), width);
         self.finished.push(self.painter.paint(Color::Dim, &line));
     }
 
@@ -144,7 +144,7 @@ impl Interface {
         let width = screen::terminal_width().saturating_sub(1);
         let flat = prompt.replace('\n', " ↵ ");
         let band = |text: String| {
-            let padding = width.saturating_sub(screen::visible_width(&text));
+            let padding = width.saturating_sub(crate::text::visible_width(&text));
             self.painter
                 .on(Color::Shade, &format!("{text}{}", " ".repeat(padding)))
         };

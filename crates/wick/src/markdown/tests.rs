@@ -167,8 +167,8 @@ fn a_painted_quote_bar_keeps_wrapped_lines_under_it() {
     );
     assert!(lines.len() > 1);
     for line in &lines {
-        assert!(super::text_width(line) <= 24, "{line:?}");
+        assert!(super::visible_width(line) <= 24, "{line:?}");
     }
-    assert!(super::text_width(&lines[1]) < 24);
+    assert!(super::visible_width(&lines[1]) < 24);
     assert!(lines[1].contains("▎ "));
 }

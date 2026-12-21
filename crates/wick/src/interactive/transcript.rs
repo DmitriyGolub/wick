@@ -55,13 +55,13 @@ impl Interface {
                 self.flush_explored();
                 let line = render::quiet_notice_line(self.painter, &text);
                 self.finished
-                    .push(super::screen::fit(&line, terminal_width()));
+                    .push(crate::text::fit(&line, terminal_width()));
             }
             AgentEvent::CacheMiss(text) => {
                 self.end_answer();
                 let line = render::cache_line(self.painter, &text);
                 self.finished
-                    .push(super::screen::fit(&line, terminal_width()));
+                    .push(crate::text::fit(&line, terminal_width()));
             }
             AgentEvent::TurnEnd { usage, elapsed_ms } => self.turn_ended(usage, elapsed_ms),
             _ => {}
@@ -77,12 +77,12 @@ impl Interface {
         let width = terminal_width();
         if let Some(rate) = super::working::rate(usage.output, self.streaming_so_far()) {
             let rate = self.painter.paint(Color::Dim, &format!(" · {rate}"));
-            let visible = super::screen::visible_width;
+            let visible = crate::text::visible_width;
             if visible(&line) + visible(&rate) < width {
                 line.push_str(&rate);
             }
         }
-        self.finished.push(super::screen::fit(&line, width));
+        self.finished.push(crate::text::fit(&line, width));
         self.finished.push(String::new());
         self.stream.previous = None;
     }
@@ -283,7 +283,7 @@ impl Interface {
             lines
         };
         self.finished
-            .extend(lines.iter().map(|line| super::screen::fit(line, width)));
+            .extend(lines.iter().map(|line| crate::text::fit(line, width)));
     }
 
     /// A cut output's marker gets the key that shows the rest, and the call is remembered so

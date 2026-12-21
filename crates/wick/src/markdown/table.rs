@@ -1,6 +1,6 @@
 //! Markdown tables: rows held until the table ends, then lined up, or a list when too wide.
 
-use super::{Look, Markdown, paint_spans, plain_spans, spans, text_width};
+use super::{Look, Markdown, paint_spans, plain_spans, spans};
 use crate::style::{Color, Painter};
 
 const COLUMN_GAP: &str = "  ";
@@ -29,7 +29,7 @@ pub fn is_separator(cells: &[String]) -> bool {
 /// list item per row, `header: value` pairs, so nothing is cut.
 pub fn draw_table(painter: Painter, rows: &[Vec<String>], width: usize) -> Vec<String> {
     let columns = rows.iter().map(Vec::len).max().unwrap_or(0);
-    let cell_width = |cell: &str| text_width(&plain_spans(cell));
+    let cell_width = |cell: &str| super::visible_width(&plain_spans(cell));
     let widths: Vec<usize> = (0..columns)
         .map(|column| {
             rows.iter()

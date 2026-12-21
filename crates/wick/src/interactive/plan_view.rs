@@ -75,7 +75,7 @@ fn row_for(painter: Painter, items: &[PlanItem], width: usize) -> Option<String>
     let current = plan_current(items)?;
     let count = format!("{HEADING} {}/{}", done_count(items), items.len());
     let plain_head = format!("{LEAD}{count} {BRANCH}{} ", mark(current.status));
-    let room = width.saturating_sub(super::screen::visible_width(&plain_head));
+    let room = width.saturating_sub(crate::text::visible_width(&plain_head));
     let text = crate::text::cut(&one_line(&current.text), room);
     let head = format!(
         "{LEAD}{} {}{} ",
@@ -127,19 +127,15 @@ fn one_line(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-fn width_of(text: &str) -> usize {
-    text.chars()
-        .map(|character| character.width().unwrap_or(0))
-        .sum()
-}
-
 /// `text` in rows of at most `room` columns, broken at spaces where it can be, at most
 /// `most_rows` rows, the last cut with an ellipsis when more was left.
 fn wrap(text: &str, room: usize, most_rows: usize) -> Vec<String> {
     let mut rows = Vec::new();
     let mut row = String::new();
     for word in text.split(' ') {
-        let needed = width_of(&row) + usize::from(!row.is_empty()) + width_of(word);
+        let needed = crate::text::visible_width(&row)
+            + usize::from(!row.is_empty())
+            + crate::text::visible_width(word);
         if needed <= room {
             if !row.is_empty() {
                 row.push(' ');
@@ -151,7 +147,7 @@ fn wrap(text: &str, room: usize, most_rows: usize) -> Vec<String> {
             rows.push(std::mem::take(&mut row));
         }
         for character in word.chars() {
-            if width_of(&row) + character.width().unwrap_or(0) > room {
+            if crate::text::visible_width(&row) + character.width().unwrap_or(0) > room {
                 rows.push(std::mem::take(&mut row));
             }
             row.push(character);

@@ -182,7 +182,7 @@ pub fn block_lines(painter: Painter, exploring: &Exploring, width: usize) -> Vec
             painter.paint(Color::Stem, branch),
             painter.paint(Color::Dim, line)
         );
-        lines.push(super::screen::fit(&render::stem(painter, &line), width));
+        lines.push(crate::text::fit(&render::stem(painter, &line), width));
     }
     lines
 }
