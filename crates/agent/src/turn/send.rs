@@ -6,7 +6,7 @@ use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
 use serde_json::Value;
-use wick_wire::chat::{ChatRequest, request_body};
+use wick_wire::chat::{ChatRequest, request_body, takes_cache_key};
 use wick_wire::{Message, ToolSpec, WireError};
 
 use super::draft::{self, Draft};
@@ -22,6 +22,9 @@ const LONGEST_RETRY_WAIT: Duration = Duration::from_secs(60);
 
 impl Agent {
     pub(super) fn request(&self, messages: &[Message], tools: &[ToolSpec]) -> Value {
+        let cache_key = takes_cache_key(&self.target.endpoint.base_url)
+            .then(|| self.cache_key())
+            .flatten();
         request_body(&ChatRequest {
             model: &self.target.model,
             system: &self.system,
@@ -36,7 +39,20 @@ impl Agent {
                 .map(|effort| (effort, self.target.reasoning_field)),
             replay_reasoning: self.target.reasoning_field
                 == wick_wire::ReasoningField::LocalTemplate,
+            cache_key: cache_key.as_deref(),
         })
+    }
+
+    /// The session's id; a subagent, whose log sits in a folder named after its parent's
+    /// session, takes the parent's id, since it starts from the parent's prefix.
+    fn cache_key(&self) -> Option<String> {
+        let path = &self.session.as_ref()?.path;
+        let named = if self.subagent {
+            path.parent()?.file_name()?
+        } else {
+            path.file_stem()?
+        };
+        Some(named.to_string_lossy().into_owned())
     }
 
     /// Sends `body` with the cache doctor watching: it compares the request with the last one

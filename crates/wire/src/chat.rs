@@ -12,6 +12,7 @@ use serde_json::{Value, json};
 
 use crate::{BlobRef, ContentBlock, Effort, Message, ReasoningField, Role, ToolSpec};
 
+pub use cache::takes_cache_key;
 pub(crate) use decode::ChunkDecoder;
 
 pub struct ChatRequest<'a> {
@@ -33,6 +34,9 @@ pub struct ChatRequest<'a> {
     /// it they write an empty think block where the model wrote its thinking, and the server
     /// reads everything after that again.
     pub replay_reasoning: bool,
+    /// `prompt_cache_key`: one value per conversation, so `OpenAI` routes its requests to the
+    /// machine that holds their prefix. Only for hosts that [`takes_cache_key`].
+    pub cache_key: Option<&'a str>,
 }
 
 pub fn request_body(request: &ChatRequest) -> Value {
@@ -55,6 +59,9 @@ pub fn request_body(request: &ChatRequest) -> Value {
     });
     if !request.tools.is_empty() {
         body["tools"] = request.tools.iter().map(tool_json).collect();
+    }
+    if let Some(key) = request.cache_key {
+        body["prompt_cache_key"] = json!(key);
     }
     if let Some(max_tokens) = request.max_tokens {
         body["max_tokens"] = json!(max_tokens);

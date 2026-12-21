@@ -81,6 +81,7 @@ fn tool_results_become_tool_role_messages() {
         cache_breakpoints: false,
         effort: None,
         replay_reasoning: false,
+        cache_key: None,
     });
     let wire = body["messages"].as_array().unwrap();
     assert_eq!(wire[0]["role"], "system");
@@ -122,6 +123,7 @@ fn images_go_inline_as_data_urls_after_the_text() {
         cache_breakpoints: false,
         effort: None,
         replay_reasoning: false,
+        cache_key: None,
     });
     assert_eq!(
         body["messages"][1]["content"],
@@ -231,6 +233,7 @@ fn changing_the_effort_keeps_the_messages_byte_for_byte() {
             cache_breakpoints: true,
             effort,
             replay_reasoning: false,
+            cache_key: None,
         })
     };
     let low = body(Some((Effort::Low, ReasoningField::OpenRouter)));
@@ -306,6 +309,7 @@ fn thinking_goes_back_only_to_templates_that_read_it() {
             cache_breakpoints: false,
             effort: None,
             replay_reasoning,
+            cache_key: None,
         })
     };
     let local = body(true);

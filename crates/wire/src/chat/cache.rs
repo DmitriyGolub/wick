@@ -25,6 +25,19 @@ pub(super) fn mark_breakpoints(messages: &mut [Value]) {
     mark(&mut rest[newest]);
 }
 
+/// Hosts that take `prompt_cache_key`, which keeps requests of one conversation on the same
+/// cache; others may refuse a field they do not know.
+pub fn takes_cache_key(base_url: &str) -> bool {
+    let host = base_url
+        .split("://")
+        .nth(1)
+        .unwrap_or(base_url)
+        .split(['/', ':'])
+        .next()
+        .unwrap_or_default();
+    matches!(host, "api.openai.com" | "openrouter.ai")
+}
+
 fn has_text(message: &Value) -> bool {
     match &message["content"] {
         Value::String(text) => !text.is_empty(),
@@ -90,6 +103,14 @@ mod tests {
             .map(|(index, _)| index)
             .collect();
         assert_eq!(marked, [0, 1, 27]);
+    }
+
+    #[test]
+    fn only_known_hosts_get_a_cache_key() {
+        assert!(takes_cache_key("https://api.openai.com/v1"));
+        assert!(takes_cache_key("https://openrouter.ai/api/v1"));
+        assert!(!takes_cache_key("http://127.0.0.1:1234/v1"));
+        assert!(!takes_cache_key("https://api.deepseek.com"));
     }
 
     #[test]

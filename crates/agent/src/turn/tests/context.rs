@@ -147,3 +147,16 @@ fn folding_keeps_words_drops_outputs_and_folds_again_without_loss() {
     assert!(text.contains("User: use tabs, never spaces") && text.contains("User: now fix b.rs"));
     assert_eq!(text.matches(super::fold::FOLD_HEADER).count(), 1);
 }
+
+#[test]
+fn a_session_and_its_subagents_share_one_cache_key_where_it_is_taken() {
+    let directory = std::env::temp_dir().join(format!("wick-cache-key-{}", std::process::id()));
+    let mut agent = agent("https://api.openai.com/v1".into(), Mode::Ask);
+    agent.session = crate::session::SessionLog::create(&directory, "s42", json!({})).ok();
+    assert_eq!(agent.request(&[], &[])["prompt_cache_key"], "s42");
+    agent.subagent = true;
+    agent.session = crate::session::SessionLog::create(&directory.join("s42"), "1", json!({})).ok();
+    assert_eq!(agent.request(&[], &[])["prompt_cache_key"], "s42");
+    agent.target.endpoint.base_url = "http://127.0.0.1:1234/v1".into();
+    assert!(agent.request(&[], &[]).get("prompt_cache_key").is_none());
+}
