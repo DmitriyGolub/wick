@@ -31,6 +31,10 @@ fn answered(
         Ok((text, usage)) => {
             interface.meter.usage.add(usage);
             interface.meter.spend.add(&usage, interface.meter.price);
+            let model = interface.model.name.clone();
+            let price = interface.meter.price;
+            let kind = crate::spend::Kind::Side;
+            interface.spending.record(&model, kind, usage, price);
             let width = terminal_width().saturating_sub(4).max(20);
             let text = if text.is_empty() {
                 "(no answer)"

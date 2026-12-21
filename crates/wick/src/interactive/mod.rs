@@ -40,6 +40,7 @@ mod settings;
 mod share;
 mod side;
 mod skills;
+mod spending;
 mod state;
 mod status;
 mod statusline;
@@ -100,6 +101,8 @@ struct Interface {
     workflow: Option<workflows::Run>,
     /// The subagents, workflow steps and background commands under the footer.
     agents: agents_panel::Agents,
+    /// What the session spent, by model and kind, kept in the spend ledger too.
+    spending: spending::Spending,
     title: String,
     quit: bool,
     exit_status: u8,
@@ -259,6 +262,7 @@ impl Interface {
             pending: None,
             workflow: None,
             agents: agents_panel::Agents::default(),
+            spending: spending::Spending::load(&crate::paths::Paths::detect().state),
             title: String::new(),
             quit: false,
             exit_status: 0,
@@ -351,6 +355,7 @@ impl Interface {
             self.title = title;
         }
         statusline::refresh(self);
+        spending::remember_session(self);
         let finished = std::mem::take(&mut self.finished);
         let live = view::live(self);
         self.screen.draw(&finished, &live);

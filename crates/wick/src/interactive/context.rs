@@ -280,7 +280,8 @@ pub fn usage(interface: &mut Interface) {
         format!("time     {minutes} min"),
         format!("changed  {changed}"),
     ];
-    for line in lines {
+    let spent = super::spending::usage_lines(interface);
+    for line in lines.into_iter().chain(spent) {
         interface.say(&line);
     }
     interface.finished.push(String::new());

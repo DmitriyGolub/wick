@@ -62,13 +62,7 @@ impl Spend {
 
     /// `$0.12`, with more digits below a cent; nothing when the cost is unknown.
     pub fn label(&self) -> Option<String> {
-        self.known().map(|dollars| {
-            if dollars > 0.0 && dollars < 0.01 {
-                format!("${dollars:.4}")
-            } else {
-                format!("${dollars:.2}")
-            }
-        })
+        self.known().map(crate::spend::dollars_label)
     }
 }
 

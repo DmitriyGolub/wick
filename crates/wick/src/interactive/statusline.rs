@@ -29,7 +29,7 @@ const WRITE_PROMPT: &str = "Write a status line script for wick at {path} and ma
 executable. wick runs it after each change with JSON on stdin, the same shape Claude Code \
 sends: `model.id`, `model.display_name`, `workspace.current_dir`, `workspace.project_dir`, \
 `cwd`, `session_id`, `transcript_path`, `version`, `cost.total_cost_usd`, \
-`cost.total_duration_ms`, `context_window.total_input_tokens`, \
+`cost.today_usd`, `cost.total_duration_ms`, `context_window.total_input_tokens`, \
 `context_window.total_output_tokens`, `context_window.context_window_size`, \
 `context_window.used_percentage`, and `wick.mode`. It prints one to four lines, ANSI colors and Unicode symbols allowed; match wick's calm look: \
 dim gray separators ` · `, soft green for good, amber for warnings, red only for trouble. \
@@ -318,6 +318,7 @@ fn facts(interface: &Interface) -> Value {
         "workspace": {"current_dir": root, "project_dir": root},
         "cost": {
             "total_cost_usd": interface.meter.spend.dollars,
+            "today_usd": interface.spending.today().dollars,
             "total_duration_ms": interface.meter.opened.elapsed().as_millis() / 60_000 * 60_000,
         },
         "context_window": {

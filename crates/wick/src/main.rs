@@ -21,6 +21,7 @@ mod reader;
 mod remote;
 mod render;
 mod setup;
+mod spend;
 mod style;
 mod text;
 mod trust;

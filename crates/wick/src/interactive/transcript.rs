@@ -198,6 +198,7 @@ impl Interface {
                 .map_or_else(String::new, |(_, summary)| summary.clone())
         });
         self.tell_phone(|remote| remote.tool_done(name, &summary, output, is_error));
+        super::spending::media(self, name, output, is_error);
         if name == "bash" {
             self.hints.sandbox_reason = wick_tools::blocked_reason(output);
         }

@@ -199,8 +199,8 @@ impl Agent {
     }
 }
 
-/// Passes the subagent's tool calls, approvals and token counts to the parent's host as they
-/// are, and every event under the subagent's id, so a host can follow it apart.
+/// Passes every event of the subagent under its id, so a host can follow it apart, then its
+/// tool calls, approvals and token counts as they are.
 struct Relay<'parent> {
     parent: &'parent mut dyn Host,
     id: u64,
@@ -208,20 +208,22 @@ struct Relay<'parent> {
 
 impl Host for Relay<'_> {
     fn event(&mut self, event: AgentEvent) {
-        if matches!(
+        let passed = matches!(
             event,
             AgentEvent::ToolStart { .. }
                 | AgentEvent::ToolEnd { .. }
                 | AgentEvent::Approval { .. }
                 | AgentEvent::CacheMiss(_)
                 | AgentEvent::Stream(StreamEvent::Usage(_))
-        ) {
-            self.parent.event(event.clone());
-        }
+        )
+        .then(|| event.clone());
         self.parent.event(AgentEvent::Subagent {
             id: self.id,
             news: SubagentNews::Event(Box::new(event)),
         });
+        if let Some(passed) = passed {
+            self.parent.event(passed);
+        }
     }
 
     fn approve(&mut self, tool: &str, arguments: &Value, summary: &str) -> Answer {

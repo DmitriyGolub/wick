@@ -6,12 +6,16 @@ use crate::render;
 use crate::style::{Color, Painter};
 
 /// Every item the footer can show, with what it shows.
-pub const ITEMS: [(&str, &str); 9] = [
+pub const ITEMS: [(&str, &str); 10] = [
     ("model", "the model's name"),
     ("context", "how much of the context is left"),
     ("tokens", "tokens used in this session"),
     ("cache", "share of the input read from the cache"),
     ("cost", "what the session cost so far"),
+    (
+        "today",
+        "what today cost in every session, from the spend ledger",
+    ),
     ("time", "minutes since the start"),
     ("mode", "the permission mode"),
     ("branch", "the git branch"),
@@ -65,6 +69,11 @@ fn piece(interface: &Interface, item: &str) -> Option<(String, Color)> {
             format!("cache {:.0}%", meter.usage.cache_hit_rate() * 100.0)
         }
         "cost" => meter.spend.label()?,
+        "today" => {
+            let today = interface.spending.today();
+            (today.lines > 0)
+                .then(|| format!("today {}", crate::spend::dollars_label(today.dollars)))?
+        }
         "time" => format!("{}m", meter.opened.elapsed().as_secs() / 60),
         "mode" => return Some(mode(interface)),
         "branch" => interface.services.statusline.branch.clone()?,

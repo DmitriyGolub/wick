@@ -41,7 +41,7 @@ pub(super) fn rows(interface: &Interface) -> Vec<Row> {
             .agents
             .entries
             .iter()
-            .map(|entry| entry_row(entry, wide)),
+            .map(|entry| entry_row(entry, wide, interface.spending.is_local())),
     );
     rows.extend(interface.services.jobs.list().into_iter().map(job_row));
     rows
@@ -64,17 +64,25 @@ fn main_row(interface: &Interface) -> Row {
             .or_else(|| interface.turn.started.map(|_| "Working".to_owned()))
             .unwrap_or_default()
     };
+    let (usage, totals) = interface.spending.main();
+    let mut stats = String::new();
+    if terminal_width() >= FULL_STATS_WIDTH && totals.lines > 0 {
+        stats = tokens(&usage);
+        if let Some(cost) = cost_label(totals) {
+            let _ = write!(stats, " · {cost}");
+        }
+    }
     Row {
         key: None,
         mark: "◼",
         color: Color::Leaf,
         name: "main".into(),
         doing,
-        stats: String::new(),
+        stats,
     }
 }
 
-fn entry_row(entry: &Entry, wide: bool) -> Row {
+fn entry_row(entry: &Entry, wide: bool, local: bool) -> Row {
     let (mark, color) = match entry.state {
         State::Running => (spinner(entry.started), Color::Flame),
         State::Waiting => ("!", Color::Amber),
@@ -91,11 +99,13 @@ fn entry_row(entry: &Entry, wide: bool) -> Row {
     };
     let mut stats = duration(entry.elapsed());
     if wide {
-        let usage = &entry.usage;
-        let input = render::thousands(usage.input + usage.cache_read);
-        let output = render::thousands(usage.output);
-        let _ = write!(stats, " · ↓ {input} ↑ {output} tokens");
-        if let Some(cost) = entry.spend.label() {
+        let _ = write!(stats, " · {}", tokens(&entry.usage));
+        let cost = if local {
+            Some("free".to_owned())
+        } else {
+            entry.spend.label()
+        };
+        if let Some(cost) = cost {
             let _ = write!(stats, " · {cost}");
         }
     }
@@ -106,6 +116,24 @@ fn entry_row(entry: &Entry, wide: bool) -> Row {
         name: entry.name.clone(),
         doing,
         stats,
+    }
+}
+
+/// `↓ 57.1k ↑ 1.2k tokens`: what went in, the cache included, and what came out.
+fn tokens(usage: &wick_wire::Usage) -> String {
+    let input = render::thousands(usage.input + usage.cache_read);
+    let output = render::thousands(usage.output);
+    format!("↓ {input} ↑ {output} tokens")
+}
+
+/// `$0.012`, `free` on a local model, nothing while a reply had no price.
+fn cost_label(totals: crate::spend::Totals) -> Option<String> {
+    if totals.local == totals.lines {
+        Some("free".into())
+    } else if totals.unknown == 0 {
+        Some(crate::spend::dollars_label(totals.dollars))
+    } else {
+        None
     }
 }
 

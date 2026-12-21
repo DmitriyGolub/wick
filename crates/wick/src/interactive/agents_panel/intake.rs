@@ -8,6 +8,7 @@ use wick_wire::StreamEvent;
 use super::{Entry, Key, State, duration};
 use crate::interactive::Interface;
 use crate::render;
+use crate::spend::Kind;
 use crate::style::Color;
 
 /// Lines of an agent's own transcript kept from its events.
@@ -18,6 +19,13 @@ const MOST_LINES: usize = 400;
 pub fn observe(interface: &mut Interface, event: &AgentEvent) {
     match event {
         AgentEvent::Subagent { id, news } => subagent(interface, *id, news),
+        AgentEvent::Stream(StreamEvent::Usage(usage)) => {
+            if !interface.spending.was_relayed(*usage) {
+                let model = interface.model.name.clone();
+                let price = interface.meter.price;
+                interface.spending.record(&model, Kind::Main, *usage, price);
+            }
+        }
         AgentEvent::ToolStart { .. } => interface.agents.tool_since = Some(Instant::now()),
         AgentEvent::ToolEnd { .. } => interface.agents.tool_since = None,
         AgentEvent::TurnStart => interface.agents.forget_old(),
@@ -36,6 +44,10 @@ fn subagent(interface: &mut Interface, id: u64, news: &SubagentNews) {
         }
         SubagentNews::Event(event) => {
             let price = interface.meter.price;
+            if let AgentEvent::Stream(StreamEvent::Usage(usage)) = **event {
+                let model = interface.model.name.clone();
+                interface.spending.record_relayed(&model, usage, price);
+            }
             if let Some(entry) = interface.agents.entry_mut(&key) {
                 apply(entry, event, price, interface.painter);
             }
@@ -77,6 +89,12 @@ pub fn step(interface: &mut Interface, index: usize, name: &str, news: StepNews)
         }
         StepNews::Event(event) => {
             let (price, painter) = (interface.meter.price, interface.painter);
+            if let AgentEvent::Stream(StreamEvent::Usage(usage)) = event {
+                let model = interface.model.name.clone();
+                interface
+                    .spending
+                    .record(&model, Kind::Workflow, usage, price);
+            }
             if let Some(entry) = interface.agents.entry_mut(&key) {
                 apply(entry, &event, price, painter);
             }
