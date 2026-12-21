@@ -7,13 +7,23 @@
 //! The subagent gets the same system prompt, tools and permissions, and cannot start another.
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::time::Duration;
 
 use serde_json::{Value, json};
 use wick_wire::{ContentBlock, Message, Role, StreamEvent, ToolSpec};
 
 use super::{Agent, Host, ToolReply, TurnEnd};
-use crate::bus::{AgentEvent, Answer};
+use crate::bus::{AgentEvent, Answer, Stopper, SubagentEnding, SubagentNews};
 use crate::session::SessionLog;
+
+/// Ids for subagents, unique in this process.
+static NEXT_ID: AtomicU64 = AtomicU64::new(1);
+/// How often a subagent looks whether its parent was stopped.
+const FOLLOW_PARENT: Duration = Duration::from_millis(50);
+/// Words of the task that name a subagent started without a name.
+const NAME_WORDS: usize = 4;
+const NAME_CHARACTERS: usize = 32;
 
 /// Keeps user and assistant turns alternating before the brief: strict chat templates of some
 /// local models refuse two user messages in a row.
@@ -35,6 +45,10 @@ pub fn spec() -> ToolSpec {
                     "type": "string",
                     "description": "What to do and what to report back, complete enough to act on."
                 },
+                "name": {
+                    "type": "string",
+                    "description": "Two to four words naming the task for the user."
+                },
                 "fork": {
                     "type": "boolean",
                     "description": "Start from this conversation (default true). False starts with only the task."
@@ -46,7 +60,14 @@ pub fn spec() -> ToolSpec {
 }
 
 impl Agent {
-    pub(super) fn run_subagent(&mut self, host: &mut dyn Host, arguments: &Value) -> ToolReply {
+    /// Runs the subagent under its own stop flag, which also follows the parent's, and tells
+    /// the host when it starts, what it does and how it ends.
+    pub(super) fn run_subagent(
+        &mut self,
+        host: &mut dyn Host,
+        arguments: &Value,
+        summary: &str,
+    ) -> ToolReply {
         if self.subagent {
             return refused("a subagent cannot start another subagent; do the work yourself");
         }
@@ -58,7 +79,34 @@ impl Agent {
         };
         let history = self.forked_history(arguments["fork"].as_bool().unwrap_or(true));
         let session = self.subagent_log(task, &history);
+        let log = session.as_ref().map(|log| log.path.clone());
         let mut child = self.child(history, session);
+        let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
+        host.event(AgentEvent::Subagent {
+            id,
+            news: SubagentNews::Started {
+                name: short_name(arguments["name"].as_str(), task),
+                task: task.to_owned(),
+                log,
+                stop: Stopper::new(Arc::clone(&child.cancel)),
+            },
+        });
+        let end = self.run_child(&mut child, task, &mut Relay { parent: host, id });
+        self.hooks.runner = child.hooks.runner.take();
+        self.cache.shared_with_subagent();
+        self.usage.add(child.usage);
+        self.permissions = child.permissions;
+        let (reply, ending) = reply_for(end);
+        host.subagent_done(summary, &reply);
+        host.event(AgentEvent::Subagent {
+            id,
+            news: SubagentNews::Ended(ending),
+        });
+        reply
+    }
+
+    /// Runs the child's turn while a thread passes a stop of the parent on to it.
+    fn run_child(&self, child: &mut Agent, task: &str, relay: &mut Relay<'_>) -> TurnEnd {
         let message = Message {
             role: Role::User,
             content: vec![
@@ -66,23 +114,21 @@ impl Agent {
                 ContentBlock::Text { text: task.into() },
             ],
         };
-        let end = child.run_turn_with(message, &mut Relay { parent: host });
-        self.hooks.runner = child.hooks.runner.take();
-        self.cache.shared_with_subagent();
-        self.usage.add(child.usage);
-        self.permissions = child.permissions;
-        match end {
-            TurnEnd::Answered { text } => ToolReply::text(clip(&text), false),
-            TurnEnd::Cancelled => refused("the subagent was stopped by the user"),
-            TurnEnd::StepLimit => refused("the subagent stopped after too many steps"),
-            TurnEnd::Blocked { reason } => {
-                refused(&format!("a hook stopped the subagent: {reason}"))
-            }
-            TurnEnd::Failed(
-                wick_wire::WireError::Permanent { message, .. }
-                | wick_wire::WireError::Transient { message, .. },
-            ) => refused(&format!("the subagent failed: {message}")),
-        }
+        let finished = AtomicBool::new(false);
+        let (parent, own) = (&self.cancel, Arc::clone(&child.cancel));
+        std::thread::scope(|scope| {
+            scope.spawn(|| {
+                while !finished.load(Ordering::Relaxed) {
+                    if parent.load(Ordering::Relaxed) {
+                        own.store(true, Ordering::Relaxed);
+                    }
+                    std::thread::sleep(FOLLOW_PARENT);
+                }
+            });
+            let end = child.run_turn_with(message, relay);
+            finished.store(true, Ordering::Relaxed);
+            end
+        })
     }
 
     /// A fresh agent on the same model, tools and permissions; it borrows the hook runner until
@@ -99,7 +145,7 @@ impl Agent {
             sees_images: self.sees_images,
             history,
             session,
-            cancel: Arc::clone(&self.cancel),
+            cancel: Arc::new(AtomicBool::new(false)),
             usage: wick_wire::Usage::default(),
             hooks: crate::hooks::HookState {
                 runner: self.hooks.runner.take(),
@@ -153,22 +199,29 @@ impl Agent {
     }
 }
 
-/// Passes the subagent's tool calls, approvals and token counts to the parent's host; its text
-/// stays inside.
+/// Passes the subagent's tool calls, approvals and token counts to the parent's host as they
+/// are, and every event under the subagent's id, so a host can follow it apart.
 struct Relay<'parent> {
     parent: &'parent mut dyn Host,
+    id: u64,
 }
 
 impl Host for Relay<'_> {
     fn event(&mut self, event: AgentEvent) {
-        match event {
+        if matches!(
+            event,
             AgentEvent::ToolStart { .. }
-            | AgentEvent::ToolEnd { .. }
-            | AgentEvent::Approval { .. }
-            | AgentEvent::CacheMiss(_)
-            | AgentEvent::Stream(StreamEvent::Usage(_)) => self.parent.event(event),
-            _ => {}
+                | AgentEvent::ToolEnd { .. }
+                | AgentEvent::Approval { .. }
+                | AgentEvent::CacheMiss(_)
+                | AgentEvent::Stream(StreamEvent::Usage(_))
+        ) {
+            self.parent.event(event.clone());
         }
+        self.parent.event(AgentEvent::Subagent {
+            id: self.id,
+            news: SubagentNews::Event(Box::new(event)),
+        });
     }
 
     fn approve(&mut self, tool: &str, arguments: &Value, summary: &str) -> Answer {
@@ -194,6 +247,48 @@ impl Host for Relay<'_> {
     fn requested_mode(&mut self) -> Option<crate::permissions::Mode> {
         self.parent.requested_mode()
     }
+}
+
+/// What the parent gets back for how the subagent's turn ended, and the ending for the host.
+fn reply_for(end: TurnEnd) -> (ToolReply, SubagentEnding) {
+    let failed = |text: String| (refused(&text), SubagentEnding::Failed(text));
+    match end {
+        TurnEnd::Answered { text } => (
+            ToolReply::text(clip(&text), false),
+            SubagentEnding::Answered,
+        ),
+        TurnEnd::Cancelled => (
+            refused("the subagent was stopped by the user"),
+            SubagentEnding::Stopped,
+        ),
+        TurnEnd::StepLimit => failed("the subagent stopped after too many steps".into()),
+        TurnEnd::Blocked { reason } => failed(format!("a hook stopped the subagent: {reason}")),
+        TurnEnd::Failed(
+            wick_wire::WireError::Permanent { message, .. }
+            | wick_wire::WireError::Transient { message, .. },
+        ) => failed(format!("the subagent failed: {message}")),
+    }
+}
+
+/// The name the model gave, or the first words of the task.
+pub fn short_name(given: Option<&str>, task: &str) -> String {
+    let source = given
+        .map(str::trim)
+        .filter(|name| !name.is_empty())
+        .map_or_else(
+            || {
+                task.split_whitespace()
+                    .take(NAME_WORDS)
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            },
+            str::to_owned,
+        );
+    let mut name: String = source.chars().take(NAME_CHARACTERS).collect();
+    if source.chars().count() > NAME_CHARACTERS {
+        name.push('…');
+    }
+    name
 }
 
 fn refused(text: &str) -> ToolReply {

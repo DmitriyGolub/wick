@@ -381,3 +381,4 @@ fn a_loaded_skill_allows_its_tools_for_the_rest_of_the_turn() {
 mod context;
 mod recovery;
 mod side;
+mod subagents;

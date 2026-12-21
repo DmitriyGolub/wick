@@ -175,7 +175,8 @@ fn with_context(text: String, context: &[String]) -> String {
     format!("{text}\n\n{}", hook_context(&context.join("\n")))
 }
 
-/// The subagent runs inside the agent; every other tool runs in the host.
+/// The subagent runs inside the agent and reports its end itself; every other tool runs in the
+/// host.
 pub fn execute(
     agent: &mut Agent,
     host: &mut dyn Host,
@@ -191,9 +192,7 @@ pub fn execute(
     if name != super::subagent::NAME {
         return host.run_tool(name, arguments);
     }
-    let reply = agent.run_subagent(host, arguments);
-    host.subagent_done(summary, &reply);
-    reply
+    agent.run_subagent(host, arguments, summary)
 }
 
 fn ask(
