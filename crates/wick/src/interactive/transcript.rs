@@ -44,6 +44,7 @@ impl Interface {
                 self.turn.tokens += usage.output;
                 self.turn.streamed_characters = 0;
                 self.meter.context = usage.input + usage.cache_read + usage.output;
+                self.meter.last_prompt = usage.input + usage.cache_read;
                 self.phone_usage();
             }
             AgentEvent::ToolStart { name, summary, .. } => self.tool_started(name, summary),
@@ -357,7 +358,6 @@ impl Interface {
         if !self.meter.reported {
             let context = session.agent.context_tokens();
             self.meter.context = context;
-            self.meter.estimated_tokens += context;
         }
         self.session = Some(session);
         self.apply_requested_mode();

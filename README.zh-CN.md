@@ -125,7 +125,7 @@ wick --json -p "…"                            # 以 JSON 输出回答、token�
 | `/copy` | 复制最后一条回答；SSH 下通过终端（OSC 52） |
 | `/export [FILE]` | 把对话保存为 Markdown，默认是项目里的 `wick-ID.md` |
 | `/rename NAME` | 给对话命名；`/resume` 和 `wick -r` 会显示这个名字 |
-| `/statusline [项目]` | 打开底栏项目列表：模型、上下文、token、缓存、费用、今日费用、时间、模式、分支、目录。按 Enter 显示或隐藏一项，并保存到 `[statusline] items` |
+| `/statusline [项目]` | 打开底栏项目列表：模型、上下文、上一次请求的提示大小（默认不显示，总数见 `/usage`）、缓存、费用、今日费用、时间、模式、分支、目录。按 Enter 显示或隐藏一项，并保存到 `[statusline] items` |
 | `/statusline [内容\|命令\|claude\|off]` | 自定义底栏，一到四行：描述想显示什么，模型会写好脚本，或直接给命令；`claude` 沿用 Claude Code 的状态栏，它收到同样的 JSON，无需修改 |
 | `/remote` | 用 Telegram 操作这个会话 |
 | `/config` | 主题、通知、启动时的模式和 effort、何时释放上下文、底栏项目。按 Enter 换到下一个值并写入你的配置，注释保持不变 |
@@ -195,7 +195,7 @@ wick --json -p "…"                            # 以 JSON 输出回答、token�
 
 `wick login` 保存的密钥在 `~/.config/wick/auth.json`，只有你能读。模型读不到这个文件，wick 的密钥也不会传给 shell 命令和 MCP 服务器。
 
-服务商返回费用或价格已知时，底栏会显示本次会话的花费；可以在 `[prices."provider/model"]` 里自己设置价格。每次回复还会在 wick 状态目录的 `spend.jsonl` 里记一行（时间、会话、模型、类别、token、美元或 null），启动时删除 90 天前的记录。底栏项 `today` 和状态栏 JSON 里的 `cost.today_usd` 从这里读取今天的合计，按 UTC 计日。通过代理或 OpenRouter 使用的 Claude 模型会带上提示缓存标记。上下文大小由 wick 向服务器查询；不准确时可设置 `[models."provider/model"] context = 32768`。知道大小后，底栏显示剩余量 `ctx 34% left`，用量超过 80% 变黄，超过 90% 变红；到 80% 时 wick 会提示一次何时折叠旧的轮次。服务器不返回用量时，wick 按文本估算，并标上 `~`。
+服务商返回费用或价格已知时，底栏会显示本次会话的花费；可以在 `[prices."provider/model"]` 里自己设置价格。每次回复还会在 wick 状态目录的 `spend.jsonl` 里记一行（时间、会话、模型、类别、token、美元或 null），启动时删除 90 天前的记录。底栏项 `today` 和状态栏 JSON 里的 `cost.today_usd` 从这里读取今天的合计，按本地时间零点计日（Windows 上按 UTC）。通过代理或 OpenRouter 使用的 Claude 模型会带上提示缓存标记。上下文大小由 wick 向服务器查询；不准确时可设置 `[models."provider/model"] context = 32768`。知道大小后，底栏显示剩余量 `ctx 34% left`，用量超过 80% 变黄，超过 90% 变红；到 80% 时 wick 会提示一次何时折叠旧的轮次。服务器不返回用量时，wick 按文本估算，并标上 `~`。
 
 窗口标题为 `wick · 项目 · working`，等待回答问题时为 `! wick · 项目 · approval`。一轮超过 30 秒结束或出现问题时，如果窗口不在焦点上，wick 会发出带回答开头的桌面通知。方式由 `[interface] notify` 决定：`auto`（iTerm2、Ghostty、WezTerm、kitty 和 Windows Terminal 用 OSC 9，其他终端响铃）、`osc9`、`osc777`、`bel` 或 `off`。
 

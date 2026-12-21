@@ -254,10 +254,11 @@ pub fn turn_failure(end: &TurnEnd, hint: impl Fn(&str) -> String) -> Option<Stri
 }
 
 pub fn thousands(count: u64) -> String {
-    if count < 1000 {
-        return count.to_string();
+    match count {
+        0..1000 => count.to_string(),
+        1000..1_000_000 => format!("{:.1}k", count as f64 / 1000.0),
+        _ => format!("{:.1}M", count as f64 / 1_000_000.0),
     }
-    format!("{:.1}k", count as f64 / 1000.0)
 }
 
 #[cfg(test)]

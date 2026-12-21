@@ -9,7 +9,10 @@ use crate::style::{Color, Painter};
 pub const ITEMS: [(&str, &str); 10] = [
     ("model", "the model's name"),
     ("context", "how much of the context is left"),
-    ("tokens", "tokens used in this session"),
+    (
+        "tokens",
+        "the prompt size of the last request; /usage has the totals",
+    ),
     ("cache", "share of the input read from the cache"),
     ("cost", "what the session cost so far"),
     (
@@ -21,9 +24,7 @@ pub const ITEMS: [(&str, &str); 10] = [
     ("branch", "the git branch"),
     ("cwd", "the project folder"),
 ];
-pub const DEFAULT_ITEMS: [&str; 7] = [
-    "model", "context", "tokens", "cache", "cost", "time", "mode",
-];
+pub const DEFAULT_ITEMS: [&str; 6] = ["model", "context", "cache", "cost", "time", "mode"];
 const SEPARATOR: &str = " · ";
 const LEAD: &str = "  ";
 /// Used shares of the window above which the context turns amber, then rose.
@@ -115,15 +116,13 @@ pub fn context(used: u64, window: Option<u64>, estimated: bool) -> (String, Colo
     }
 }
 
+/// `prompt 12.3k`: what the last request sent, so it follows the conversation's size; the
+/// session's sums are in `/usage`.
 fn tokens(meter: &super::state::Meter) -> String {
     if meter.reported {
-        let usage = &meter.usage;
-        let total = usage.input + usage.cache_read + usage.output;
-        format!("{} tok", render::thousands(total))
-    } else if meter.estimated_tokens > 0 {
-        format!("~{} tok", render::thousands(meter.estimated_tokens))
+        format!("prompt {}", render::thousands(meter.last_prompt))
     } else {
-        "0 tok".to_owned()
+        format!("prompt ~{}", render::thousands(meter.context))
     }
 }
 
