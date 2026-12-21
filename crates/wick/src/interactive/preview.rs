@@ -9,7 +9,7 @@ use crate::highlight::{self, Language};
 use crate::style::Painter;
 
 /// Diff lines the transcript keeps after an edit.
-const TRANSCRIPT_LINES: usize = 12;
+const TRANSCRIPT_LINES: usize = 8;
 
 /// The question for one call and what it would do.
 #[derive(Debug, Clone, PartialEq, Eq)]

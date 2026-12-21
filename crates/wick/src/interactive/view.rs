@@ -81,30 +81,11 @@ fn dialog_live(interface: &Interface, approval: &super::Approval, mut lines: Vec
 fn activity_lines(interface: &Interface) -> Vec<String> {
     let painter = interface.painter;
     let mut lines = Vec::new();
-    if let Some(thinking) = &interface.stream.thinking {
-        let last = thinking
-            .tail
-            .split_whitespace()
-            .collect::<Vec<_>>()
-            .join(" ");
-        let room = terminal_width().saturating_sub(4);
-        let start = last.chars().count().saturating_sub(room);
-        let shown: String = last.chars().skip(start).collect();
-        lines.push(format!(
-            "{} {}",
-            painter.paint(Color::Dim, render::THOUGHT_MARK),
-            painter.italic(Color::Dim, &shown)
-        ));
+    match activity_slot(interface) {
+        Some(line) => lines.push(line),
+        None if interface.turn.started.is_some() => lines.push(String::new()),
+        None => {}
     }
-    if !interface.stream.partial.is_empty() {
-        let prefix = if interface.stream.in_answer {
-            "  ".to_owned()
-        } else {
-            format!("{} ", painter.paint(Color::Leaf, render::ANSWER_MARK))
-        };
-        lines.push(prefix + &interface.stream.partial);
-    }
-    lines.extend(running_tool_lines(interface));
     for (index, queued) in interface.queued.iter().enumerate() {
         let mut text = format!("queued: {}", queued.replace('\n', " ↵ "));
         if index + 1 == interface.queued.len() {
@@ -132,6 +113,40 @@ fn activity_lines(interface: &Interface) -> Vec<String> {
         ));
     }
     lines
+}
+
+/// The one line that shows what happens now while a turn runs, so the live area keeps its
+/// height: the answer arriving, the running call, the thought, or the calls gathered so far.
+fn activity_slot(interface: &Interface) -> Option<String> {
+    let painter = interface.painter;
+    if !interface.stream.partial.is_empty() {
+        let prefix = if interface.stream.in_answer {
+            "  ".to_owned()
+        } else {
+            format!("{} ", painter.paint(Color::Leaf, render::ANSWER_MARK))
+        };
+        return Some(prefix + &interface.stream.partial);
+    }
+    if let Some(line) = running_tool_line(interface) {
+        return Some(line);
+    }
+    if let Some(thinking) = &interface.stream.thinking {
+        let last = thinking
+            .tail
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ");
+        let room = terminal_width().saturating_sub(4);
+        let start = last.chars().count().saturating_sub(room);
+        let shown: String = last.chars().skip(start).collect();
+        return Some(format!(
+            "{} {}",
+            painter.paint(Color::Dim, render::THOUGHT_MARK),
+            painter.italic(Color::Dim, &shown)
+        ));
+    }
+    let exploring = &interface.stream.exploring;
+    (!exploring.steps.is_empty()).then(|| super::explore::live_line(painter, exploring, None))
 }
 
 /// Rows the list under the input takes at most; a longer list scrolls with the selection.
@@ -190,12 +205,17 @@ fn choice_lines(interface: &Interface) -> Vec<String> {
         .collect()
 }
 
-/// The running tool, with what a long one is doing now and the newest lines of its output.
-fn running_tool_lines(interface: &Interface) -> Vec<String> {
-    let Some((name, summary)) = interface.turn.running_tool.as_ref() else {
-        return Vec::new();
-    };
+/// The running call on one line, with what a long one is doing now or its newest output; a
+/// call that only looks around shows as part of the gathered block.
+fn running_tool_line(interface: &Interface) -> Option<String> {
+    let (name, summary) = interface.turn.running_tool.as_ref()?;
     let painter = interface.painter;
+    if !interface.hints.subagent
+        && let Some(steps) = super::explore::steps(name, summary)
+    {
+        let exploring = &interface.stream.exploring;
+        return Some(super::explore::live_line(painter, exploring, steps.first()));
+    }
     let mut line = render::tool_line(painter, name, summary);
     if interface.hints.subagent {
         line = super::transcript::nest(painter, vec![line]).concat();
@@ -214,20 +234,18 @@ fn running_tool_lines(interface: &Interface) -> Vec<String> {
     {
         line.push_str(&painter.paint(Color::Dim, " (ctrl+b to run in background)"));
     }
-    let mut lines = vec![if now.is_empty() {
-        line
+    let detail = if now.is_empty() {
+        tail.lines().last().unwrap_or_default()
     } else {
-        format!("{line} {}", painter.paint(Color::Dim, &format!("· {now}")))
-    }];
-    let room = terminal_width().saturating_sub(4);
-    for output in tail.lines() {
-        let cut: String = output.chars().take(room).collect();
-        lines.push(format!(
-            "  {}",
-            painter.paint(Color::Dim, &format!("│ {cut}"))
-        ));
+        now
+    };
+    if detail.trim().is_empty() {
+        return Some(line);
     }
-    lines
+    Some(format!(
+        "{line} {}",
+        painter.paint(Color::Dim, &format!("· {}", detail.trim()))
+    ))
 }
 
 fn status_line(interface: &Interface) -> Option<String> {

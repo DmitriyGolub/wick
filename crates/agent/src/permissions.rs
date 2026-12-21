@@ -25,6 +25,16 @@ pub enum Mode {
     Yolo,
 }
 
+/// A shell command made only of commands that read, with `cd` between them allowed: what the
+/// interface groups as looking around rather than shows as work.
+pub fn command_reads_only(command: &str) -> bool {
+    split_command(command).is_some_and(|parts| {
+        parts
+            .iter()
+            .all(|part| part == "cd" || part.starts_with("cd ") || is_read_only(part))
+    })
+}
+
 impl Mode {
     pub fn parse(text: &str) -> Option<Self> {
         match text {

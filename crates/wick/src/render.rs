@@ -15,7 +15,7 @@ pub const THOUGHT_MARK: &str = "∴";
 const STEM: &str = "│ ";
 /// The start of the line that stands for the lines left out of a long output.
 pub const CUT_MARK: &str = "… +";
-const DIFF_LINES_SHOWN: usize = 12;
+const DIFF_LINES_SHOWN: usize = 8;
 const DIFF_WIDTH: usize = 72;
 
 pub fn stem(painter: Painter, text: &str) -> String {
@@ -101,8 +101,8 @@ pub fn diff_lines(painter: Painter, output: &str) -> Vec<String> {
     lines
 }
 
-const PREVIEW_HEAD: usize = 2;
-const PREVIEW_TAIL: usize = 3;
+/// Output lines shown under a finished command: the first ones, or the last ones after an error.
+const PREVIEW_LINES: usize = 2;
 const PREVIEW_WIDTH: usize = 100;
 const ERROR_WIDTH: usize = 80;
 
@@ -128,7 +128,7 @@ pub fn tool_result_lines(
             "{call} {}",
             painter.paint(color, &format!("· {ending}"))
         )];
-        lines.extend(preview(painter, body));
+        lines.extend(preview(painter, body, is_error));
         return lines;
     }
     if wick_tools::is_media_tool(name) && !is_error {
@@ -156,7 +156,7 @@ pub fn tool_result_lines(
     }
     let mut lines = vec![call];
     if name == "agent" {
-        lines.extend(preview(painter, output));
+        lines.extend(preview(painter, output, false));
     }
     if name == "edit" {
         lines.extend(diff_lines(painter, output));
@@ -174,26 +174,25 @@ pub fn without_sandbox_hint(output: &str) -> (&str, bool) {
     }
 }
 
-/// The first and last lines of a command's output under a branch, the middle counted.
-fn preview(painter: Painter, body: &str) -> Vec<String> {
+/// A short look at a command's output under a branch: its first lines, or its last ones when
+/// it failed, since the error is at the end; the rest counted. Nothing for no output.
+fn preview(painter: Painter, body: &str, failed: bool) -> Vec<String> {
     let lines: Vec<&str> = body.trim_end().lines().collect();
-    let shown: Vec<String> = if lines.is_empty() {
-        vec!["(no output)".to_owned()]
-    } else if lines.len() <= PREVIEW_HEAD + PREVIEW_TAIL {
+    let shown: Vec<String> = if lines.len() <= PREVIEW_LINES + 1 {
         lines.iter().map(|line| (*line).to_owned()).collect()
     } else {
-        let hidden = lines.len() - PREVIEW_HEAD - PREVIEW_TAIL;
-        let mut shown: Vec<String> = lines[..PREVIEW_HEAD]
-            .iter()
-            .map(|line| (*line).to_owned())
-            .collect();
-        shown.push(format!("{CUT_MARK}{hidden} lines"));
-        shown.extend(
-            lines[lines.len() - PREVIEW_TAIL..]
-                .iter()
-                .map(|line| (*line).to_owned()),
-        );
-        shown
+        let hidden = format!("{CUT_MARK}{} lines", lines.len() - PREVIEW_LINES);
+        let kept = if failed {
+            &lines[lines.len() - PREVIEW_LINES..]
+        } else {
+            &lines[..PREVIEW_LINES]
+        };
+        let kept = kept.iter().map(|line| (*line).to_owned());
+        if failed {
+            std::iter::once(hidden).chain(kept).collect()
+        } else {
+            kept.chain(std::iter::once(hidden)).collect()
+        }
     };
     shown
         .iter()
@@ -268,12 +267,20 @@ mod tests {
             .join("\n")
             + "\nexit 0";
         let lines = tool_result_lines(Painter::plain(), "bash", "seq 8", &output, false);
-        assert_eq!(lines[0], "│ bash  seq 8 · exit 0");
-        assert_eq!(lines[1], "│ ╰╴ 1");
-        assert_eq!(lines[3], "│    … +3 lines");
-        assert_eq!(lines.last().unwrap(), "│    8");
+        assert_eq!(
+            lines,
+            [
+                "│ bash  seq 8 · exit 0",
+                "│ ╰╴ 1",
+                "│    2",
+                "│    … +6 lines"
+            ]
+        );
+        let failed = tool_result_lines(Painter::plain(), "bash", "seq 8", &output, true);
+        assert_eq!(failed[1], "│ ╰╴ … +6 lines");
+        assert_eq!(failed[3], "│    8");
         let quiet = tool_result_lines(Painter::plain(), "bash", "true", "exit 0", false);
-        assert_eq!(quiet[1], "│ ╰╴ (no output)");
+        assert_eq!(quiet, ["│ bash  true · exit 0"]);
     }
 
     #[test]

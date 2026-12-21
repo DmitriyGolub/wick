@@ -78,6 +78,8 @@ pub struct Stream {
     pub thinking: Option<Thinking>,
     /// Thoughts go to the scrollback whole, not as one line; Alt+T flips it.
     pub full_thinking: bool,
+    /// Calls that only looked around, waiting to go to the scrollback as one block.
+    pub exploring: super::explore::Exploring,
 }
 
 /// What the session used and cost, and how full the context is.

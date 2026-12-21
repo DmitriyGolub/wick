@@ -13,6 +13,7 @@ mod diff;
 mod directories;
 mod doctor;
 mod editor;
+mod explore;
 mod external;
 mod footer;
 mod host;

@@ -42,6 +42,9 @@ impl Interface {
             }
             AgentEvent::ToolStart { name, summary, .. } => {
                 self.end_answer();
+                if self.hints.subagent || super::explore::steps(&name, &summary).is_none() {
+                    self.flush_explored();
+                }
                 self.tell_phone(|remote| remote.tool_started(&name, &summary));
                 self.separate(Block::Work);
                 if let Ok(mut progress) = self.services.progress.lock() {
@@ -58,14 +61,18 @@ impl Interface {
             AgentEvent::ToolEnd { .. } => self.turn.running_tool = None,
             AgentEvent::Notice(text) => {
                 self.end_answer();
+                self.flush_explored();
                 self.finished.push(render::notice_line(self.painter, &text));
             }
             AgentEvent::CacheMiss(text) => {
                 self.end_answer();
-                self.finished.push(render::cache_line(self.painter, &text));
+                let line = render::cache_line(self.painter, &text);
+                self.finished
+                    .push(super::screen::fit(&line, terminal_width()));
             }
             AgentEvent::TurnEnd { usage, elapsed_ms } => {
                 self.end_answer();
+                self.flush_explored();
                 self.separate(Block::Work);
                 self.finished
                     .push(render::finish_line(self.painter, usage, elapsed_ms));
@@ -102,7 +109,11 @@ impl Interface {
         if let Some(thinking) = self.stream.thinking.take() {
             let seconds = thinking.started.elapsed().as_secs();
             let full = self.stream.full_thinking && !thinking.text.trim().is_empty();
-            if seconds > 0 || full {
+            let exploring = !self.stream.exploring.steps.is_empty();
+            if full {
+                self.flush_explored();
+            }
+            if (seconds > 0 && !exploring) || full {
                 self.separate(Block::Work);
                 self.finished
                     .push(render::thought_line(self.painter, seconds));
@@ -162,6 +173,7 @@ impl Interface {
             self.finished.push(String::new());
         }
         if !self.stream.in_answer {
+            self.flush_explored();
             self.separate(Block::Answer);
         }
         for piece in pieces {
@@ -201,6 +213,9 @@ impl Interface {
         super::spending::media(self, name, output, is_error);
         if name == "bash" {
             self.hints.sandbox_reason = wick_tools::blocked_reason(output);
+        }
+        if change.is_none() && self.explored(name, &summary, is_error) {
+            return;
         }
         let width = terminal_width();
         let full_summary = summary.clone();
@@ -276,6 +291,7 @@ impl Interface {
 
     pub(super) fn turn_done(&mut self, session: Box<Session>, end: &TurnEnd) {
         self.end_answer();
+        self.flush_explored();
         let problem = match end {
             TurnEnd::Answered { .. } => None,
             TurnEnd::Cancelled if session.agent.history.len() == self.turn.history_before => {
