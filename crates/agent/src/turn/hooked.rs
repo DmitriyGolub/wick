@@ -65,15 +65,7 @@ impl Agent {
         if self.subagent {
             return Ok(message);
         }
-        let prompt = message
-            .content
-            .iter()
-            .filter_map(|block| match block {
-                ContentBlock::Text { text } => Some(text.as_str()),
-                _ => None,
-            })
-            .collect::<Vec<_>>()
-            .join("\n");
+        let prompt = wick_wire::joined_text(&message.content);
         let outcome = self.hook(&HookEvent::UserPromptSubmit { prompt: &prompt });
         self.show_hook_notices(host);
         if let Some(reason) = self.hooks.stopped.take() {

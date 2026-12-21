@@ -165,7 +165,7 @@ fn tool_message(
     blobs: Option<&Path>,
     images: &mut Vec<Value>,
 ) -> Value {
-    let mut text = plain_text(content);
+    let mut text = crate::joined_text(content);
     for block in content {
         if let ContentBlock::Image { media_type, data } = block {
             text.push('\n');
@@ -179,17 +179,6 @@ fn tool_message(
         }
     }
     json!({"role": "tool", "tool_call_id": call_id, "content": text})
-}
-
-fn plain_text(content: &[ContentBlock]) -> String {
-    content
-        .iter()
-        .filter_map(|block| match block {
-            ContentBlock::Text { text } => Some(text.as_str()),
-            _ => None,
-        })
-        .collect::<Vec<_>>()
-        .join("\n")
 }
 
 #[cfg(test)]

@@ -74,6 +74,18 @@ impl Message {
     }
 }
 
+/// The text parts of `content`, each on its own line; pictures and calls left out.
+pub fn joined_text(content: &[ContentBlock]) -> String {
+    content
+        .iter()
+        .filter_map(|block| match block {
+            ContentBlock::Text { text } => Some(text.as_str()),
+            _ => None,
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
 /// A tool as the model sees it: name, one-line description, JSON Schema of arguments.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ToolSpec {

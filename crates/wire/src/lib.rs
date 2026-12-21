@@ -24,7 +24,7 @@ pub use gate::RequestGate;
 pub use images::{ImageBackend, ImageRequest, InputImage, Size};
 pub use local::{LocalServer, ModelEntry, ModelFacts, is_local};
 pub use media::{MediaApi, MediaKind, MediaModel, MediaModels};
-pub use message::{BlobRef, ContentBlock, Message, Role, ToolSpec};
+pub use message::{BlobRef, ContentBlock, Message, Role, ToolSpec, joined_text};
 pub use prefix::{PrefixChange, PromptPrint};
 pub use reasoning::{Effort, ReasoningField};
 pub use video::{Video, VideoBackend, VideoRequest};

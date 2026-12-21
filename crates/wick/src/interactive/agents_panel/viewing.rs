@@ -171,17 +171,7 @@ fn result_of(messages: &[Message], id: &str) -> (String, bool) {
                 call_id,
                 content,
                 is_error,
-            } if call_id == id => {
-                let text = content
-                    .iter()
-                    .filter_map(|part| match part {
-                        ContentBlock::Text { text } => Some(text.as_str()),
-                        _ => None,
-                    })
-                    .collect::<Vec<_>>()
-                    .join("\n");
-                Some((text, *is_error))
-            }
+            } if call_id == id => Some((wick_wire::joined_text(content), *is_error)),
             _ => None,
         })
         .unwrap_or_default()

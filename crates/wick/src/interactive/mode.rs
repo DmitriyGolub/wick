@@ -149,15 +149,7 @@ impl Interface {
             .iter()
             .rev()
             .find(|message| message.role == Role::Assistant)?;
-        let text: Vec<&str> = message
-            .content
-            .iter()
-            .filter_map(|block| match block {
-                ContentBlock::Text { text } => Some(text.as_str()),
-                _ => None,
-            })
-            .collect();
-        Some(text.join("\n")).filter(|text| !text.trim().is_empty())
+        Some(wick_wire::joined_text(&message.content)).filter(|text| !text.trim().is_empty())
     }
 
     /// Shift+Tab: ask → auto-edit → plan → yolo → ask.
