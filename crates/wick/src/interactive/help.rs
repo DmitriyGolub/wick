@@ -2,7 +2,7 @@
 
 use super::Interface;
 
-const USAGE_WIDTH: usize = 19;
+const USAGE_WIDTH: usize = 21;
 
 /// Commands people bring from other agents that wick has no name for, with what does it here.
 const HABITS: &[(&str, &str)] = &[
@@ -47,25 +47,45 @@ pub fn help(interface: &mut Interface) {
     }
     for command in super::commands::COMMANDS {
         let usage = format!("{} {}", command.name, command.arguments);
-        interface.say(&format!(
-            "{:<USAGE_WIDTH$}{}",
-            usage.trim_end(),
-            command.help
-        ));
+        for line in row(usage.trim_end(), command.help) {
+            interface.say(&line);
+        }
     }
-    interface.say(&format!(
-        "{:<USAGE_WIDTH$}start the skill NAME, with TEXT as its arguments",
-        "/NAME [TEXT]"
-    ));
+    for line in row(
+        "/NAME [TEXT]",
+        "start the skill NAME, with TEXT as its arguments",
+    ) {
+        interface.say(&line);
+    }
     interface.say("");
     interface.say("type / for a list that narrows as you type · Tab completes, Enter runs");
     interface.say("wick -c continues the last conversation, wick -r ID a chosen one");
     interface.finished.push(String::new());
 }
 
+/// A command and what it does, in two columns; a usage too long for the first column gets a
+/// line of its own and the text goes under it.
+fn row(usage: &str, help: &str) -> Vec<String> {
+    if usage.chars().count() + 2 <= USAGE_WIDTH {
+        return vec![format!("{usage:<USAGE_WIDTH$}{help}")];
+    }
+    vec![usage.to_owned(), format!("{:USAGE_WIDTH$}{help}", "")]
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn long_usages_keep_their_text_apart() {
+        assert_eq!(
+            row("/mode [MODE]", "switch"),
+            [format!("{:<21}switch", "/mode [MODE]")]
+        );
+        let long = row("/mcp [NAME|restart NAME]", "MCP servers");
+        assert_eq!(long[0], "/mcp [NAME|restart NAME]");
+        assert_eq!(long[1], format!("{}MCP servers", " ".repeat(USAGE_WIDTH)));
+    }
 
     #[test]
     fn habits_are_not_commands_and_point_to_ones_that_are() {
