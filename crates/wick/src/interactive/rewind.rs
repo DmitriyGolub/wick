@@ -6,7 +6,6 @@ use crossterm::event::{KeyCode, KeyEvent};
 
 use super::Interface;
 use super::completion::Choice;
-use super::state::Arguments;
 use super::undo::{self, Confirm};
 use crate::style::{Color, Painter};
 
@@ -77,10 +76,7 @@ pub fn open_list(interface: &mut Interface) {
         })
         .collect();
     if choices.is_empty() {
-        choices.push(Choice {
-            name: String::new(),
-            hint: "nothing to rewind in this conversation".into(),
-        });
+        choices.push(Choice::note("nothing to rewind in this conversation"));
     }
     let command = format!("{COMMAND} ");
     if interface.editor.text() != command {
@@ -88,12 +84,7 @@ pub fn open_list(interface: &mut Interface) {
         interface.editor.insert(&command);
     }
     interface.completion.closed_at = None;
-    interface.completion.index = 0;
-    interface.completion.arguments = Some(Arguments {
-        command: COMMAND,
-        choices,
-        searched: Vec::new(),
-    });
+    interface.open_choices(COMMAND, choices);
 }
 
 /// One row of the list: `3 min ago · fix the tests · 2 files`.

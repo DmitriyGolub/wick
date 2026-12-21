@@ -3,7 +3,6 @@
 
 use super::Interface;
 use super::completion::Choice;
-use super::state::Arguments;
 use crate::paths::Paths;
 use wick_agent::session::{self as sessions, LISTED};
 
@@ -93,22 +92,13 @@ pub fn open_list(interface: &mut Interface) {
         .collect();
     let searched = saved.into_iter().map(|session| session.prompts).collect();
     if choices.is_empty() {
-        choices.push(Choice {
-            name: String::new(),
-            hint: "no earlier conversations in this folder".into(),
-        });
+        choices.push(Choice::note("no earlier conversations in this folder"));
     } else {
-        choices.push(Choice {
-            name: String::new(),
-            hint: "type to search every prompt · Ctrl+X deletes the picked one".into(),
-        });
+        choices.push(Choice::note(
+            "type to search every prompt · Ctrl+X deletes the picked one",
+        ));
     }
-    interface.completion.index = 0;
-    interface.completion.arguments = Some(Arguments {
-        command: "/resume",
-        choices,
-        searched,
-    });
+    interface.open_searched("/resume", choices, searched);
 }
 
 /// Ctrl+X on a row of the `/resume` list: asks before the conversation is deleted.

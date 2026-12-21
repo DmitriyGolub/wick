@@ -2,7 +2,6 @@
 
 use super::Interface;
 use super::completion::Choice;
-use super::state::Arguments;
 
 const NAME_WIDTH: usize = 16;
 const DESCRIPTION_WIDTH: usize = 70;
@@ -26,17 +25,9 @@ pub fn open_list(interface: &mut Interface) {
         .servers
         .statuses()
         .into_iter()
-        .map(|status| Choice {
-            name: status.name,
-            hint: status.state,
-        })
+        .map(|status| Choice::new(status.name, status.state))
         .collect();
-    interface.completion.index = 0;
-    interface.completion.arguments = Some(Arguments {
-        command: "/mcp",
-        choices,
-        searched: Vec::new(),
-    });
+    interface.open_choices("/mcp", choices);
 }
 
 fn list(interface: &mut Interface) {

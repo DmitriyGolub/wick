@@ -5,7 +5,6 @@ use std::time::{Duration, Instant};
 
 use super::Interface;
 use super::completion::Choice;
-use super::state::Arguments;
 use crate::style::Color;
 
 /// The providers `/login` offers, in the order a newcomer most likely wants them.
@@ -97,12 +96,7 @@ pub fn open_list(interface: &mut Interface) {
             },
         })
         .collect();
-    interface.completion.index = 0;
-    interface.completion.arguments = Some(Arguments {
-        command: "/login",
-        choices,
-        searched: Vec::new(),
-    });
+    interface.open_choices("/login", choices);
 }
 
 /// `/logout NAME` forgets a saved key; `/logout` lists them.
@@ -128,17 +122,9 @@ pub fn open_logout_list(interface: &mut Interface) {
         })
         .collect();
     if choices.is_empty() {
-        choices.push(Choice {
-            name: String::new(),
-            hint: "no saved keys".into(),
-        });
+        choices.push(Choice::note("no saved keys"));
     }
-    interface.completion.index = 0;
-    interface.completion.arguments = Some(Arguments {
-        command: "/logout",
-        choices,
-        searched: Vec::new(),
-    });
+    interface.open_choices("/logout", choices);
 }
 
 /// Esc or Ctrl+C while `/login` asks: stops asking.

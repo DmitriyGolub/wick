@@ -34,10 +34,7 @@ pub(super) fn open_list(interface: &mut Interface) {
                 Some(rest) if !home.is_empty() => format!("~{rest}"),
                 _ => target,
             };
-            Choice {
-                name: shown,
-                hint: hint.to_owned(),
-            }
+            Choice::new(shown, hint)
         })
         .collect();
     interface.open_choices(COMMAND, choices);

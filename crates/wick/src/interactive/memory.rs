@@ -9,7 +9,6 @@ use wick_agent::rules::RuleFile;
 use super::Interface;
 use super::asks::Ask;
 use super::completion::Choice;
-use super::state::Arguments;
 use crate::render::thousands;
 
 const SHOWN_WIDTH: usize = 50;
@@ -53,12 +52,7 @@ pub fn open_list(interface: &mut Interface) {
             hint: format!("{} · ~{} tokens", file.shown, tokens(file)),
         })
         .collect();
-    interface.completion.index = 0;
-    interface.completion.arguments = Some(Arguments {
-        command: "/memory",
-        choices,
-        searched: Vec::new(),
-    });
+    interface.open_choices("/memory", choices);
 }
 
 fn tokens(file: &RuleFile) -> String {

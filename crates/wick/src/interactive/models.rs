@@ -7,7 +7,6 @@ use wick_wire::ModelEntry;
 use super::Interface;
 use super::completion::Choice;
 use super::host;
-use super::state::Arguments;
 use crate::config::Config;
 use crate::paths::Paths;
 
@@ -65,15 +64,10 @@ pub fn command(interface: &mut Interface, wanted: Option<&str>) {
 
 /// The list under the input after `/model `: a waiting line until the providers answer.
 pub fn open_list(interface: &mut Interface) {
-    interface.completion.index = 0;
-    interface.completion.arguments = Some(Arguments {
-        searched: Vec::new(),
-        command: "/model",
-        choices: vec![Choice {
-            name: String::new(),
-            hint: "asking the providers for their models…".into(),
-        }],
-    });
+    interface.open_choices(
+        "/model",
+        vec![Choice::note("asking the providers for their models…")],
+    );
     ask_providers(interface, None);
 }
 
@@ -302,10 +296,9 @@ fn list_choices(listings: &[Listing], current: &str) -> Vec<Choice> {
         })
         .collect();
     if choices.is_empty() {
-        choices.push(Choice {
-            name: String::new(),
-            hint: "no provider answered; wick login PROVIDER adds a key".into(),
-        });
+        choices.push(Choice::note(
+            "no provider answered; wick login PROVIDER adds a key",
+        ));
     }
     choices
 }

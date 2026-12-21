@@ -5,7 +5,6 @@ use wick_tools::JobView;
 
 use super::Interface;
 use super::completion::Choice;
-use super::state::Arguments;
 use crate::style::Color;
 
 const TAIL_LINES: usize = 40;
@@ -30,19 +29,13 @@ pub fn command(interface: &mut Interface, rest: Option<&str>) {
 pub fn open_list(interface: &mut Interface) {
     let jobs = interface.services.jobs.list();
     let choices = if jobs.is_empty() {
-        vec![Choice {
-            name: String::new(),
-            hint: "no background commands; the model starts them with run_in_background".into(),
-        }]
+        vec![Choice::note(
+            "no background commands; the model starts them with run_in_background",
+        )]
     } else {
         jobs.iter().rev().map(choice).collect()
     };
-    interface.completion.index = 0;
-    interface.completion.arguments = Some(Arguments {
-        command: "/jobs",
-        choices,
-        searched: Vec::new(),
-    });
+    interface.open_choices("/jobs", choices);
 }
 
 fn choice(job: &JobView) -> Choice {
@@ -142,10 +135,7 @@ mod tests {
         };
         assert_eq!(
             choice(&job),
-            Choice {
-                name: "job2".into(),
-                hint: "npm run dev · running 3m · ready on :5173".into(),
-            }
+            Choice::new("job2", "npm run dev · running 3m · ready on :5173")
         );
         assert_eq!(age(7), "7s");
         assert_eq!(age(3_720), "1h 2m");

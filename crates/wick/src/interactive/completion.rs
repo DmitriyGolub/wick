@@ -34,7 +34,50 @@ pub struct Choice {
     pub hint: String,
 }
 
+impl Choice {
+    pub fn new(name: impl Into<String>, hint: impl Into<String>) -> Self {
+        Self {
+            name: name.into(),
+            hint: hint.into(),
+        }
+    }
+
+    /// A row that only says something, such as why the list is empty; Enter takes nothing.
+    pub fn note(hint: impl Into<String>) -> Self {
+        Self::new(String::new(), hint)
+    }
+}
+
 impl Interface {
+    /// Opens the list of what `command` takes, on its first row.
+    pub(super) fn open_choices(&mut self, command: &'static str, choices: Vec<Choice>) {
+        self.open_searched(command, choices, Vec::new());
+    }
+
+    /// Opens the list of what `command` takes, each row also found by its text in `searched`.
+    pub(super) fn open_searched(
+        &mut self,
+        command: &'static str,
+        choices: Vec<Choice>,
+        searched: Vec<String>,
+    ) {
+        self.completion.index = 0;
+        self.completion.arguments = Some(super::state::Arguments {
+            command,
+            choices,
+            searched,
+        });
+    }
+
+    /// Puts `typed` back in the input with its list open on `index`, so the next Enter goes on.
+    pub(super) fn reopen_list(&mut self, typed: &str, opener: fn(&mut Interface), index: usize) {
+        self.editor.clear();
+        self.editor.insert(typed);
+        self.completion.closed_at = None;
+        opener(self);
+        self.completion.reopened_at = Some(index);
+    }
+
     /// What the list shows now: empty unless the input is one `/word` and the list is open.
     pub(super) fn choices(&self) -> Vec<Choice> {
         let typed = self.editor.text();
@@ -213,21 +256,9 @@ impl Interface {
     fn open_fixed(&mut self, command: &'static str, values: &[(&str, &str)]) {
         let choices = values
             .iter()
-            .map(|(name, hint)| Choice {
-                name: (*name).to_owned(),
-                hint: (*hint).to_owned(),
-            })
+            .map(|(name, hint)| Choice::new(*name, *hint))
             .collect();
         self.open_choices(command, choices);
-    }
-
-    pub(super) fn open_choices(&mut self, command: &'static str, choices: Vec<Choice>) {
-        self.completion.index = 0;
-        self.completion.arguments = Some(super::state::Arguments {
-            searched: Vec::new(),
-            command,
-            choices,
-        });
     }
 
     fn complete_argument(
@@ -434,10 +465,7 @@ mod tests {
     #[test]
     fn enter_runs_a_whole_command_as_typed() {
         let choices: Vec<Choice> = ["/model", "/mode"]
-            .map(|name| Choice {
-                name: name.into(),
-                hint: String::new(),
-            })
+            .map(|name| Choice::new(name, String::new()))
             .to_vec();
         assert_eq!(taken_on_enter("/mode", &choices, 0), None);
         assert_eq!(

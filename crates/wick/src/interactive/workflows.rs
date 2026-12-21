@@ -72,23 +72,14 @@ pub fn open_list(interface: &mut Interface) {
     let (workflows, _) = found(interface);
     let mut choices: Vec<Choice> = workflows
         .iter()
-        .map(|workflow| Choice {
-            name: workflow.name.clone(),
-            hint: summary(workflow),
-        })
+        .map(|workflow| Choice::new(workflow.name.clone(), summary(workflow)))
         .collect();
     if choices.is_empty() {
-        choices.push(Choice {
-            name: String::new(),
-            hint: "no workflows; put NAME.md in .wick/workflows or ~/.config/wick/workflows".into(),
-        });
+        choices.push(Choice::note(
+            "no workflows; put NAME.md in .wick/workflows or ~/.config/wick/workflows",
+        ));
     }
-    interface.completion.index = 0;
-    interface.completion.arguments = Some(super::state::Arguments {
-        command: "/workflows",
-        choices,
-        searched: Vec::new(),
-    });
+    interface.open_choices("/workflows", choices);
 }
 
 fn found(interface: &Interface) -> (Vec<Workflow>, Vec<String>) {

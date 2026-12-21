@@ -155,17 +155,9 @@ pub fn open_list(interface: &mut Interface) {
         ("claude", "  run Claude Code's status line command"),
         ("off", "  no command, wick's own footer"),
     ] {
-        choices.push(Choice {
-            name: name.to_owned(),
-            hint: hint.to_owned(),
-        });
+        choices.push(Choice::new(name, hint));
     }
-    interface.completion.index = 0;
-    interface.completion.arguments = Some(super::state::Arguments {
-        command: "/statusline",
-        choices,
-        searched: Vec::new(),
-    });
+    interface.open_choices("/statusline", choices);
 }
 
 /// Shows or hides one item, saves the list and keeps the list open on it.
@@ -179,11 +171,9 @@ fn toggle(interface: &mut Interface, item: &str) {
         items.sort_by_key(order);
     }
     store_items(interface, items);
-    interface.editor.clear();
-    interface.editor.insert("/statusline ");
-    interface.completion.closed_at = None;
-    open_list(interface);
-    interface.completion.reopened_at = ITEMS.iter().position(|(name, _)| *name == item);
+    if let Some(index) = ITEMS.iter().position(|(name, _)| *name == item) {
+        interface.reopen_list("/statusline ", open_list, index);
+    }
 }
 
 fn set_items<'text>(interface: &mut Interface, wanted: impl Iterator<Item = &'text str>) {

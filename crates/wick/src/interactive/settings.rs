@@ -111,7 +111,7 @@ pub fn config(interface: &mut Interface, arguments: Option<&str>) {
         return;
     };
     if setting.name == "footer" {
-        reopen(interface, "/statusline ", super::statusline::open_list, 0);
+        interface.reopen_list("/statusline ", super::statusline::open_list, 0);
         return;
     }
     let current = current(&crate::config::load_or_default(), setting.name);
@@ -131,7 +131,7 @@ pub fn config(interface: &mut Interface, arguments: Option<&str>) {
             .iter()
             .position(|known| known.name == name)
             .unwrap_or(0);
-        reopen(interface, "/config ", open_list, index);
+        interface.reopen_list("/config ", open_list, index);
     }
 }
 
@@ -178,7 +178,7 @@ pub fn open_list(interface: &mut Interface) {
             ),
         })
         .collect();
-    open(interface, "/config", choices);
+    interface.open_choices("/config", choices);
 }
 
 /// The list after `/theme `: each theme with a sample of its colors.
@@ -186,30 +186,9 @@ pub fn open_theme_list(interface: &mut Interface) {
     let painter = interface.painter;
     let choices = THEME_NAMES
         .iter()
-        .map(|name| Choice {
-            name: (*name).to_owned(),
-            hint: sample(painter, name),
-        })
+        .map(|name| Choice::new(*name, sample(painter, name)))
         .collect();
-    open(interface, "/theme", choices);
-}
-
-fn open(interface: &mut Interface, command: &'static str, choices: Vec<Choice>) {
-    interface.completion.index = 0;
-    interface.completion.arguments = Some(super::state::Arguments {
-        command,
-        choices,
-        searched: Vec::new(),
-    });
-}
-
-/// Puts `typed` back in the input with its list open on `index`, so the next Enter goes on.
-fn reopen(interface: &mut Interface, typed: &str, opener: fn(&mut Interface), index: usize) {
-    interface.editor.clear();
-    interface.editor.insert(typed);
-    interface.completion.closed_at = None;
-    opener(interface);
-    interface.completion.reopened_at = Some(index);
+    interface.open_choices("/theme", choices);
 }
 
 /// The answer mark, a note, a warning and a diff, in the colors of theme `name`.
