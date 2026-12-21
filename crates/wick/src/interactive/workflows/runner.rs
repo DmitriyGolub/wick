@@ -7,7 +7,7 @@ use std::sync::mpsc::{Sender, channel};
 use std::sync::{Arc, Mutex};
 
 use serde_json::Value;
-use wick_agent::bus::{AgentEvent, Answer};
+use wick_agent::bus::{AgentEvent, Answer, Stopper};
 use wick_agent::{Agent, Host, ToolReply, ToolRunner, TurnEnd};
 use wick_plugins::mcp::Servers;
 use wick_tools::ToolContext;
@@ -30,12 +30,17 @@ pub struct Outcome {
     pub answer: Result<String, String>,
 }
 
-/// How a step's state changed, for the list under the input.
+/// How a step's state changed, for the list under the input and the agents panel.
 pub enum Progress {
-    Started,
+    Started(Stopper),
     Doing(String),
+    /// Any event of the step, for its own transcript in the agents panel.
+    Event(AgentEvent),
     Finished(bool),
 }
+
+/// How often the steps look whether the whole run was stopped.
+const FOLLOW_RUN: std::time::Duration = std::time::Duration::from_millis(50);
 
 /// Runs `stages` with `arguments` on a new thread; `finish` gets the session and the outcomes.
 pub fn start(
@@ -80,20 +85,23 @@ struct Shared {
 fn run_stage(session: &mut Session, stage: &Stage, shared: &Shared, outcomes: &mut Vec<Outcome>) {
     let earlier = earlier_answers(outcomes);
     let first = outcomes.len();
+    let flags: Vec<Arc<AtomicBool>> = stage.steps.iter().map(|_| Arc::default()).collect();
+    let finished = follow_run(Arc::clone(&session.agent.cancel), flags.clone());
     let threads: Vec<_> = stage
         .steps
         .iter()
+        .zip(&flags)
         .enumerate()
-        .map(|(offset, step)| {
+        .map(|(offset, (step, flag))| {
             let host = StepHost {
                 index: first + offset,
                 sender: shared.sender.clone(),
                 tools: Arc::clone(&session.tools),
                 servers: session.servers.clone(),
                 approvals: Arc::clone(&shared.approvals),
-                cancel: Arc::clone(&session.agent.cancel),
+                cancel: Arc::clone(flag),
             };
-            let agent = step_agent(&session.agent, &shared.config);
+            let agent = step_agent(&session.agent, &shared.config, Arc::clone(flag));
             let task = format!("{}{earlier}", step.task(&shared.arguments));
             let name = step.name.clone();
             std::thread::spawn(move || run_step(agent, host, name, &task))
@@ -110,11 +118,30 @@ fn run_stage(session: &mut Session, stage: &Stage, shared: &Shared, outcomes: &m
         session.agent.usage.add(usage);
         outcomes.push(outcome);
     }
+    finished.store(true, Ordering::Relaxed);
 }
 
-/// A fresh agent on the session's model, tools, permissions and hooks, sharing its stop flag.
-fn step_agent(parent: &Agent, config: &crate::config::Config) -> Agent {
-    let hooks = crate::setup::hooks(config, &parent.cancel).unwrap_or_default();
+/// Passes a stop of the whole run on to each step's own flag until the stage ends; the
+/// returned flag ends the watch.
+fn follow_run(run: Arc<AtomicBool>, steps: Vec<Arc<AtomicBool>>) -> Arc<AtomicBool> {
+    let finished = Arc::new(AtomicBool::new(false));
+    let watching = Arc::clone(&finished);
+    std::thread::spawn(move || {
+        while !watching.load(Ordering::Relaxed) {
+            if run.load(Ordering::Relaxed) {
+                for step in &steps {
+                    step.store(true, Ordering::Relaxed);
+                }
+            }
+            std::thread::sleep(FOLLOW_RUN);
+        }
+    });
+    finished
+}
+
+/// A fresh agent on the session's model, tools, permissions and hooks, with its own stop flag.
+fn step_agent(parent: &Agent, config: &crate::config::Config, cancel: Arc<AtomicBool>) -> Agent {
+    let hooks = crate::setup::hooks(config, &cancel).unwrap_or_default();
     Agent {
         client: parent.client.clone(),
         target: parent.target.clone(),
@@ -126,7 +153,7 @@ fn step_agent(parent: &Agent, config: &crate::config::Config) -> Agent {
         sees_images: parent.sees_images,
         history: Vec::new(),
         session: None,
-        cancel: Arc::clone(&parent.cancel),
+        cancel,
         usage: Usage::default(),
         hooks,
         subagent: true,
@@ -136,7 +163,7 @@ fn step_agent(parent: &Agent, config: &crate::config::Config) -> Agent {
 }
 
 fn run_step(mut agent: Agent, mut host: StepHost, name: String, task: &str) -> (Outcome, Usage) {
-    host.progress(Progress::Started);
+    host.progress(Progress::Started(Stopper::new(Arc::clone(&agent.cancel))));
     let prompt = Prompt {
         role: Role::User,
         content: vec![
@@ -217,13 +244,14 @@ impl StepHost {
 
 impl Host for StepHost {
     fn event(&mut self, event: AgentEvent) {
-        match event {
+        match &event {
             AgentEvent::ToolStart { name, summary, .. } => {
                 self.progress(Progress::Doing(format!("{name} {summary}")));
             }
-            AgentEvent::Stream(StreamEvent::Usage(usage)) => self.usage(usage),
+            AgentEvent::Stream(StreamEvent::Usage(usage)) => self.usage(*usage),
             _ => {}
         }
+        self.progress(Progress::Event(event));
     }
 
     fn approve(&mut self, tool: &str, arguments: &Value, summary: &str) -> Answer {

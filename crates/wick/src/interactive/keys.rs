@@ -40,6 +40,7 @@ pub fn handle(interface: &mut Interface, event: &Event) {
                 && !interface.answer_plan(key)
                 && !super::asks::answer(interface, key)
                 && !cancel_login(interface, key)
+                && !super::agents_panel::key(interface, key)
             {
                 let before = interface.editor.text();
                 edit(interface, key);

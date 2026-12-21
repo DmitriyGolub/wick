@@ -20,6 +20,7 @@ const THOUGHT_INDENT: &str = "    ";
 
 impl Interface {
     pub(super) fn agent_event(&mut self, event: AgentEvent) {
+        super::agents_panel::observe(self, &event);
         match event {
             AgentEvent::Stream(StreamEvent::TextDelta(text)) => {
                 self.turn.streamed_characters += text.chars().count();

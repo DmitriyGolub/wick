@@ -39,8 +39,14 @@ pub fn live(interface: &Interface) -> Live {
     }
     bottom.push(rule);
     bottom.extend(footer(interface));
+    let panel_room = terminal_height().saturating_sub(bottom.len() + 3);
+    bottom.extend(super::agents_panel::lines(interface, panel_room));
     let mut choices = choice_lines(interface);
     let room = terminal_height().saturating_sub(1 + bottom.len());
+    let viewed_room = room.saturating_sub(choices.len().min(MOST_CHOICES));
+    if let Some(viewed) = super::agents_panel::viewed_lines(interface, viewed_room) {
+        lines = viewed;
+    }
     fit_to_height(&mut lines, &mut choices, interface.completion.index, room);
     lines.extend(choices);
     let cursor_row = lines.len() + 1 + input_row;
@@ -130,6 +136,8 @@ fn activity_lines(interface: &Interface) -> Vec<String> {
 
 /// Rows the list under the input takes at most; a longer list scrolls with the selection.
 const MOST_CHOICES: usize = 12;
+/// A command that runs this long gets the hint that Ctrl+B sends it to the background.
+const BACKGROUND_HINT_AFTER: std::time::Duration = std::time::Duration::from_secs(2);
 
 /// Keeps the lines above the input within `room` rows, so the live area never scrolls into the
 /// scrollback: the selected choice and its neighbours first, then the newest lines above them.
@@ -198,6 +206,14 @@ fn running_tool_lines(interface: &Interface) -> Vec<String> {
         .lock()
         .map_or_else(|_| String::new(), |progress| progress.clone());
     let (now, tail) = progress.split_once('\n').unwrap_or((&progress, ""));
+    if name == "bash"
+        && interface
+            .agents
+            .tool_running_for()
+            .is_some_and(|running| running >= BACKGROUND_HINT_AFTER)
+    {
+        line.push_str(&painter.paint(Color::Dim, " (ctrl+b to run in background)"));
+    }
     let mut lines = vec![if now.is_empty() {
         line
     } else {

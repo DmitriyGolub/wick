@@ -12,6 +12,7 @@ use format::{Body, Stage, Workflow};
 use runner::{Outcome, Progress};
 
 use super::Interface;
+use super::agents_panel::StepNews;
 use super::completion::Choice;
 use super::host::Session;
 use crate::paths::{Paths, shown};
@@ -170,6 +171,7 @@ fn start(interface: &mut Interface, name: &str, stages: Vec<Stage>, arguments: &
     interface.turn.started = Some(Instant::now());
     interface.turn.count += 1;
     interface.turn.tokens = 0;
+    super::agents_panel::new_workflow(interface);
     interface.turn.history_before = session.agent.history.len();
     let sender = interface.sender.clone();
     runner::start(session, stages, arguments.to_owned(), sender, finished);
@@ -184,16 +186,24 @@ fn progressed(interface: &mut Interface, index: usize, progress: Progress) {
     else {
         return;
     };
-    match progress {
-        Progress::Started => step.state = State::Running(String::new()),
+    let name = step.name.clone();
+    let news = match progress {
+        Progress::Started(stop) => {
+            step.state = State::Running(String::new());
+            StepNews::Started(stop)
+        }
         Progress::Doing(activity) => {
             step.tools += 1;
             step.state = State::Running(activity);
+            return;
         }
+        Progress::Event(event) => StepNews::Event(event),
         Progress::Finished(answered) => {
             step.state = if answered { State::Done } else { State::Failed };
+            StepNews::Finished(answered)
         }
-    }
+    };
+    super::agents_panel::step(interface, index, &name, news);
 }
 
 /// The run's lines above the input: its name and stage, then each step with what it does.

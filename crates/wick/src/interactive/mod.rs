@@ -1,5 +1,6 @@
 //! `wick` with no prompt: a conversation in the terminal with the input pinned at the bottom.
 
+mod agents_panel;
 mod approval;
 mod asks;
 mod assist;
@@ -97,6 +98,8 @@ struct Interface {
     pending: Option<keys::Pending>,
     /// The `/workflows` run going on now.
     workflow: Option<workflows::Run>,
+    /// The subagents, workflow steps and background commands under the footer.
+    agents: agents_panel::Agents,
     title: String,
     quit: bool,
     exit_status: u8,
@@ -255,6 +258,7 @@ impl Interface {
             shell_notes: Vec::new(),
             pending: None,
             workflow: None,
+            agents: agents_panel::Agents::default(),
             title: String::new(),
             quit: false,
             exit_status: 0,
