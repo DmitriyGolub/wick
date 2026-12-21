@@ -10,6 +10,19 @@ use super::Interface;
 use crate::text::first_line;
 
 const SHOWN: usize = 8;
+const MODES: &[(&str, &str)] = &[
+    ("ask", "asks before edits and commands"),
+    ("auto-edit", "edits without asking, asks before commands"),
+    ("plan", "reads and plans, changes nothing"),
+    ("yolo", "asks nothing"),
+];
+const EFFORTS: &[(&str, &str)] = &[
+    ("low", "think briefly"),
+    ("medium", "think more"),
+    ("high", "think the most"),
+    ("off", "no thinking"),
+    ("default", "what the model does by itself"),
+];
 const HINT_WIDTH: usize = 60;
 /// Files read for `@` mentions, so a huge tree does not stall the input.
 const MENTION_FILES: usize = 20_000;
@@ -133,9 +146,25 @@ impl Interface {
             match command {
                 "/model" => super::models::open_list(self),
                 "/resume" => super::sessions::open_list(self),
+                "/mode" => self.open_fixed("/mode", MODES),
+                "/effort" => self.open_fixed("/effort", EFFORTS),
                 _ => {}
             }
         }
+    }
+
+    fn open_fixed(&mut self, command: &'static str, values: &[(&str, &str)]) {
+        self.completion.index = 0;
+        self.completion.arguments = Some(super::state::Arguments {
+            command,
+            choices: values
+                .iter()
+                .map(|(name, hint)| Choice {
+                    name: (*name).to_owned(),
+                    hint: (*hint).to_owned(),
+                })
+                .collect(),
+        });
     }
 
     fn complete_argument(

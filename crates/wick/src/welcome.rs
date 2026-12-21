@@ -30,6 +30,14 @@ const HINT_COLUMN: usize = 24;
 /// The start screen for `wick` without a prompt: mascot, where it is, which model it would use.
 /// Every line fits the terminal; on a narrow one the mascot goes and the hints break in two.
 pub fn show(interactive: bool, model: Option<&str>) {
+    for line in lines(interactive, model) {
+        println!("{line}");
+    }
+}
+
+/// The start screen as lines, for printing or for the interface to draw after `/clear`.
+pub fn lines(interactive: bool, model: Option<&str>) -> Vec<String> {
+    let mut lines = Vec::new();
     let painter = Painter::for_stdout();
     let width = crossterm::terminal::size().map_or(80, |(columns, _)| usize::from(columns));
     let root = std::env::current_dir().unwrap_or_default();
@@ -57,24 +65,28 @@ pub fn show(interactive: bool, model: Option<&str>) {
             )
         ),
     ];
-    println!();
+    lines.push(String::new());
     for (index, fact) in facts.iter().enumerate() {
         if with_mascot {
             let art = mascot_row(painter, MASCOT[index * 2], MASCOT[index * 2 + 1]);
-            println!("  {art}   {fact}");
+            lines.push(format!("  {art}   {fact}"));
         } else if !fact.is_empty() {
-            println!("  {fact}");
+            lines.push(format!("  {fact}"));
         }
     }
-    println!();
+    lines.push(String::new());
     if let Some(news) = crate::update::cached_notice() {
-        println!("  {}", painter.paint(Color::Amber, &cut(&news, room)));
-        println!();
+        lines.push(format!(
+            "  {}",
+            painter.paint(Color::Amber, &cut(&news, room))
+        ));
+        lines.push(String::new());
     }
     for (command, what) in hints(interactive) {
-        hint(painter, width, command, what);
+        lines.extend(hint(painter, width, command, what));
     }
-    println!();
+    lines.push(String::new());
+    lines
 }
 
 fn hints(interactive: bool) -> Vec<(&'static str, &'static str)> {
@@ -102,24 +114,25 @@ fn hints(interactive: bool) -> Vec<(&'static str, &'static str)> {
 }
 
 /// `command` and what it does on one line, or on two when the line would not fit.
-fn hint(painter: Painter, width: usize, command: &str, what: &str) {
+fn hint(painter: Painter, width: usize, command: &str, what: &str) -> Vec<String> {
     let what_width = UnicodeWidthStr::width(what);
     if 2 + HINT_COLUMN + 2 + what_width < width {
-        println!(
+        return vec![format!(
             "  {}  {}",
             painter.paint(Color::Moss, &format!("{command:<HINT_COLUMN$}")),
             painter.paint(Color::Dim, what)
-        );
-        return;
+        )];
     }
-    println!(
-        "  {}",
-        painter.paint(Color::Moss, &cut(command, width.saturating_sub(3)))
-    );
-    println!(
-        "    {}",
-        painter.paint(Color::Dim, &cut(what, width.saturating_sub(5)))
-    );
+    vec![
+        format!(
+            "  {}",
+            painter.paint(Color::Moss, &cut(command, width.saturating_sub(3)))
+        ),
+        format!(
+            "    {}",
+            painter.paint(Color::Dim, &cut(what, width.saturating_sub(5)))
+        ),
+    ]
 }
 
 fn pixel_color(pixel: u8) -> Option<Color> {

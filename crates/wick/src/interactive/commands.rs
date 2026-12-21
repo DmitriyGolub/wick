@@ -70,10 +70,7 @@ pub const COMMANDS: &[Command] = &[
         "/clear",
         "",
         "clear the screen and start a new conversation",
-        |interface, _| {
-            interface.screen.wipe();
-            sessions::new_conversation(interface);
-        },
+        |interface, _| sessions::clear(interface),
     ),
     on_session(
         "/resume",

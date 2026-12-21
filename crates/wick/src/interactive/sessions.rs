@@ -19,6 +19,21 @@ pub fn new_conversation(interface: &mut Interface) {
     interface.finished.push(String::new());
 }
 
+/// `/clear`: a new conversation on an empty screen that starts with the start screen again,
+/// as a fresh `wick` would.
+pub fn clear(interface: &mut Interface) {
+    new_conversation(interface);
+    interface.finished.clear();
+    interface.screen.wipe();
+    let model = interface.session.as_ref().map(|session| {
+        let target = &session.agent.target;
+        format!("{}/{}", target.endpoint.provider, target.model)
+    });
+    interface
+        .finished
+        .extend(crate::welcome::lines(true, model.as_deref()));
+}
+
 pub fn resume(interface: &mut Interface, wanted: Option<&str>) {
     let Some(wanted) = wanted else {
         interface.editor.insert("/resume ");
