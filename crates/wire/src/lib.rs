@@ -22,7 +22,7 @@ pub use client::{Client, Endpoint};
 pub use event::{StopReason, StreamEvent, Usage, WireError};
 pub use gate::RequestGate;
 pub use images::{ImageBackend, ImageRequest, InputImage, Size};
-pub use local::{LocalServer, ModelEntry, ModelFacts};
+pub use local::{LocalServer, ModelEntry, ModelFacts, is_local};
 pub use media::{MediaApi, MediaKind, MediaModel, MediaModels};
 pub use message::{BlobRef, ContentBlock, Message, Role, ToolSpec};
 pub use prefix::{PrefixChange, PromptPrint};

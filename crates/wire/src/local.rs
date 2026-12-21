@@ -250,7 +250,8 @@ fn model_entries(body: &Value) -> Vec<ModelEntry> {
         .collect()
 }
 
-fn is_local(base_url: &str) -> bool {
+/// Whether `base_url` points at this machine.
+pub fn is_local(base_url: &str) -> bool {
     ["//127.0.0.1", "//localhost", "//[::1]"]
         .iter()
         .any(|host| base_url.contains(host))

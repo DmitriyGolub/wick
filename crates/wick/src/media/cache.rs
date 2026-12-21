@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use wick_wire::{Client, MediaApi, MediaModels};
@@ -48,7 +48,7 @@ impl Lists {
             return known.clone();
         }
         let mut saved = self.read();
-        let now = seconds_now();
+        let now = crate::clock::now();
         let fresh = saved
             .get(&name)
             .filter(|entry| now.saturating_sub(entry.checked) < FRESH_FOR.as_secs())
@@ -89,10 +89,4 @@ impl Lists {
             }
         }
     }
-}
-
-fn seconds_now() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |since| since.as_secs())
 }

@@ -183,11 +183,7 @@ pub fn port(base_url: &str) -> &str {
         .trim_end_matches("/v1")
 }
 
-pub fn is_local(base_url: &str) -> bool {
-    ["//127.0.0.1", "//localhost", "//[::1]"]
-        .iter()
-        .any(|host| base_url.contains(host))
-}
+pub use wick_wire::is_local;
 
 /// Every provider wick can reach now: local servers and those with a key, with their URL and
 /// key, for `/model` to list.

@@ -2,7 +2,7 @@
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
 
 use serde_json::{Value, json};
 use wick_wire::Client;
@@ -39,7 +39,7 @@ pub fn check_in_background(found: impl FnOnce(String) + Send + 'static) {
     let checked = read_cache(&file)
         .and_then(|cache| cache["checked"].as_u64())
         .unwrap_or(0);
-    if now().saturating_sub(checked) < CHECK_EVERY.as_secs() {
+    if crate::clock::now().saturating_sub(checked) < CHECK_EVERY.as_secs() {
         return;
     }
     std::thread::spawn(move || {
@@ -51,7 +51,7 @@ pub fn check_in_background(found: impl FnOnce(String) + Send + 'static) {
         }
         let _ = std::fs::write(
             &file,
-            json!({"checked": now(), "latest": latest}).to_string(),
+            json!({"checked": crate::clock::now(), "latest": latest}).to_string(),
         );
         if let Some(text) = notice(&latest) {
             found(text);
@@ -151,12 +151,6 @@ fn cache_file() -> PathBuf {
 
 fn read_cache(file: &Path) -> Option<Value> {
     serde_json::from_str(&std::fs::read_to_string(file).ok()?).ok()
-}
-
-fn now() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |elapsed| elapsed.as_secs())
 }
 
 /// Compares `1.2.3` numbers first; a version without a suffix is newer than one with it.

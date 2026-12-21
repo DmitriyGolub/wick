@@ -4,12 +4,16 @@ use std::time::{SystemTime, UNIX_EPOCH};
 /// The largest offset from UTC a time zone has, in seconds.
 const MOST_OFFSET_SECONDS: i64 = 14 * 3600;
 
+/// Seconds since the Unix epoch; 0 on a clock set before it.
+pub fn now() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |since| since.as_secs())
+}
+
 /// Today's date as `YYYY-MM-DD` in UTC.
 pub fn today() -> String {
-    let seconds = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |since| since.as_secs());
-    let (year, month, day) = civil_date(i64::try_from(seconds / 86_400).unwrap_or(0));
+    let (year, month, day) = civil_date(i64::try_from(now() / 86_400).unwrap_or(0));
     format!("{year:04}-{month:02}-{day:02}")
 }
 

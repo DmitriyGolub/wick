@@ -38,7 +38,7 @@ impl Spending {
     /// Prunes the ledger and reads what today cost so far.
     pub fn load(state: &std::path::Path) -> Self {
         let file = spend::ledger_file(state);
-        let now = spend::now();
+        let now = crate::clock::now();
         let _ = spend::prune(&file, now);
         let today_start = spend::day_start(now);
         let today = spend::totals_since(&file, &[today_start])[0];
@@ -92,7 +92,7 @@ impl Spending {
         tally.totals.add(dollars, self.local);
         self.today.add(dollars, self.local);
         let record = Record {
-            at: spend::now(),
+            at: crate::clock::now(),
             session: self.session.clone(),
             model: model.to_owned(),
             kind,
@@ -146,7 +146,7 @@ pub fn remember_session(interface: &mut Interface) {
             }
         }
     }
-    let start = spend::day_start(spend::now());
+    let start = spend::day_start(crate::clock::now());
     if start != interface.spending.today_start {
         interface.spending.today_start = start;
         interface.spending.today = spend::totals_since(&interface.spending.file, &[start])[0];
@@ -196,7 +196,7 @@ pub fn usage_lines(interface: &Interface) -> Vec<String> {
     for (kind, totals) in &by_kind {
         lines.push(format!("kind     {} · {}", kind.name(), totals.label()));
     }
-    let now = spend::now();
+    let now = crate::clock::now();
     let starts = [
         spend::day_start(now),
         now.saturating_sub(WEEK_DAYS * DAY_SECONDS),
