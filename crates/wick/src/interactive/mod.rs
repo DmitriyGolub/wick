@@ -16,6 +16,7 @@ mod editor;
 mod explore;
 mod external;
 mod footer;
+mod help;
 mod host;
 mod info;
 mod jobs_view;

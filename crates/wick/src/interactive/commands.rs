@@ -16,7 +16,6 @@ pub const KEYS: [&str; 8] = [
     "Ctrl+T shows the model's plan · # text on its own line adds it to AGENTS.md",
     "↓ on an empty input selects an agent · Ctrl+X Ctrl+K stops all agents · Ctrl+B backgrounds a command",
 ];
-const USAGE_WIDTH: usize = 19;
 
 /// What follows the command's name: its first word, and the whole rest of the line.
 pub struct Arguments<'line> {
@@ -73,48 +72,66 @@ pub const COMMANDS: &[Command] = &[
     on_session("/new", "", "start a new conversation", |interface, _| {
         sessions::new_conversation(interface);
     }),
-    on_session(
-        "/clear",
-        "",
-        "clear the screen and start a new conversation",
-        |interface, _| sessions::clear(interface),
-    ),
-    on_session(
-        "/resume",
-        "[N]",
-        "list earlier conversations here, or continue number N",
-        |interface, arguments| sessions::resume(interface, arguments.first),
-    ),
-    on_session(
-        "/fork",
-        "[NAME]",
-        "continue in a copy of this conversation; the original stays in /resume",
-        |interface, arguments| sessions::fork(interface, arguments.rest),
-    ),
-    on_session(
-        "/rewind",
-        "[N]",
-        "pick an earlier prompt and go back: code, conversation or both",
-        |interface, arguments| rewind::command(interface, arguments.rest),
-    ),
+    Command {
+        aliases: &["/reset"],
+        ..on_session(
+            "/clear",
+            "",
+            "clear the screen and start a new conversation",
+            |interface, _| sessions::clear(interface),
+        )
+    },
+    Command {
+        aliases: &["/sessions", "/continue"],
+        ..on_session(
+            "/resume",
+            "[N]",
+            "list earlier conversations here, or continue number N",
+            |interface, arguments| sessions::resume(interface, arguments.first),
+        )
+    },
+    Command {
+        aliases: &["/branch"],
+        ..on_session(
+            "/fork",
+            "[NAME]",
+            "continue in a copy of this conversation; the original stays in /resume",
+            |interface, arguments| sessions::fork(interface, arguments.rest),
+        )
+    },
+    Command {
+        aliases: &["/checkpoint", "/timeline", "/restore"],
+        ..on_session(
+            "/rewind",
+            "[N]",
+            "pick an earlier prompt and go back: code, conversation or both",
+            |interface, arguments| rewind::command(interface, arguments.rest),
+        )
+    },
     on_session(
         "/undo",
         "[N]",
         "take back the last N turns: messages and file changes; alone, as /rewind",
         |interface, arguments| undo::propose(interface, arguments.first),
     ),
-    on_session(
-        "/compact",
-        "[summary]",
-        "fold older turns, keeping the words; summary has the model summarize",
-        |interface, arguments| compaction::command(interface, arguments.first),
-    ),
-    on_session(
-        "/model",
-        "[TEXT]",
-        "list the models, or switch to a number, a name or the one TEXT matches",
-        |interface, arguments| models::command(interface, arguments.first),
-    ),
+    Command {
+        aliases: &["/compress", "/summarize"],
+        ..on_session(
+            "/compact",
+            "[summary]",
+            "fold older turns, keeping the words; summary has the model summarize",
+            |interface, arguments| compaction::command(interface, arguments.first),
+        )
+    },
+    Command {
+        aliases: &["/models"],
+        ..on_session(
+            "/model",
+            "[TEXT]",
+            "list the models, or switch to a number, a name or the one TEXT matches",
+            |interface, arguments| models::command(interface, arguments.first),
+        )
+    },
     on_session(
         "/plan",
         "[TASK]",
@@ -130,12 +147,15 @@ pub const COMMANDS: &[Command] = &[
         "show the mode, or switch to ask, auto-edit, plan or yolo",
         |interface, arguments| interface.mode_command(arguments.first),
     ),
-    on_session(
-        "/permissions",
-        "[rm N]",
-        "the mode and every rule with its source; rm N takes back a grant",
-        |interface, arguments| permissions::command(interface, arguments.rest),
-    ),
+    Command {
+        aliases: &["/allowed-tools", "/approvals"],
+        ..on_session(
+            "/permissions",
+            "[rm N]",
+            "the mode and every rule with its source; rm N takes back a grant",
+            |interface, arguments| permissions::command(interface, arguments.rest),
+        )
+    },
     on_session(
         "/init",
         "",
@@ -148,12 +168,15 @@ pub const COMMANDS: &[Command] = &[
         "the files this conversation changed, or git's changes; N is a page",
         |interface, arguments| diff::show(interface, arguments.first),
     ),
-    on_session(
-        "/review",
-        "[BRANCH]",
-        "review uncommitted changes, or the branch against BRANCH, read-only",
-        |interface, arguments| assist::review(interface, arguments.first),
-    ),
+    Command {
+        aliases: &["/code-review"],
+        ..on_session(
+            "/review",
+            "[BRANCH]",
+            "review uncommitted changes, or the branch against BRANCH, read-only",
+            |interface, arguments| assist::review(interface, arguments.first),
+        )
+    },
     on_session(
         "/security-review",
         "[BRANCH]",
@@ -172,30 +195,39 @@ pub const COMMANDS: &[Command] = &[
         "list the workflows to pick one, or run NAME: its steps run as subagents",
         |interface, arguments| workflows::command(interface, arguments.rest),
     ),
-    on_session(
-        "/btw",
-        "QUESTION",
-        "ask aside: answered from the conversation, kept out of it",
-        |interface, arguments| side::ask(interface, arguments.rest),
-    ),
-    on_session(
-        "/add-dir",
-        "[PATH]",
-        "let the model read and change another folder this session",
-        |interface, arguments| directories::add(interface, arguments.rest),
-    ),
+    Command {
+        aliases: &["/side"],
+        ..on_session(
+            "/btw",
+            "QUESTION",
+            "ask aside: answered from the conversation, kept out of it",
+            |interface, arguments| side::ask(interface, arguments.rest),
+        )
+    },
+    Command {
+        aliases: &["/directory", "/dir"],
+        ..on_session(
+            "/add-dir",
+            "[PATH]",
+            "let the model read and change another folder this session",
+            |interface, arguments| directories::add(interface, arguments.rest),
+        )
+    },
     on_session(
         "/effort",
         "[LEVEL]",
         "how hard the model thinks: low, medium, high, off or default",
         |interface, arguments| status::effort(interface, arguments.first),
     ),
-    any_time(
-        "/status",
-        "",
-        "model, provider, context, cost, cache, sandbox, MCP and the session",
-        |interface, _| status::status(interface),
-    ),
+    Command {
+        aliases: &["/about"],
+        ..any_time(
+            "/status",
+            "",
+            "model, provider, context, cost, cache, sandbox, MCP and the session",
+            |interface, _| status::status(interface),
+        )
+    },
     Command {
         aliases: &["/cost", "/stats"],
         ..any_time(
@@ -220,29 +252,44 @@ pub const COMMANDS: &[Command] = &[
             |interface, arguments| super::jobs_view::command(interface, arguments.rest),
         )
     },
-    any_time(
-        "/mcp",
-        "[NAME|restart NAME]",
-        "MCP servers and their state, the tools of one, a restart",
-        |interface, arguments| super::mcp_view::command(interface, arguments.rest),
-    ),
-    on_session(
-        "/memory",
-        "[N]",
-        "the rule files in the prompt; N opens one in $EDITOR",
-        |interface, arguments| super::memory::command(interface, arguments.first),
-    ),
-    on_session(
-        "/login",
-        "[PROVIDER]",
-        "add a provider's key, or wait for a local server, then pick a model",
-        |interface, arguments| super::onboarding::command(interface, arguments.first),
-    ),
+    Command {
+        aliases: &["/mcps"],
+        ..any_time(
+            "/mcp",
+            "[NAME|restart NAME]",
+            "MCP servers and their state, the tools of one, a restart",
+            |interface, arguments| super::mcp_view::command(interface, arguments.rest),
+        )
+    },
+    Command {
+        aliases: &["/memories"],
+        ..on_session(
+            "/memory",
+            "[N]",
+            "the rule files in the prompt; N opens one in $EDITOR",
+            |interface, arguments| super::memory::command(interface, arguments.first),
+        )
+    },
+    Command {
+        aliases: &["/auth", "/connect"],
+        ..on_session(
+            "/login",
+            "[PROVIDER]",
+            "add a provider's key, or wait for a local server, then pick a model",
+            |interface, arguments| super::onboarding::command(interface, arguments.first),
+        )
+    },
     any_time(
         "/logout",
         "[PROVIDER]",
         "forget a saved key",
         |interface, arguments| super::onboarding::logout(interface, arguments.first),
+    ),
+    any_time(
+        "/editor",
+        "",
+        "write the message in $EDITOR, as Ctrl+G does",
+        |interface, _| super::external::edit_in_editor(interface),
     ),
     on_session(
         "/copy",
@@ -250,48 +297,63 @@ pub const COMMANDS: &[Command] = &[
         "copy the last answer to the clipboard",
         |interface, _| share::copy(interface),
     ),
-    on_session(
-        "/export",
-        "[FILE]",
-        "save the conversation as Markdown, wick-ID.md by default",
-        |interface, arguments| share::export(interface, arguments.rest),
-    ),
+    Command {
+        aliases: &["/share", "/export-session"],
+        ..on_session(
+            "/export",
+            "[FILE]",
+            "save the conversation as Markdown, wick-ID.md by default",
+            |interface, arguments| share::export(interface, arguments.rest),
+        )
+    },
     on_session(
         "/rename",
         "NAME",
         "name this conversation in /resume",
         |interface, arguments| share::rename(interface, arguments.rest),
     ),
-    any_time(
-        "/statusline",
-        "[ITEM|WHAT|COMMAND|claude|off]",
-        "the footer: pick its items, or a script the model writes, yours or Claude Code's",
-        |interface, arguments| super::statusline::command(interface, arguments.rest),
-    ),
-    any_time(
-        "/config",
-        "[NAME]",
-        "theme, notifications, start mode, effort, compaction, footer; saved for you",
-        |interface, arguments| super::settings::config(interface, arguments.rest),
-    ),
-    any_time(
-        "/theme",
-        "[NAME]",
-        "colors: auto, dark, light, ansi, dark-colorblind, light-colorblind",
-        |interface, arguments| super::settings::theme(interface, arguments.first),
-    ),
+    Command {
+        aliases: &["/footer"],
+        ..any_time(
+            "/statusline",
+            "[ITEM|WHAT|COMMAND|claude|off]",
+            "the footer: pick its items, or a script the model writes, yours or Claude Code's",
+            |interface, arguments| super::statusline::command(interface, arguments.rest),
+        )
+    },
+    Command {
+        aliases: &["/settings"],
+        ..any_time(
+            "/config",
+            "[NAME]",
+            "theme, notifications, start mode, effort, compaction, footer; saved for you",
+            |interface, arguments| super::settings::config(interface, arguments.rest),
+        )
+    },
+    Command {
+        aliases: &["/themes"],
+        ..any_time(
+            "/theme",
+            "[NAME]",
+            "colors: auto, dark, light, ansi, dark-colorblind, light-colorblind",
+            |interface, arguments| super::settings::theme(interface, arguments.first),
+        )
+    },
     any_time(
         "/skills",
         "",
         "the skills and commands found here and in your home folder",
         |interface, _| skills::list(interface),
     ),
-    any_time(
-        "/remote",
-        "[off|unpair]",
-        "drive this session from Telegram; off stops it, unpair forgets the chat",
-        |interface, arguments| remote::command(interface, arguments.first),
-    ),
+    Command {
+        aliases: &["/rc", "/remote-control"],
+        ..any_time(
+            "/remote",
+            "[off|unpair]",
+            "drive this session from Telegram; off stops it, unpair forgets the chat",
+            |interface, arguments| remote::command(interface, arguments.first),
+        )
+    },
     on_session(
         "/output-style",
         "[STYLE]",
@@ -312,24 +374,30 @@ pub const COMMANDS: &[Command] = &[
         "make Shift+Enter start a new line in this terminal",
         |interface, arguments| terminal_setup::run(interface, arguments.first),
     ),
-    any_time(
-        "/agents",
-        "",
-        "the subagent the model can start, and agent files found",
-        |interface, _| info::agents(interface),
-    ),
+    Command {
+        aliases: &["/subagents"],
+        ..any_time(
+            "/agents",
+            "",
+            "the subagent the model can start, and agent files found",
+            |interface, _| info::agents(interface),
+        )
+    },
     any_time(
         "/hooks",
         "",
         "the hooks that run, by event, and where they come from",
         |interface, _| info::hooks(interface),
     ),
-    any_time(
-        "/doctor",
-        "",
-        "check the config, keys, model server, sandbox, terminal, git and version",
-        |interface, _| doctor::run(interface),
-    ),
+    Command {
+        aliases: &["/checkup"],
+        ..any_time(
+            "/doctor",
+            "",
+            "check the config, keys, model server, sandbox, terminal, git and version",
+            |interface, _| doctor::run(interface),
+        )
+    },
     any_time(
         "/privacy",
         "",
@@ -363,9 +431,12 @@ pub const COMMANDS: &[Command] = &[
             |interface, arguments| release::feedback(interface, arguments.rest),
         )
     },
-    any_time("/help", "", "keys and commands", |interface, _| {
-        help(interface);
-    }),
+    Command {
+        aliases: &["/?"],
+        ..any_time("/help", "", "keys and commands", |interface, _| {
+            super::help::help(interface);
+        })
+    },
     Command {
         aliases: &["/exit", "/q"],
         ..any_time("/quit", "", "leave (Ctrl+D also works)", |interface, _| {
@@ -388,7 +459,8 @@ pub fn run(interface: &mut Interface, line: &str) {
         .map_or((line, ""), |(name, rest)| (name, rest.trim()));
     let Some(command) = find(name) else {
         if !skills::start(interface, line) {
-            let unknown = interface.unknown_command(name);
+            let unknown = super::help::habit(name)
+                .map_or_else(|| interface.unknown_command(name), str::to_owned);
             interface.say(&unknown);
         }
         return;
@@ -409,28 +481,6 @@ impl Interface {
         let line = format!("  {}", self.painter.paint(Color::Dim, text));
         self.finished.push(line);
     }
-}
-
-fn help(interface: &mut Interface) {
-    for line in KEYS {
-        interface.say(line);
-    }
-    for command in COMMANDS {
-        let usage = format!("{} {}", command.name, command.arguments);
-        interface.say(&format!(
-            "{:<USAGE_WIDTH$}{}",
-            usage.trim_end(),
-            command.help
-        ));
-    }
-    interface.say(&format!(
-        "{:<USAGE_WIDTH$}start the skill NAME, with TEXT as its arguments",
-        "/NAME [TEXT]"
-    ));
-    interface.say("");
-    interface.say("type / for a list that narrows as you type · Tab completes, Enter runs");
-    interface.say("wick -c continues the last conversation, wick -r ID a chosen one");
-    interface.finished.push(String::new());
 }
 
 #[cfg(test)]
