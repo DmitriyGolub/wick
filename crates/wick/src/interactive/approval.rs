@@ -91,27 +91,31 @@ fn scope_of_one(rule: &str) -> String {
 pub fn dialog(interface: &Interface, approval: &Approval) -> (Vec<String>, usize) {
     let painter = interface.painter;
     let width = terminal_width().saturating_sub(1).max(24);
-    let mut body = call_lines(interface, approval, width - 4);
+    let inner = width - 5;
+    let mut body = call_lines(interface, approval, inner);
     body.push(String::new());
     let mut selected_row = body.len();
     if approval.asking_reason {
         let question = "Why not? Type it below; Enter sends it to the model · Esc stops the turn";
-        body.push(painter.paint(Color::Amber, question));
+        let wrapped = joined_parts(&question.split(" · ").collect::<Vec<_>>(), inner);
+        body.extend(wrapped.iter().map(|line| painter.paint(Color::Amber, line)));
     } else {
         body.push(painter.bold(None, "Do you want to proceed?"));
         let list = choices(&approval.tool, &approval.preview, &interface.modes.current);
         let selected = approval.selected.min(list.len().saturating_sub(1));
-        selected_row = body.len() + selected;
         for (index, choice) in list.iter().enumerate() {
-            let text = format!("{}. {}", index + 1, label(*choice, &approval.preview));
-            body.push(row(painter, &text, index == selected));
+            if index == selected {
+                selected_row = body.len();
+            }
+            let text = label(*choice, &approval.preview);
+            for line in numbered(index + 1, &text, inner) {
+                body.push(row(painter, &line, index == selected));
+            }
         }
         body.push(String::new());
-        let keys = format!(
-            "↑↓ Enter or 1-{} · y a p n · Esc: no, and stop the turn",
-            list.len()
-        );
-        body.push(painter.paint(Color::Dim, &keys));
+        let count = format!("↑↓ Enter or 1-{}", list.len());
+        let keys = joined_parts(&[&count, "y a p n", "Esc: no, and stop the turn"], inner);
+        body.extend(keys.iter().map(|line| painter.paint(Color::Dim, line)));
     }
     let lines = boxed(painter, &approval.preview.title, &body, width);
     (lines, selected_row + 1)
@@ -168,11 +172,12 @@ fn call_lines(interface: &Interface, approval: &Approval, inner: usize) -> Vec<S
 fn boxed(painter: Painter, title: &str, body: &[String], width: usize) -> Vec<String> {
     let inner = width - 4;
     let border = |text: &str| painter.paint(Color::Stem, text);
-    let rest = width.saturating_sub(title.chars().count() + 5);
+    let title = super::screen::fit(title, width.saturating_sub(6));
+    let rest = width.saturating_sub(super::screen::visible_width(&title) + 5);
     let mut lines = vec![format!(
         "{} {} {}",
         border("╭─"),
-        painter.bold(Some(Color::Amber), title),
+        painter.bold(Some(Color::Amber), &title),
         border(&format!("{}╮", "─".repeat(rest)))
     )];
     for line in body {
@@ -216,6 +221,40 @@ fn visible_text(line: &str) -> String {
         }
     }
     text
+}
+
+/// An answer as `2. text`, wrapped to `inner` columns after the two the marker takes, the
+/// lines after the first indented under the text.
+fn numbered(number: usize, text: &str, inner: usize) -> Vec<String> {
+    let lead = format!("{number}. ");
+    let indent = " ".repeat(lead.len());
+    let room = inner.saturating_sub(2 + lead.len()).max(8);
+    crate::markdown::wrap_plain(text, room)
+        .into_iter()
+        .enumerate()
+        .map(|(index, line)| {
+            let start = if index == 0 { &lead } else { &indent };
+            format!("{start}{line}")
+        })
+        .collect()
+}
+
+/// Parts joined by ` · ` into lines of at most `inner` columns, a part that does not fit
+/// starting a new line; a part longer than a line is wrapped on its own.
+fn joined_parts(parts: &[&str], inner: usize) -> Vec<String> {
+    let mut lines: Vec<String> = Vec::new();
+    for part in parts {
+        let width = super::screen::visible_width(part);
+        match lines.last_mut() {
+            Some(line) if super::screen::visible_width(line) + 3 + width <= inner => {
+                line.push_str(" · ");
+                line.push_str(part);
+            }
+            _ if width > inner => lines.extend(crate::markdown::wrap_plain(part, inner)),
+            _ => lines.push((*part).to_owned()),
+        }
+    }
+    lines
 }
 
 fn row(painter: Painter, text: &str, selected: bool) -> String {
@@ -385,6 +424,24 @@ mod tests {
             fetch[1],
             "Yes, and don't ask again for docs.rs this session"
         );
+    }
+
+    #[test]
+    fn long_answers_and_the_key_hint_wrap_inside_narrow_boxes() {
+        let text = "Yes, and don't ask again for `npm run *` this session";
+        for inner in [36, 46, 56] {
+            let lines = numbered(2, text, inner);
+            assert!(lines.iter().all(|line| line.chars().count() + 2 <= inner));
+            assert_eq!(lines.join(" ").split_whitespace().count(), 12);
+            let keys = joined_parts(
+                &["↑↓ Enter or 1-4", "y a p n", "Esc: no, and stop the turn"],
+                inner,
+            );
+            assert!(keys.iter().all(|line| line.chars().count() <= inner));
+            assert!(keys.concat().contains("Esc"));
+        }
+        assert_eq!(numbered(1, "Yes", 46), ["1. Yes"]);
+        assert_eq!(joined_parts(&["a", "b"], 40), ["a · b"]);
     }
 
     #[test]
