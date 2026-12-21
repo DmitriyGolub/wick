@@ -148,9 +148,7 @@ impl Skills {
             return String::new();
         }
         let mut text = String::from(
-            "Skills: folders of instructions for special tasks. When a task matches a skill's \
-             description, call the `skill` tool with its name before you start, and follow what \
-             it returns.\n",
+            "Skills: when a task matches one, load it with the `skill` tool first and follow it.\n",
         );
         text.push_str(&lines.join("\n"));
         if left_out > 0 {
@@ -170,14 +168,11 @@ impl Skills {
         }
         Some(ToolSpec {
             name: "skill".into(),
-            description: "Load the instructions of a skill by name. Returns them with the skill's \
-                          folder; read the files it mentions from there with `read`."
-                .into(),
+            description: "Load a skill's instructions and its folder.".into(),
             parameters: json!({
                 "type": "object",
                 "properties": {"name": {"type": "string", "enum": names}},
                 "required": ["name"],
-                "additionalProperties": false,
             }),
         })
     }

@@ -8,7 +8,7 @@ use crate::{ToolContext, ToolOutput};
 
 pub const NAME: &str = "plan";
 const DESCRIPTION: &str = "Keep a short plan for a task of several steps: send the whole list \
-each time a step starts or ends. Status is pending, doing or done.";
+each time a step starts or ends.";
 const MOST_ITEMS: usize = 30;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

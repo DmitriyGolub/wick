@@ -90,7 +90,7 @@ pub fn system_prompt(environment: &Environment, rules: &str, skills: &str) -> St
     let mut prompt = String::from(BASE_PROMPT);
     let _ = write!(
         prompt,
-        "\nEnvironment:\n- project: {}\n- system: {}\n- shell: {}\n- date: {}\n",
+        "\nProject: {}\nSystem: {}, shell {}, date {}\n",
         environment.root.display(),
         environment.operating_system,
         environment.shell,
@@ -174,7 +174,7 @@ mod tests {
             git: String::new(),
         };
         let prompt = system_prompt(&environment, "use tabs", "");
-        assert!(prompt.contains("- project: /work/app") && prompt.ends_with("use tabs\n"));
+        assert!(prompt.contains("Project: /work/app\n") && prompt.ends_with("use tabs\n"));
         let with_skills = system_prompt(&environment, "use tabs", "Skills:\n- pdf: PDFs");
         assert!(with_skills.starts_with(&prompt) && with_skills.ends_with("- pdf: PDFs\n"));
     }

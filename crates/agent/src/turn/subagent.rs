@@ -37,13 +37,13 @@ const BRIEF: &str = "[wick: you are a subagent. Do the task below on your own, t
 pub fn spec() -> ToolSpec {
     ToolSpec {
         name: NAME.into(),
-        description: "Hand a self-contained task to a subagent, such as searching the code for how something works or reading many files to answer one question. It works with the same tools and returns only its answer, which keeps long tool output out of this conversation. Use it for exploration that would take many reads; do small lookups yourself.".into(),
+        description: "Give a self-contained task, such as exploring code across many files, to a subagent with your tools. Only its answer comes back, which keeps long tool output out of this conversation. Do small lookups yourself.".into(),
         parameters: json!({
             "type": "object",
             "properties": {
                 "task": {
                     "type": "string",
-                    "description": "What to do and what to report back, complete enough to act on."
+                    "description": "What to do and what to report."
                 },
                 "name": {
                     "type": "string",
@@ -51,7 +51,7 @@ pub fn spec() -> ToolSpec {
                 },
                 "fork": {
                     "type": "boolean",
-                    "description": "Start from this conversation (default true). False starts with only the task."
+                    "description": "Start from this conversation (default true)."
                 }
             },
             "required": ["task"]
