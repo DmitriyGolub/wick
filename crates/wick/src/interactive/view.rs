@@ -98,8 +98,8 @@ fn activity_lines(interface: &Interface) -> Vec<String> {
     lines.extend(super::workflows::live_lines(interface));
     lines.extend(queued_lines(interface));
     lines.extend(interface.plan_offer_lines());
-    if interface.hints.undone_prompt {
-        let hint = "the undone prompt is back in the input · Ctrl+U clears it";
+    if interface.hints.undone_prompt.is_some() {
+        let hint = "the undone prompt is back in the input · / starts a command in its place";
         lines.push(format!("  {}", painter.paint(Color::Dim, hint)));
     }
     let width = terminal_width();

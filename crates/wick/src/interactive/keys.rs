@@ -43,6 +43,7 @@ pub fn handle(interface: &mut Interface, event: &Event) {
                 && !super::agents_panel::key(interface, key)
             {
                 let before = interface.editor.text();
+                command_over_restored_prompt(interface, key);
                 edit(interface, key);
                 if interface.editor.text() != before {
                     interface.completion.index = 0;
@@ -53,8 +54,8 @@ pub fn handle(interface: &mut Interface, event: &Event) {
                 interface.refresh_mentions();
                 interface.refresh_arguments();
             }
-            if interface.editor.is_empty() {
-                interface.hints.undone_prompt = false;
+            if interface.hints.undone_prompt.as_ref() != Some(&interface.editor.text()) {
+                interface.hints.undone_prompt = None;
             }
         }
         Event::Paste(text) => interface.paste_text(text),
@@ -107,6 +108,18 @@ pub fn panel_lines(width: usize) -> Vec<String> {
 /// Keys for a question that waits: `y` or Enter for `/undo`, the list for a rewind.
 fn answer_confirm(interface: &mut Interface, key: &KeyEvent) -> bool {
     undo::answer(interface, key)
+}
+
+/// `/` typed into the prompt `/undo` or `/rewind` put back, still untouched: a command takes its
+/// place, so `/redo` runs instead of being sent glued to the prompt.
+fn command_over_restored_prompt(interface: &mut Interface, key: &KeyEvent) {
+    let slash = key.code == KeyCode::Char('/')
+        && !key
+            .modifiers
+            .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT);
+    if slash && interface.hints.undone_prompt.take().is_some() {
+        interface.editor.clear();
+    }
 }
 
 /// Esc or Ctrl+C while `/login` asks for a key: stops asking.

@@ -194,8 +194,9 @@ pub struct Arguments {
 pub struct Hints {
     /// Why the sandbox stopped the last command, for the question to run it without.
     pub sandbox_reason: Option<String>,
-    /// `/undo` put the prompt back in the input; a line says so until the input is emptied.
-    pub undone_prompt: bool,
+    /// The prompt `/undo` put back in the input; a line says so while the input still holds it
+    /// untouched, and `/` typed then starts a command in its place.
+    pub undone_prompt: Option<String>,
     /// An `agent` call runs: its line is shown and the calls it makes go under it.
     pub subagent: bool,
     /// The model answered in plan mode: Enter on an empty input carries the plan out.

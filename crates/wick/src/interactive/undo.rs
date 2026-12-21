@@ -186,9 +186,8 @@ pub fn redo(interface: &mut Interface) {
     }
     session.agent.history.extend(redo.messages);
     session.save_checkpoints();
-    if interface.hints.undone_prompt {
+    if interface.hints.undone_prompt.take().is_some() {
         interface.editor.clear();
-        interface.hints.undone_prompt = false;
     }
     interface.say(&format!(
         "redone · {} back",
@@ -211,6 +210,6 @@ pub fn rewind_conversation(interface: &mut Interface, keep: usize) {
     if let Some(prompt) = prompt {
         interface.editor.clear();
         interface.editor.insert(&prompt);
-        interface.hints.undone_prompt = true;
+        interface.hints.undone_prompt = Some(prompt);
     }
 }
