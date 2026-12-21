@@ -25,9 +25,12 @@ impl Interface {
         }
         if self.session.is_none() && !self.is_command(prompt) {
             self.queued.push(prompt.to_owned());
-            return;
+        } else {
+            self.start(prompt);
         }
-        self.start(prompt);
+        if self.editor.is_empty() {
+            self.completion.arguments = None;
+        }
     }
 
     /// Sends the next message typed while the agent was busy.
