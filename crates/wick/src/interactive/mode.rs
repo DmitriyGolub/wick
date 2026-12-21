@@ -152,16 +152,22 @@ impl Interface {
         Some(wick_wire::joined_text(&message.content)).filter(|text| !text.trim().is_empty())
     }
 
-    /// Shift+Tab: ask → auto-edit → plan → yolo → ask.
+    /// Shift+Tab: ask → auto-edit → plan → yolo → ask. Only the footer and the prompt's color
+    /// change, so pressing it a few times leaves nothing in the scrollback.
     pub(super) fn cycle_mode(&mut self) {
         let position = CYCLE.iter().position(|mode| *mode == self.modes.current);
         let next = position.map_or(CYCLE[0], |index| CYCLE[(index + 1) % CYCLE.len()]);
-        self.set_mode(next.to_owned());
+        self.switch_mode(next.to_owned(), false);
+    }
+
+    /// Switches the agent to `mode` and says so.
+    pub(super) fn set_mode(&mut self, mode: String) {
+        self.switch_mode(mode, true);
     }
 
     /// Switches the agent to `mode`; going into plan remembers the mode to go back to. While a
     /// turn runs, the turn picks the mode up before its next call.
-    pub(super) fn set_mode(&mut self, mode: String) {
+    fn switch_mode(&mut self, mode: String, announce: bool) {
         let Some(parsed) = Mode::parse(&mode) else {
             return;
         };
@@ -182,6 +188,9 @@ impl Interface {
             self.modes.before_plan = std::mem::replace(&mut self.modes.current, mode);
         } else {
             self.modes.current = mode;
+        }
+        if !announce {
+            return;
         }
         if parsed == Mode::Plan {
             self.say(
