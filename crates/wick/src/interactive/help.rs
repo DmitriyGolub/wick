@@ -2,6 +2,18 @@
 
 use super::Interface;
 
+/// The keys, `·` between them; `/help` prints the lines and `?` lays the keys out in columns.
+pub const KEYS: [&str; 8] = [
+    "Enter sends · Shift+Enter, Ctrl+J or \\ Enter new line · ↑ ↓ history · Ctrl+R search",
+    "Esc stops the turn · Ctrl+C clears the input, twice quits · Shift+Tab switches the mode",
+    "Esc Esc clears the input, ↑ brings it back · ↑ edits a queued message · Ctrl+_ undoes",
+    "Ctrl+G or Ctrl+X Ctrl+E opens $EDITOR · Ctrl+K Ctrl+Y cut and paste · Ctrl+Z suspends",
+    "/ commands · @ files · !command shell · Ctrl+V or a pasted picture path adds an image",
+    "Ctrl+O the whole transcript in $PAGER · Alt+T thoughts whole or one line · Esc Esc on an empty input rewinds",
+    "Ctrl+T shows or hides the todo list · # text on its own line adds it to AGENTS.md",
+    "↓ on an empty input selects an agent · Ctrl+X Ctrl+K stops all agents · Ctrl+B backgrounds a command",
+];
+
 const USAGE_WIDTH: usize = 21;
 
 /// Commands people bring from other agents that wick has no name for, with what does it here.
@@ -42,7 +54,7 @@ pub fn habit(name: &str) -> Option<&'static str> {
 }
 
 pub fn help(interface: &mut Interface) {
-    for line in super::commands::KEYS {
+    for line in KEYS {
         interface.say(line);
     }
     for command in super::commands::COMMANDS {

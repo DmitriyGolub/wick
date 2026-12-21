@@ -84,7 +84,7 @@ fn toggle_keys(interface: &mut Interface, key: &KeyEvent) -> bool {
 
 /// The `?` panel: every key from `/help`, in two columns when the terminal is wide enough.
 pub fn panel_lines(width: usize) -> Vec<String> {
-    let keys: Vec<&str> = super::commands::KEYS
+    let keys: Vec<&str> = super::help::KEYS
         .iter()
         .flat_map(|line| line.split(" · "))
         .collect();
@@ -291,7 +291,7 @@ mod tests {
 
     #[test]
     fn the_keys_panel_holds_every_key_in_two_columns_when_wide() {
-        let count = super::super::commands::KEYS
+        let count = super::super::help::KEYS
             .iter()
             .map(|line| line.split(" · ").count())
             .sum::<usize>();
