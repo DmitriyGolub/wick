@@ -23,18 +23,24 @@ fn edit_needs_a_fresh_read() {
     );
     run("read", &json!({"path": "a.txt"}), &context);
     std::thread::sleep(std::time::Duration::from_millis(20));
-    std::fs::write(directory.path().join("a.txt"), "one\ntwo\nthree\n").unwrap();
+    std::fs::write(directory.path().join("a.txt"), "one\nthree\n").unwrap();
+    let edit = json!({"path": "a.txt", "old": "three", "new": "3"});
+    let output = run(
+        "edit",
+        &json!({"path": "a.txt", "old": "two", "new": "2"}),
+        &context,
+    );
     assert!(
-        run("edit", &edit, &context)
-            .text
-            .contains("changed since you read it")
+        output.text.contains("changed since you read it"),
+        "{}",
+        output.text
     );
     run("read", &json!({"path": "a.txt"}), &context);
     let output = run("edit", &edit, &context);
     assert!(!output.is_error, "{}", output.text);
     assert_eq!(
         std::fs::read_to_string(directory.path().join("a.txt")).unwrap(),
-        "one\n2\nthree\n"
+        "one\n3\n"
     );
 }
 

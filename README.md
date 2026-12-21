@@ -33,8 +33,9 @@ One file with no Node or Python installs by copying: to a server, a container, a
 
 ## What it does with your files
 
-- Changes a file only after the model has read it and nobody touched it since.
+- Changes a file only after the model has read it. If the file changed since, an edit still goes in when its old text is there exactly once.
 - Refuses an edit whose text matches in two places.
+- Lets an edit through when the old text differs from the file only in indentation (tabs or spaces), quote and dash styles, or line numbers copied from `read`, and indents the new text like the file. When the old text is not there, the answer shows the closest lines with their numbers.
 - Writes atomically and keeps line endings, BOM, permissions and symlinks.
 - Doesn't read `.env`, `*.pem`, `*.key`. Key-like strings never reach the session log.
 

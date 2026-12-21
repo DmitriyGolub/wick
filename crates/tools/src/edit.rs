@@ -5,12 +5,20 @@ use serde_json::Value;
 use crate::files::{TextFile, write_atomic};
 use crate::{ToolContext, ToolOutput};
 
-#[derive(Debug, PartialEq, Eq)]
-enum Found {
-    Exact(Vec<usize>),
-    /// Matched line by line ignoring trailing spaces: byte range in the file.
-    Loose(usize, usize),
-    Nothing,
+mod hint;
+mod matching;
+
+use matching::{Located, Replacement, line_of};
+
+const ONE_PAIR: &str = "edit takes one path, old and new; make one call per change";
+const STALE_NOTE: &str = "; the file had changed since you read it, those changes were kept";
+
+/// The file after the edit, where it starts and what the model should hear about it.
+struct Edited {
+    text: String,
+    first: Replacement,
+    count: usize,
+    note: &'static str,
 }
 
 pub fn run(arguments: &Value, context: &ToolContext) -> ToolOutput {
@@ -19,122 +27,122 @@ pub fn run(arguments: &Value, context: &ToolContext) -> ToolOutput {
         arguments["old"].as_str(),
         arguments["new"].as_str(),
     ) else {
+        if arguments["edits"].is_array() {
+            return ToolOutput::error(ONE_PAIR);
+        }
         return ToolOutput::error("path, old and new are required");
     };
     if old.is_empty() {
         return ToolOutput::error("old is empty; use write to create a file");
     }
     let path = context.resolve(path);
-    if let Err(error) = context.check_fresh(&path) {
-        return ToolOutput::error(error);
+    if !path.exists() {
+        return ToolOutput::error(format!(
+            "{} does not exist; use write to create it",
+            context.show(&path)
+        ));
     }
+    let stale = context.check_fresh(&path);
     let file = match TextFile::load(&path) {
         Ok(file) => file,
         Err(error) => return ToolOutput::error(format!("{}: {error}", context.show(&path))),
     };
     let old = old.replace("\r\n", "\n");
     let new = new.replace("\r\n", "\n");
+    if let Err(error) = &stale
+        && !(context.was_read(&path) && file.text.matches(old.as_str()).count() == 1)
+    {
+        return ToolOutput::error(error);
+    }
     let all = arguments["all"].as_bool().unwrap_or(false);
-    let (text, note) = match apply(&file.text, &old, &new, all) {
-        Ok(done) => done,
+    let edited = match apply(&file.text, &old, &new, all) {
+        Ok(edited) => edited,
         Err(error) => return ToolOutput::error(format!("{}: {error}", context.show(&path))),
     };
-    if let Err(error) = write_atomic(&path, &file.render(&text)) {
+    if let Err(error) = write_atomic(&path, &file.render(&edited.text)) {
         return ToolOutput::error(format!("{}: {error}", context.show(&path)));
     }
     context.remember_read(&path);
+    let stale_note = if stale.is_err() { STALE_NOTE } else { "" };
     ToolOutput::ok(format!(
-        "edited {}{note}\n{}",
+        "edited {}{}{stale_note}\n{}",
         context.show(&path),
-        diff(&file.text, &old, &new)
+        edited.note,
+        diff(&file.text, &edited)
     ))
 }
 
-fn apply(text: &str, old: &str, new: &str, all: bool) -> Result<(String, &'static str), String> {
-    match find(text, old) {
-        Found::Exact(hits) if hits.len() == 1 || all => Ok((text.replace(old, new), "")),
-        Found::Exact(hits) => Err(format!(
-            "old matches {} places (lines {}); add surrounding lines or set all",
-            hits.len(),
-            hits.iter()
-                .map(|at| (line_of(text, *at)).to_string())
-                .collect::<Vec<_>>()
-                .join(", ")
-        )),
-        Found::Loose(start, end) => Ok((
-            format!("{}{new}{}", &text[..start], &text[end..]),
-            " (matched ignoring trailing spaces)",
-        )),
-        Found::Nothing => Err(nearest_hint(text, old)),
-    }
+/// `text` after the edit `arguments` describe, matched the way the tool matches; None when
+/// the tool would refuse it. For showing the change before it is approved.
+pub fn edited_text(text: &str, arguments: &Value) -> Option<String> {
+    let old = arguments["old"].as_str()?.replace("\r\n", "\n");
+    let new = arguments["new"].as_str()?.replace("\r\n", "\n");
+    let all = arguments["all"].as_bool().unwrap_or(false);
+    (!old.is_empty())
+        .then(|| apply(text, &old, &new, all).ok())
+        .flatten()
+        .map(|edited| edited.text)
 }
 
-fn find(text: &str, old: &str) -> Found {
-    let hits: Vec<usize> = text.match_indices(old).map(|(at, _)| at).collect();
-    if !hits.is_empty() {
-        return Found::Exact(hits);
+fn apply(text: &str, old: &str, new: &str, all: bool) -> Result<Edited, String> {
+    let mut tries = vec![(old.to_owned(), new.to_owned(), "")];
+    if let Some((old, new)) = matching::without_line_numbers(old, new) {
+        tries.push((old, new, " (line numbers copied from read were removed)"));
     }
-    let wanted: Vec<&str> = old.lines().map(str::trim_end).collect();
-    let lines: Vec<(usize, &str)> = line_starts(text);
-    let windows: Vec<usize> = (0..lines.len().saturating_sub(wanted.len() - 1))
-        .filter(|&first| {
-            wanted
-                .iter()
-                .enumerate()
-                .all(|(offset, want)| lines[first + offset].1.trim_end() == *want)
-        })
-        .collect();
-    match windows.as_slice() {
-        [first] => {
-            let start = lines[*first].0;
-            let last = &lines[first + wanted.len() - 1];
-            let mut end = last.0 + last.1.len();
-            if old.ends_with('\n') && text[end..].starts_with('\n') {
-                end += 1;
+    if let Some((old, new)) = matching::unescaped(old, new) {
+        tries.push((
+            old,
+            new,
+            " (\\n, \\t and escaped quotes in old and new were unescaped)",
+        ));
+    }
+    for (old, new, cleaned) in &tries {
+        match matching::locate(text, old, new, all) {
+            Located::Found(replacements, matched) => {
+                return Ok(replace(
+                    text,
+                    replacements,
+                    if cleaned.is_empty() { matched } else { cleaned },
+                ));
             }
-            Found::Loose(start, end)
+            Located::Ambiguous(lines) => {
+                return Err(format!(
+                    "old matches {} places (lines {}); add surrounding lines or set all",
+                    lines.len(),
+                    lines
+                        .iter()
+                        .map(ToString::to_string)
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                ));
+            }
+            Located::Nothing => {}
         }
-        _ => Found::Nothing,
+    }
+    Err(hint::closest(text, old))
+}
+
+fn replace(text: &str, mut replacements: Vec<Replacement>, note: &'static str) -> Edited {
+    let count = replacements.len();
+    let mut output = text.to_owned();
+    for replacement in replacements.iter().rev() {
+        output.replace_range(replacement.start..replacement.end, &replacement.new);
+    }
+    let first = replacements.swap_remove(0);
+    Edited {
+        text: output,
+        first,
+        count,
+        note,
     }
 }
 
-fn line_starts(text: &str) -> Vec<(usize, &str)> {
-    let mut at = 0;
-    text.split('\n')
-        .map(|line| {
-            let start = at;
-            at += line.len() + 1;
-            (start, line)
-        })
-        .collect()
-}
-
-fn line_of(text: &str, at: usize) -> usize {
-    text[..at].matches('\n').count() + 1
-}
-
-fn nearest_hint(text: &str, old: &str) -> String {
-    let first = old
-        .lines()
-        .map(str::trim)
-        .find(|line| !line.is_empty())
-        .unwrap_or_default();
-    match text
-        .lines()
-        .position(|line| !first.is_empty() && line.contains(first))
-    {
-        Some(index) => format!(
-            "old not found; its first line appears at line {}, read the file again",
-            index + 1
-        ),
-        None => "old not found; read the file again".into(),
-    }
-}
-
-fn diff(original: &str, old: &str, new: &str) -> String {
-    let start = original.find(old).map_or(1, |at| line_of(original, at));
-    let old_lines: Vec<&str> = old.lines().collect();
-    let new_lines: Vec<&str> = new.lines().collect();
+/// The changed lines of the first replacement with their numbers in the file.
+fn diff(original: &str, edited: &Edited) -> String {
+    let first = &edited.first;
+    let start = line_of(original, first.start);
+    let old_lines: Vec<&str> = original[first.start..first.end].lines().collect();
+    let new_lines: Vec<&str> = first.new.lines().collect();
     let same_start = old_lines
         .iter()
         .zip(&new_lines)
@@ -159,53 +167,11 @@ fn diff(original: &str, old: &str, new: &str) -> String {
     {
         let _ = writeln!(output, "{:>6} +{text}", start + same_start + offset);
     }
+    if edited.count > 1 {
+        let _ = writeln!(output, "… and {} more places", edited.count - 1);
+    }
     output
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn replaces_a_unique_match() {
-        assert_eq!(
-            apply("a\nb\nc\n", "b\n", "B\n", false).unwrap().0,
-            "a\nB\nc\n"
-        );
-    }
-
-    #[test]
-    fn refuses_ambiguous_match_with_line_numbers() {
-        let error = apply("x\ny\nx\n", "x", "z", false).unwrap_err();
-        assert!(error.contains("2 places (lines 1, 3)"), "{error}");
-        assert_eq!(apply("x\ny\nx\n", "x", "z", true).unwrap().0, "z\ny\nz\n");
-    }
-
-    #[test]
-    fn matches_ignoring_trailing_spaces_and_says_so() {
-        let (text, note) = apply(
-            "fn a() {  \n  b();\n}\n",
-            "fn a() {\n  b();\n",
-            "fn a() {\n  c();\n",
-            false,
-        )
-        .unwrap();
-        assert_eq!(text, "fn a() {\n  c();\n}\n");
-        assert!(note.contains("trailing"));
-    }
-
-    #[test]
-    fn diff_shows_only_changed_lines_with_their_numbers() {
-        let original = "a\nb\nc\nd\n";
-        assert_eq!(
-            diff(original, "b\nc\nd", "b\nC\nd"),
-            "     3 -c\n     3 +C\n"
-        );
-    }
-
-    #[test]
-    fn missing_text_points_to_nearest_line() {
-        let error = apply("one\ntwo\n", "two \nthree", "x", false).unwrap_err();
-        assert!(error.contains("line 2"), "{error}");
-    }
-}
+mod tests;

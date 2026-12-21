@@ -189,6 +189,13 @@ impl ToolContext {
         }
     }
 
+    /// Whether the model read `path` in this session, changed since or not.
+    pub fn was_read(&self, path: &Path) -> bool {
+        self.reads
+            .lock()
+            .is_ok_and(|reads| reads.contains_key(path))
+    }
+
     /// H2: an existing file may be changed only after it was read, and only if
     /// nobody changed it since.
     pub fn check_fresh(&self, path: &Path) -> Result<(), String> {

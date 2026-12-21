@@ -25,6 +25,7 @@ mod web;
 mod write;
 
 pub use context::ToolContext;
+pub use edit::edited_text;
 pub use glob::project_files;
 pub use image::{NAME as IMAGE_TOOL, spec as image_spec};
 pub use jobs::{JobView, Jobs};
