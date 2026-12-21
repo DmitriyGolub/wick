@@ -17,7 +17,9 @@ use crate::style::{Color, Painter};
 pub struct PrintHost {
     pub tools: Arc<ToolContext>,
     servers: Servers,
-    quiet: bool,
+    /// `--json`: stdout holds only the final JSON, so the answer text is not streamed there;
+    /// tool activity still goes to stderr, so whoever runs wick sees what it does.
+    json: bool,
     out: Painter,
     err: Painter,
     at_line_start: bool,
@@ -28,11 +30,11 @@ pub struct PrintHost {
 }
 
 impl PrintHost {
-    pub fn new(tools: ToolContext, servers: Servers, quiet: bool) -> Self {
+    pub fn new(tools: ToolContext, servers: Servers, json: bool) -> Self {
         Self {
             tools: Arc::new(tools),
             servers,
-            quiet,
+            json,
             out: Painter::for_stdout(),
             err: Painter::for_stderr(),
             at_line_start: true,
@@ -97,11 +99,10 @@ impl Host for PrintHost {
         {
             limit.answered();
         }
-        if self.quiet {
-            return;
-        }
         match event {
-            AgentEvent::Stream(StreamEvent::TextDelta(text)) => self.answer_text(&text),
+            AgentEvent::Stream(StreamEvent::TextDelta(text)) if !self.json => {
+                self.answer_text(&text);
+            }
             AgentEvent::ToolStart { name, summary, .. } => {
                 self.end_answer();
                 self.tool_line(&name, &summary);
@@ -158,11 +159,34 @@ impl Host for PrintHost {
 
     fn run_tool(&mut self, name: &str, arguments: &Value) -> ToolReply {
         let reply = crate::reader::run_tool(name, arguments, &self.tools, &self.servers);
-        if !self.quiet && name == "edit" && !reply.is_error {
+        if name == "edit" && !reply.is_error {
             for line in render::diff_lines(self.err, &reply.text) {
                 eprintln!("{line}");
             }
         }
         reply
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn json_mode_keeps_the_answer_off_stdout_but_still_reports_tools() {
+        let folder = tempfile::tempdir().unwrap();
+        let tools = ToolContext::new(folder.path().to_path_buf(), folder.path().join("spill"));
+        let servers = Servers::start_with(Vec::new(), folder.path().join("blobs"));
+        let mut host = PrintHost::new(tools, servers, true);
+        host.event(AgentEvent::Stream(StreamEvent::TextDelta("hello".into())));
+        assert!(!host.in_answer);
+        assert!(host.at_line_start);
+        let mut plain = PrintHost::new(
+            ToolContext::new(folder.path().to_path_buf(), folder.path().join("spill")),
+            Servers::start_with(Vec::new(), folder.path().join("blobs")),
+            false,
+        );
+        plain.event(AgentEvent::Stream(StreamEvent::TextDelta("hello".into())));
+        assert!(plain.in_answer);
     }
 }
