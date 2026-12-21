@@ -27,7 +27,7 @@ const SECRET_SUFFIXES: &[&str] = &[
 
 /// Keeps wick's own keys away from the shell commands it starts. Variables set on `command`
 /// after this call still reach it.
-pub(crate) fn remove_secrets(command: &mut Command) {
+pub fn remove_secrets(command: &mut Command) {
     for (name, _) in std::env::vars_os() {
         let upper = name.to_string_lossy().to_ascii_uppercase();
         if SECRET_SUFFIXES.iter().any(|suffix| upper.ends_with(suffix)) {

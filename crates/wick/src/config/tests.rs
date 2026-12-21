@@ -77,7 +77,10 @@ fn reads_hooks_in_the_claude_code_shape() {
         "hook_files = [\"~/.claude/settings.json\"]\n[[hooks.PreToolUse]]\nmatcher = \"Bash\"\n[[hooks.PreToolUse.hooks]]\ntype = \"command\"\ncommand = \"guard.sh\"\ntimeout = 5\n",
     )
     .unwrap();
-    let group = &config.hooks["PreToolUse"][0];
+    let group = &config.hooks.events["PreToolUse"][0];
+    assert!(!config.hooks.pass_keys);
+    let passing: Config = toml::from_str("[hooks]\npass_keys = true\n").unwrap();
+    assert!(passing.hooks.pass_keys && passing.hooks.events.is_empty());
     assert_eq!(group.matcher, "Bash");
     assert_eq!(group.hooks[0].command, "guard.sh");
     assert_eq!(group.hooks[0].timeout, Some(5));

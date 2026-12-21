@@ -57,7 +57,7 @@ Order:
 
 - `read` of `.env*`, `*.pem`, `*.key` and `id_*` files is refused. Your own `deny` rules are added on top.
 - Writing outside the project asks in every mode but `yolo`.
-- Variables ending in `_API_KEY`, `_TOKEN` or `_SECRET` are not passed to shell commands.
+- Variables ending in `_API_KEY`, `_TOKEN` or `_SECRET` are not passed to shell commands or hooks. Hooks and MCP servers also lose the key variables of the providers, built-in and from `api_key_env`. `[hooks] pass_keys = true` gives hooks everything back.
 - Shell commands run in a sandbox: see below.
 
 ## Answering a question

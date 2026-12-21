@@ -280,7 +280,7 @@ Claude Code workflows (`.js` in `.claude/workflows` and `~/.claude/workflows`) a
 
 ## Hooks
 
-wick runs hooks in the Claude Code format, so your scripts work unchanged: `SessionStart`, `UserPromptSubmit`, `PreToolUse`, `PostToolUse`, `PostToolUseFailure`, `Stop`. Write them under `[hooks]` in the config, or point at an existing file with `hook_files = ["~/.claude/settings.json"]`. Hooks from a project's own files are never run. Esc stops a hook that hangs.
+wick runs hooks in the Claude Code format, so your scripts work unchanged: `SessionStart`, `UserPromptSubmit`, `PreToolUse`, `PostToolUse`, `PostToolUseFailure`, `Stop`. Write them under `[hooks]` in the config, or point at an existing file with `hook_files = ["~/.claude/settings.json"]`. Hooks from a project's own files are never run. Esc stops a hook that hangs. Hooks don't see model keys: wick removes variables ending in `_API_KEY`, `_TOKEN` or `_SECRET` and the `api_key_env` of your providers from their environment. Set `pass_keys = true` under `[hooks]` if a hook needs them.
 
 ## Permissions
 

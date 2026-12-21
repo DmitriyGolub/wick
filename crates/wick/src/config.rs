@@ -24,7 +24,7 @@ pub struct Config {
     /// `command`, `timeout` (seconds) and `onFailure` (`continue` or `block`). wick runs
     /// `SessionStart`, `UserPromptSubmit`, `PreToolUse`, `PostToolUse`, `PostToolUseFailure` and
     /// `Stop`. Matchers see both names of a tool: `Bash` and `bash`, `Edit` and `edit`.
-    pub hooks: HookSettings,
+    pub hooks: HooksConfig,
     /// JSON settings files whose `hooks` key runs too, such as `~/.claude/settings.json`.
     /// Absolute or `~/` paths only: hooks run any command, so wick never reads a project's own
     /// `.claude/settings.json` or `.codex/hooks.json`, and a relative path here would trust every
@@ -54,6 +54,16 @@ pub struct Config {
     /// project". They live in the user config, so a repository cannot grant itself anything.
     pub projects: BTreeMap<String, ProjectConfig>,
     pub tools: ToolsConfig,
+}
+
+/// `[hooks]`: hook commands by event, and `pass_keys = true` to let them see the model keys,
+/// which wick takes out of their environment otherwise.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct HooksConfig {
+    pub pass_keys: bool,
+    #[serde(flatten)]
+    pub events: HookSettings,
 }
 
 /// `[tools]`: `plan = false` leaves out the `plan` tool, for the smallest models.

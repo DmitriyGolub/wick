@@ -37,6 +37,8 @@ pub struct HookRunner {
     groups: Vec<Group>,
     /// Set by Esc: running hooks are killed, as tools are.
     cancel: Arc<AtomicBool>,
+    /// Variables taken out of a hook's environment besides wick's keys; `None` passes them all.
+    hidden_environment: Option<Vec<String>>,
 }
 
 impl HookRunner {
@@ -59,7 +61,28 @@ impl HookRunner {
                 }
             }
         }
-        Ok(Self { groups, cancel })
+        Ok(Self {
+            groups,
+            cancel,
+            hidden_environment: Some(Vec::new()),
+        })
+    }
+
+    /// Also takes `names`, such as the key variables of configured providers, out of a hook's
+    /// environment.
+    #[must_use]
+    pub fn hiding(mut self, names: &[String]) -> Self {
+        if let Some(hidden) = &mut self.hidden_environment {
+            hidden.extend_from_slice(names);
+        }
+        self
+    }
+
+    /// `[hooks] pass_keys = true`: hooks see every variable wick sees, keys included.
+    #[must_use]
+    pub fn passing_keys(mut self) -> Self {
+        self.hidden_environment = None;
+        self
     }
 
     pub fn is_empty(&self) -> bool {
@@ -105,7 +128,10 @@ impl Hooks for HookRunner {
             let handles: Vec<_> = jobs
                 .iter()
                 .map(|(command, input)| {
-                    scope.spawn(|| run_one(command, input, name, session.cwd, &self.cancel))
+                    scope.spawn(|| {
+                        let hidden = self.hidden_environment.as_deref();
+                        run_one(command, input, name, session.cwd, &self.cancel, hidden)
+                    })
                 })
                 .collect();
             handles
@@ -127,9 +153,11 @@ fn run_one(
     event: &str,
     cwd: &Path,
     cancel: &AtomicBool,
+    hidden: Option<&[String]>,
 ) -> HookOutcome {
     let timeout = command.timeout.map_or(DEFAULT_TIMEOUT, Duration::from_secs);
-    let ran = process::run(&command.command, &input.to_string(), cwd, timeout, cancel);
+    let input = input.to_string();
+    let ran = process::run(&command.command, &input, cwd, timeout, cancel, hidden);
     let on_failure =
         command
             .on_failure

@@ -51,7 +51,10 @@ fn agent_files(root: &Path, home: Option<&Path>) -> Vec<PathBuf> {
 /// `/hooks`: every hook command by event, with the file it comes from.
 pub fn hooks(interface: &mut Interface) {
     let config = crate::config::load_or_default();
-    let mut sources = vec![(crate::paths::shown_config_file(), config.hooks.clone())];
+    let mut sources = vec![(
+        crate::paths::shown_config_file(),
+        config.hooks.events.clone(),
+    )];
     let home = crate::paths::home().unwrap_or_default();
     match config.hook_paths(&home) {
         Ok(paths) => {

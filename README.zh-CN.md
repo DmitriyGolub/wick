@@ -280,7 +280,7 @@ Claude Code 的工作流（`.claude/workflows` 和 `~/.claude/workflows` 中的 
 
 ## 钩子
 
-wick 运行 Claude Code 格式的钩子，现有脚本无需修改：`SessionStart`、`UserPromptSubmit`、`PreToolUse`、`PostToolUse`、`PostToolUseFailure`、`Stop`。可以写在配置的 `[hooks]` 里，或引用已有文件：`hook_files = ["~/.claude/settings.json"]`。项目自身文件里的钩子永远不会运行。卡住的钩子可以用 Esc 停止。
+wick 运行 Claude Code 格式的钩子，现有脚本无需修改：`SessionStart`、`UserPromptSubmit`、`PreToolUse`、`PostToolUse`、`PostToolUseFailure`、`Stop`。可以写在配置的 `[hooks]` 里，或引用已有文件：`hook_files = ["~/.claude/settings.json"]`。项目自身文件里的钩子永远不会运行。卡住的钩子可以用 Esc 停止。钩子看不到模型密钥：wick 会从它们的环境中去掉以 `_API_KEY`、`_TOKEN`、`_SECRET` 结尾的变量以及各提供商的 `api_key_env`。如果钩子需要密钥，在 `[hooks]` 下设置 `pass_keys = true`。
 
 ## 权限
 

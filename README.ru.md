@@ -280,7 +280,7 @@ Merge the findings above into one list, most important first.
 
 ## Хуки
 
-wick запускает хуки в формате Claude Code, ваши скрипты работают без правок: `SessionStart`, `UserPromptSubmit`, `PreToolUse`, `PostToolUse`, `PostToolUseFailure`, `Stop`. Их можно описать в `[hooks]` конфига или подключить готовый файл: `hook_files = ["~/.claude/settings.json"]`. Хуки из файлов самого проекта wick не запускает никогда. Esc останавливает зависший хук.
+wick запускает хуки в формате Claude Code, ваши скрипты работают без правок: `SessionStart`, `UserPromptSubmit`, `PreToolUse`, `PostToolUse`, `PostToolUseFailure`, `Stop`. Их можно описать в `[hooks]` конфига или подключить готовый файл: `hook_files = ["~/.claude/settings.json"]`. Хуки из файлов самого проекта wick не запускает никогда. Esc останавливает зависший хук. Ключей моделей хуки не видят: wick убирает из их окружения переменные на `_API_KEY`, `_TOKEN` и `_SECRET` и `api_key_env` ваших провайдеров. Если хуку ключ нужен, поставьте `pass_keys = true` в `[hooks]`.
 
 ## Разрешения
 

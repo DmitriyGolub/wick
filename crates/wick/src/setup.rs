@@ -228,11 +228,15 @@ fn context_window(
 pub fn hooks(config: &Config, cancel: &Arc<AtomicBool>) -> Result<HookState, String> {
     let home =
         std::env::var_os("HOME").map_or_else(std::path::PathBuf::new, std::path::PathBuf::from);
-    let mut sources = vec![config.hooks.clone()];
+    let mut sources = vec![config.hooks.events.clone()];
     for path in config.hook_paths(&home)? {
         sources.push(read_file(&path)?);
     }
-    let runner = HookRunner::new(&sources, Arc::clone(cancel))?;
+    let mut runner =
+        HookRunner::new(&sources, Arc::clone(cancel))?.hiding(&providers::key_variables(config));
+    if config.hooks.pass_keys {
+        runner = runner.passing_keys();
+    }
     Ok(if runner.is_empty() {
         HookState::default()
     } else {

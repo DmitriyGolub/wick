@@ -26,14 +26,24 @@ pub struct Ran {
     pub stderr: String,
 }
 
+/// Runs `command`; with `hidden` set, wick's keys and the variables named there are taken out
+/// of its environment.
 pub fn run(
     command: &str,
     input: &str,
     project: &Path,
     timeout: Duration,
     cancel: &AtomicBool,
+    hidden: Option<&[String]>,
 ) -> Ran {
-    let mut child = match shell(command, project).spawn() {
+    let mut shell = shell(command, project);
+    if let Some(hidden) = hidden {
+        wick_tools::remove_secrets(&mut shell);
+        for name in hidden {
+            shell.env_remove(name);
+        }
+    }
+    let mut child = match shell.spawn() {
         Ok(child) => child,
         Err(error) => return failed(format!("cannot start: {error}")),
     };

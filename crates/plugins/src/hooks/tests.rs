@@ -302,7 +302,27 @@ fn esc_kills_a_running_hook() {
         directory.path(),
         Duration::from_secs(60),
         &cancel,
+        None,
     );
     assert_eq!(ran.exit, Exit::Failed("stopped by the user".into()));
     assert!(started.elapsed() < Duration::from_secs(5));
+}
+
+#[test]
+fn hooks_lose_named_variables_unless_keys_are_passed() {
+    let folder = tempfile::tempdir().unwrap();
+    let stopped = AtomicBool::new(false);
+    let run = |hidden: Option<&[String]>| {
+        process::run(
+            "echo \"home=$HOME\"",
+            "",
+            folder.path(),
+            Duration::from_secs(5),
+            &stopped,
+            hidden,
+        )
+        .stdout
+    };
+    assert_eq!(run(Some(&["HOME".to_owned()])).trim(), "home=");
+    assert!(run(None).trim().len() > "home=".len());
 }
