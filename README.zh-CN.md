@@ -171,13 +171,13 @@ wick --json -p "…"                            # 以 JSON 输出回答、token�
 | Ctrl+Z | 挂起；`fg` 恢复 |
 | 按两次 Ctrl+C 或 Ctrl+D | 退出；wick 会打印 `wick -r ID` 以便继续 |
 
-会话中只要运行过子代理、workflow 步骤或后台命令，底栏下方就会出现一个面板：第一行是 `◼ main`，下面是其余各项。每行有状态标记（运行中转圈，`✓` 完成，`✗` 失败，`◼` 已停止，`!` 等待批准）、名称、当前在做什么（`Running cargo test`）、耗时、token 和费用。子代理的名称取自模型传给 `agent` 工具的 `name`，没有时取任务的前几个词；workflow 步骤用它的 `##` 标题。输入为空时按 Down 选中一行，Up 和 Down 移动，Enter 在输入框上方显示该代理自己的记录（`viewing explore · esc back to main`），`x` 只停止这一个，Esc 返回。子代理结束时，主记录里会多一行，例如 `✓ explore finished · 1m 12s · 57.1k tokens`。已结束的行在 15 分钟后、下一轮开始时移除。
+会话中只要运行过子代理、workflow 步骤或后台命令，底栏下方就会出现一个面板：第一行是 `◼ main`，下面是其余各项。每行有状态标记（运行中转圈，`✓` 完成，`✗` 失败，`◼` 已停止，`!` 等待批准）、名称、当前在做什么（`Running cargo test`）、耗时、token 和费用。子代理的名称取自模型传给 `agent` 工具的 `name`，没有时取任务的前几个词；workflow 步骤用它的 `##` 标题。输入为空时按 Down 选中一行，Up 和 Down 移动，Enter 在输入框上方显示该代理自己的记录（`viewing explore · esc back to main`），`x` 只停止这一个，连同它正在运行的命令，Esc 返回。子代理结束时，主记录里会多一行，例如 `✓ explore finished · 1m 12s · 57.1k tokens`。已结束的行在 15 分钟后、下一轮开始时移除。
 
 长段粘贴显示为 `[Pasted 43 lines]`，模型会收到完整内容。`cat log | wick -p "解释"` 会把管道里的文本附加到输入中。
 
 ## 屏幕上显示什么
 
-- 只查看不修改的调用（`read`、`grep`、`glob`，以及 `ls`、`cat`、`rg`、`git status` 这类命令）合并成一个块：`explored 7 calls · ctrl+o`，下面每类动作一行，如 `List ~/Downloads, /Applications`、`Read src/main.rs`。其他命令显示输出的前两行，失败时显示最后两行。Ctrl+O 查看全部输出。
+- 只查看不修改的调用（`read`、`grep`、`glob`，以及 `ls`、`cat`、`rg`、`git status` 这类命令）合并成一个块：`explored 7 calls · ctrl+o`，下面每类动作一行，如 `List ~/Downloads, /Applications`、`Read src/main.rs`、`Load skill my-text`。`echo`、`2>/dev/null` 这类重定向和管道末尾的 `head` 不单独占一行。其他命令显示输出的前两行，失败时显示最后两行。Ctrl+O 查看全部输出。
 - 一轮运行时，状态行每秒更新：时间、已生成的 token 和每秒 token 数，`Rooting… (1m 08s · ↓ 7.7k tokens · 41 tok/s · esc to stop)`。下面一行是正在运行的调用及其时间和输出行数，`bash  cargo test (12s · 340 lines)`，没有调用时显示提示。一轮结束的汇总行也带上速度。
 - 运行中输入的消息排在状态行下面，底色和提示相同，标注 `Queued · ↑ edits`。
 - 回答中的标题、粗体、斜体、删除线、引用、任务列表、分隔线和表格都会渲染。代码块和 diff 由内置的小型高亮器着色，支持 Rust、Python、JS/TS、Go、类 C 语言、shell、Ruby、Lua、SQL、JSON、TOML 和 YAML；原地修改的行里，改动的词用更亮的背景标出。链接、裸地址和存在的路径都可以点击。
