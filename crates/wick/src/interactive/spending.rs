@@ -8,7 +8,6 @@ use wick_wire::Usage;
 
 use super::Interface;
 use crate::pricing::{Price, Spend};
-use crate::render::thousands;
 use crate::spend::{self, Kind, Record, Totals};
 
 const WEEK_DAYS: u64 = 7;
@@ -185,11 +184,9 @@ pub fn usage_lines(interface: &Interface) -> Vec<String> {
         merge(by_kind.entry(*kind).or_default(), tally.totals);
     }
     for (model, tally) in &by_model {
-        let usage = tally.usage;
         lines.push(format!(
-            "model    {model} · {} in · {} out · {}",
-            thousands(usage.input + usage.cache_read),
-            thousands(usage.output),
+            "model    {model} · {} · {}",
+            crate::render::in_out(tally.usage),
             tally.totals.label()
         ));
     }

@@ -224,9 +224,8 @@ pub fn thought_line(painter: Painter, seconds: u64) -> String {
 pub fn finish_line(painter: Painter, usage: Usage, elapsed_ms: u64) -> String {
     let seconds = Duration::from_millis(elapsed_ms).as_secs();
     let text = format!(
-        "{} in · {} out · cache {:.0}% · {seconds}s",
-        thousands(usage.input + usage.cache_read),
-        thousands(usage.output),
+        "{} · cache {:.0}% · {seconds}s",
+        in_out(usage),
         usage.cache_hit_rate() * 100.0
     );
     format!(
@@ -268,6 +267,15 @@ pub fn tool_verb(name: &str) -> Option<&'static str> {
         _ => return None,
     };
     Some(verb)
+}
+
+/// `57.1k in · 1.2k out`: what went in, the cache included, and what came out.
+pub fn in_out(usage: Usage) -> String {
+    format!(
+        "{} in · {} out",
+        thousands(usage.input + usage.cache_read),
+        thousands(usage.output)
+    )
 }
 
 pub fn thousands(count: u64) -> String {

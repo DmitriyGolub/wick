@@ -39,9 +39,8 @@ pub fn status(interface: &mut Interface) {
             context_line(interface.meter.context, interface.model.window)
         ),
         format!(
-            "tokens   {} in · {} out · cache {:.0}%",
-            render::thousands(interface.meter.usage.input + interface.meter.usage.cache_read),
-            render::thousands(interface.meter.usage.output),
+            "tokens   {} · cache {:.0}%",
+            render::in_out(interface.meter.usage),
             interface.meter.usage.cache_hit_rate() * 100.0,
         ),
         format!("cost     {}", cost_line(interface)),

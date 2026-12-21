@@ -276,11 +276,7 @@ pub fn usage(interface: &mut Interface) {
         },
     );
     let lines = [
-        format!(
-            "tokens   {} in · {} out",
-            thousands(usage.input + usage.cache_read),
-            thousands(usage.output)
-        ),
+        format!("tokens   {}", crate::render::in_out(usage)),
         format!(
             "cache    {:.0}% of input read from the cache",
             usage.cache_hit_rate() * 100.0
