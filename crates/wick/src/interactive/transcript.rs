@@ -31,6 +31,7 @@ impl Interface {
             }
             AgentEvent::Stream(StreamEvent::Usage(usage)) => {
                 self.meter.usage.add(usage);
+                self.meter.reported = true;
                 self.meter.spend.add(&usage, self.meter.price);
                 self.turn.tokens += usage.output;
                 self.turn.streamed_characters = 0;
@@ -264,6 +265,11 @@ impl Interface {
             }
         }
         session.save_checkpoints();
+        if !self.meter.reported {
+            let context = session.agent.context_tokens();
+            self.meter.context = context;
+            self.meter.estimated_tokens += context;
+        }
         self.session = Some(session);
         self.end_review();
         if self
@@ -271,13 +277,14 @@ impl Interface {
             .started
             .is_some_and(|started| started.elapsed() >= super::terminal::NOTIFY_AFTER)
         {
-            super::terminal::notify("wick: the turn is done");
+            super::terminal::notify(&super::settings::done_note(self));
         }
         self.turn.started = None;
         self.approval = None;
         self.hints.subagent = false;
         if matches!(end, TurnEnd::Answered { .. }) {
             self.hints.plan_offer = self.modes.current == "plan";
+            super::compaction::warn_when_filling(self);
             super::compaction::relieve_context(self);
         }
     }

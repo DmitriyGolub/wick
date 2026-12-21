@@ -5,6 +5,7 @@ use serde::Deserialize;
 use wick_plugins::hooks::settings::HookSettings;
 use wick_tools::{Backend, Sandbox, SandboxMode, SearchSettings, WebSettings};
 
+pub mod edit;
 mod media;
 
 pub use media::{ImageConfig, MediaChoice, MediaConfig, MediaOptions};
@@ -47,12 +48,26 @@ pub struct Config {
     /// `[statusline] command = "~/.config/wick/statusline.sh"`: a command whose output replaces
     /// the footer. It reads Claude Code's status line JSON on stdin; `"off"` keeps the footer.
     pub statusline: StatusLineConfig,
+    pub interface: InterfaceConfig,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(default)]
 pub struct StatusLineConfig {
     pub command: Option<String>,
+    /// What wick's own footer shows, in order: `model`, `context`, `tokens`, `cache`, `cost`,
+    /// `time`, `mode`, `branch` and `cwd`.
+    pub items: Option<Vec<String>>,
+}
+
+/// `[interface]`: how the interface looks and when it calls for attention.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct InterfaceConfig {
+    /// `auto`, `dark`, `light`, `ansi`, `dark-colorblind` or `light-colorblind`.
+    pub theme: Option<String>,
+    /// `auto`, `osc9`, `osc777`, `bel` or `off`.
+    pub notify: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]

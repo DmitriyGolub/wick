@@ -185,6 +185,9 @@ impl Interface {
                 "/resume" => super::sessions::open_list(self),
                 "/mode" => self.open_fixed("/mode", MODES),
                 "/effort" => self.open_fixed("/effort", EFFORTS),
+                "/statusline" => super::statusline::open_list(self),
+                "/config" => super::settings::open_list(self),
+                "/theme" => super::settings::open_theme_list(self),
                 _ => {}
             }
         }
