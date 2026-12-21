@@ -80,6 +80,13 @@ impl Interface {
         }
     }
 
+    /// The plan stays unexecuted and the mode stays plan; a line says how to leave it.
+    fn keep_planning(&mut self) {
+        self.hints.plan_offer = false;
+        self.say("kept planning · type to refine the plan, Shift+Tab or /plan leaves plan mode");
+        self.finished.push(String::new());
+    }
+
     fn plan_offered(&self) -> bool {
         self.hints.plan_offer && self.editor.is_empty() && self.turn.started.is_none()
     }
@@ -124,9 +131,9 @@ impl Interface {
             KeyCode::Down => self.hints.plan_choice = (self.hints.plan_choice + 1) % count,
             KeyCode::Enter if key.modifiers.is_empty() => match mode {
                 Some(mode) => self.carry_out_plan(mode, None),
-                None => self.hints.plan_offer = false,
+                None => self.keep_planning(),
             },
-            KeyCode::Esc => self.hints.plan_offer = false,
+            KeyCode::Esc => self.keep_planning(),
             KeyCode::Char('g') if control => {
                 if let Some(plan) = self.last_answer()
                     && let Some(edited) = super::external::edit_text(self, &plan)
