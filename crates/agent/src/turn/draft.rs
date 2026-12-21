@@ -5,6 +5,7 @@ use std::time::Duration;
 use wick_wire::{ContentBlock, Message, Role, StopReason, StreamEvent, Usage, WireError};
 
 use super::Host;
+use super::loops::RepeatedLines;
 use super::parallel::Speculation;
 use crate::bus::AgentEvent;
 
@@ -25,6 +26,8 @@ pub struct Draft {
     pub calls: Vec<PendingCall>,
     pub usage: Usage,
     pub stop: StopReason,
+    /// The line the reply kept saying; the reply was cut there.
+    pub repeating: Option<String>,
 }
 
 impl Draft {
@@ -67,15 +70,22 @@ impl Draft {
 
 /// Gathers one reply. Stopping does not wait for the server: while it is still reading the
 /// prompt nothing arrives, so `cancel` is checked between short waits. Calls cut off by a stop
-/// are dropped, since they would have no results.
+/// are dropped, since they would have no results. A reply that says one line `repeated_lines`
+/// times is cut there: dropping `events` ends the request.
 pub fn collect(
     events: &Receiver<StreamEvent>,
     host: &mut dyn Host,
     cancel: &AtomicBool,
     mut early: Option<&mut Speculation>,
+    repeated_lines: usize,
 ) -> Result<Draft, WireError> {
     let mut draft = Draft::default();
+    let mut lines = RepeatedLines::new(repeated_lines);
     loop {
+        if draft.repeating.is_some() {
+            draft.calls.clear();
+            break;
+        }
         if cancel.load(Ordering::Relaxed) {
             draft.stop = StopReason::Cancelled;
             break;
@@ -86,8 +96,14 @@ pub fn collect(
             Err(RecvTimeoutError::Disconnected) => break,
         };
         match &event {
-            StreamEvent::TextDelta(text) => draft.text.push_str(text),
-            StreamEvent::ThinkingDelta(text) => draft.thinking.push_str(text),
+            StreamEvent::TextDelta(text) => {
+                draft.text.push_str(text);
+                draft.repeating = lines.feed(text);
+            }
+            StreamEvent::ThinkingDelta(text) => {
+                draft.thinking.push_str(text);
+                draft.repeating = lines.feed(text);
+            }
             StreamEvent::ToolCallStart { id, name } => draft.calls.push(PendingCall {
                 id: id.clone(),
                 name: name.clone(),

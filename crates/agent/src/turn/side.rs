@@ -21,6 +21,7 @@ pub struct SideQuestion {
     endpoint: Endpoint,
     body: Value,
     cancel: Arc<AtomicBool>,
+    repeated_lines: usize,
 }
 
 impl Agent {
@@ -33,6 +34,7 @@ impl Agent {
             endpoint: self.target.endpoint.clone(),
             body: self.request(&messages, &self.tools),
             cancel,
+            repeated_lines: self.loops.repeated_lines,
         }
     }
 }
@@ -57,7 +59,7 @@ impl SideQuestion {
         let events = self
             .client
             .stream_chat(&self.endpoint, self.body, Arc::clone(&self.cancel));
-        let draft = draft::collect(&events, &mut Quiet, &self.cancel, None)?;
+        let draft = draft::collect(&events, &mut Quiet, &self.cancel, None, self.repeated_lines)?;
         if draft.stop == StopReason::Cancelled {
             return Err(WireError::Permanent {
                 message: "the side question was stopped".into(),

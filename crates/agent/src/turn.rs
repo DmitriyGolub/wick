@@ -4,6 +4,7 @@ pub mod compact;
 mod draft;
 pub mod fold;
 mod hooked;
+pub mod loops;
 mod parallel;
 mod room;
 mod send;
@@ -27,6 +28,7 @@ use crate::session::SessionLog;
 
 pub use budget::ContextBudget;
 use draft::Draft;
+use loops::{LoopGuard, LoopLimits, Verdict};
 pub use summary::{summary, summary_in};
 
 const MAX_STEPS: usize = 200;
@@ -117,6 +119,10 @@ pub enum TurnEnd {
     Cancelled,
     Failed(WireError),
     StepLimit,
+    /// The turn went round in circles and went on after a warning; the reason says how.
+    Looping {
+        reason: String,
+    },
     /// A hook blocked the prompt or ended the turn; the reason is for the user.
     Blocked {
         reason: String,
@@ -144,6 +150,8 @@ pub struct Agent {
     pub cache: CacheDoctor,
     /// The model's window and when to free room in it.
     pub budget: ContextBudget,
+    /// When a turn counts as going round in circles.
+    pub loops: LoopLimits,
 }
 
 impl Agent {
@@ -189,6 +197,7 @@ impl Agent {
     fn steps(&mut self, host: &mut dyn Host, turn_usage: &mut Usage) -> TurnEnd {
         let mut nudges = 0;
         let mut continued = 0;
+        let mut guard = LoopGuard::new(self.loops);
         for _ in 0..MAX_STEPS {
             let (draft, early) = match self.reply_within_budget(host) {
                 Ok(reply) => reply,
@@ -197,6 +206,18 @@ impl Agent {
             self.record_reply(&draft, turn_usage);
             if draft.stop == StopReason::Cancelled {
                 return TurnEnd::Cancelled;
+            }
+            if let Some(line) = &draft.repeating {
+                match guard.repeated_line(line) {
+                    Verdict::Stop(reason) => return TurnEnd::Looping { reason },
+                    Verdict::Warn(pattern) => {
+                        host.event(AgentEvent::Notice(format!("loop: {pattern}")));
+                        let note = loops::note_for_model(&pattern);
+                        self.remember(Message::user_text(note), None);
+                        continue;
+                    }
+                    Verdict::Fine => {}
+                }
             }
             if draft.calls.is_empty() {
                 let feedback = if draft.text.trim().is_empty() && nudges < MAX_NUDGES {
@@ -212,7 +233,7 @@ impl Agent {
                 continue;
             }
             continued = 0;
-            if let Some(end) = self.run_calls(host, &draft, early) {
+            if let Some(end) = self.run_calls(host, &draft, early, &mut guard) {
                 return end;
             }
         }
@@ -236,14 +257,23 @@ impl Agent {
         host: &mut dyn Host,
         draft: &Draft,
         early: Option<parallel::Speculation>,
+        guard: &mut LoopGuard,
     ) -> Option<TurnEnd> {
         let early = early.map(parallel::Speculation::into_started);
         let cut = draft.stop == StopReason::MaxTokens;
-        let results = calls::run_all(self, host, &draft.calls, cut, early.unwrap_or_default());
+        let mut results = calls::run_all(self, host, &draft.calls, cut, early.unwrap_or_default());
+        let verdict = guard.after_calls(&draft.calls, &results);
+        if let Verdict::Warn(pattern) = &verdict {
+            host.event(AgentEvent::Notice(format!("loop: {pattern}")));
+            loops::add_note(&mut results, &loops::note_for_model(pattern));
+        }
         self.remember(results, None);
         self.show_hook_notices(host);
         if self.cancel.load(Ordering::Relaxed) {
             return Some(TurnEnd::Cancelled);
+        }
+        if let Verdict::Stop(reason) = verdict {
+            return Some(TurnEnd::Looping { reason });
         }
         self.hooks
             .stopped

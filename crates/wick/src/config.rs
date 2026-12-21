@@ -306,10 +306,28 @@ pub struct LimitConfig {
     pub turn_requests: Option<u64>,
     /// A turn stops once it cost this many dollars, when the price is known.
     pub turn_dollars: Option<f64>,
+    /// Loop detection, 0 turns a check off: the same call with the same arguments and result
+    /// this many times,
+    pub loop_repeated_calls: usize,
+    /// this many steps in a row that change no file and bring no new output,
+    pub loop_idle_steps: usize,
+    /// or one line of a reply said this many times. The model is warned once, then the turn ends.
+    pub loop_repeated_lines: usize,
+}
+
+impl LimitConfig {
+    pub fn loops(&self) -> wick_agent::LoopLimits {
+        wick_agent::LoopLimits {
+            repeated_calls: self.loop_repeated_calls,
+            idle_steps: self.loop_idle_steps,
+            repeated_lines: self.loop_repeated_lines,
+        }
+    }
 }
 
 impl Default for LimitConfig {
     fn default() -> Self {
+        let loops = wick_agent::LoopLimits::default();
         Self {
             stream_idle_secs: 120,
             stream_idle_local_secs: 600,
@@ -320,6 +338,9 @@ impl Default for LimitConfig {
             parallel_requests: None,
             turn_requests: None,
             turn_dollars: None,
+            loop_repeated_calls: loops.repeated_calls,
+            loop_idle_steps: loops.idle_steps,
+            loop_repeated_lines: loops.repeated_lines,
         }
     }
 }

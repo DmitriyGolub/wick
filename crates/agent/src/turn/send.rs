@@ -101,7 +101,14 @@ impl Agent {
                 body.clone(),
                 Arc::clone(&self.cancel),
             );
-            match draft::collect(&events, host, &self.cancel, early.as_deref_mut()) {
+            let repeated_lines = self.loops.repeated_lines;
+            match draft::collect(
+                &events,
+                host,
+                &self.cancel,
+                early.as_deref_mut(),
+                repeated_lines,
+            ) {
                 Err(WireError::Transient {
                     message,
                     retry_after_ms,

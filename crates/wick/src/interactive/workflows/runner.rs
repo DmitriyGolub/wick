@@ -159,6 +159,7 @@ fn step_agent(parent: &Agent, config: &crate::config::Config, cancel: Arc<Atomic
         subagent: true,
         cache: wick_agent::cache::CacheDoctor::default(),
         budget: wick_agent::ContextBudget::new(parent.budget.window, parent.budget.compact_at),
+        loops: parent.loops,
     }
 }
 
@@ -175,6 +176,7 @@ fn run_step(mut agent: Agent, mut host: StepHost, name: String, task: &str) -> (
         TurnEnd::Answered { text } => Ok(clip(&text)),
         TurnEnd::Cancelled => Err("stopped".to_owned()),
         TurnEnd::StepLimit => Err("stopped after too many steps".to_owned()),
+        TurnEnd::Looping { reason } => Err(format!("went round in circles: {reason}")),
         TurnEnd::Blocked { reason } => Err(format!("a hook stopped it: {reason}")),
         TurnEnd::Failed(
             wick_wire::WireError::Permanent { message, .. }

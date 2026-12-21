@@ -112,6 +112,7 @@ fn new_agent(
         subagent: false,
         cache: wick_agent::cache::CacheDoctor::default(),
         budget: wick_agent::ContextBudget::new(window, config.limits.compact_at),
+        loops: config.limits.loops(),
         root,
         history: Vec::new(),
         session: Some(session),

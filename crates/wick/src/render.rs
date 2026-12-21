@@ -281,6 +281,9 @@ pub fn turn_failure(end: &TurnEnd, hint: impl Fn(&str) -> String) -> Option<Stri
     match end {
         TurnEnd::Answered { .. } | TurnEnd::Cancelled => None,
         TurnEnd::StepLimit => Some("stopped after too many steps".to_owned()),
+        TurnEnd::Looping { reason } => Some(format!(
+            "stopped: the model went round in circles ({reason}); say what to try instead"
+        )),
         TurnEnd::Blocked { reason } => Some(format!("blocked by a hook: {reason}")),
         TurnEnd::Failed(WireError::Permanent {
             message,

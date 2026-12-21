@@ -91,6 +91,7 @@ pub(super) fn agent(address: String, mode: Mode) -> Agent {
         subagent: false,
         cache: crate::cache::CacheDoctor::default(),
         budget: crate::ContextBudget::default(),
+        loops: crate::LoopLimits::default(),
         history: vec![],
         session: None,
         cancel: Arc::new(AtomicBool::new(false)),

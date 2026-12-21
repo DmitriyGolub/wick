@@ -128,3 +128,42 @@ fn a_context_overflow_folds_older_turns_and_sends_again() {
         "third"
     );
 }
+
+#[test]
+fn a_call_repeated_with_the_same_result_is_named_then_ends_the_turn() {
+    let call = tool_call_reply("bash", r#"{"command":"npm run build"}"#);
+    let (address, server) = fake_model(vec![call.clone(), call.clone(), call.clone(), call]);
+    let mut agent = agent(address, Mode::Yolo);
+    let end = agent.run_turn("make the build pass", &mut host());
+    let TurnEnd::Looping { reason } = end else {
+        panic!("the turn did not stop: {end:?}");
+    };
+    assert!(reason.contains("`bash` call"), "{reason}");
+    let requests = server.join().unwrap();
+    assert_eq!(requests.len(), 4);
+    let warned = requests[3]["messages"].as_array().unwrap().last().unwrap()["content"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert!(warned.contains("[wick: the same `bash` call"), "{warned}");
+}
+
+#[test]
+fn a_reply_stuck_on_one_line_is_cut_and_the_model_told() {
+    let line = "I will now check the build output once more.\n";
+    let (address, server) = fake_model(vec![text_reply(&line.repeat(40)), text_reply("Done.")]);
+    let mut agent = agent(address, Mode::Yolo);
+    let end = agent.run_turn("fix it", &mut host());
+    assert_eq!(
+        end,
+        TurnEnd::Answered {
+            text: "Done.".into()
+        }
+    );
+    let requests = server.join().unwrap();
+    let last = requests[1]["messages"].as_array().unwrap().last().unwrap()["content"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert!(last.contains("said the line \"I will now check"), "{last}");
+}

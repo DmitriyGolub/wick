@@ -159,6 +159,7 @@ impl Agent {
             subagent: true,
             cache: crate::cache::CacheDoctor::default(),
             budget: crate::ContextBudget::new(self.budget.window, self.budget.compact_at),
+            loops: self.loops,
         }
     }
 
@@ -271,6 +272,9 @@ fn reply_for(end: TurnEnd) -> (ToolReply, SubagentEnding) {
             SubagentEnding::Stopped,
         ),
         TurnEnd::StepLimit => failed("the subagent stopped after too many steps".into()),
+        TurnEnd::Looping { reason } => {
+            failed(format!("the subagent went round in circles: {reason}"))
+        }
         TurnEnd::Blocked { reason } => failed(format!("a hook stopped the subagent: {reason}")),
         TurnEnd::Failed(
             wick_wire::WireError::Permanent { message, .. }
