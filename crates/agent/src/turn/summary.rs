@@ -50,6 +50,9 @@ pub fn summary(tool: &str, arguments: &Value) -> String {
     if tool == "plan" {
         return plan_summary(arguments);
     }
+    if matches!(tool, "grep" | "glob") {
+        return searched(arguments);
+    }
     let key = match tool {
         "web_search" => "query",
         "grep" | "glob" => "pattern",
@@ -59,6 +62,15 @@ pub fn summary(tool: &str, arguments: &Value) -> String {
         _ => "path",
     };
     arguments[key].as_str().unwrap_or_default().to_owned()
+}
+
+/// The pattern, and the folder it is looked for in when the call names one: `*.rs in src`.
+fn searched(arguments: &Value) -> String {
+    let pattern = arguments["pattern"].as_str().unwrap_or_default();
+    match arguments["path"].as_str() {
+        Some(path) if !path.is_empty() && path != "." => format!("{pattern} in {path}"),
+        _ => pattern.to_owned(),
+    }
 }
 
 /// `2/5 done · run the tests`: how far the plan is and the step that runs now.
@@ -107,6 +119,16 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+
+    #[test]
+    fn a_search_names_its_folder() {
+        assert_eq!(summary("glob", &json!({"pattern": "*.rs"})), "*.rs");
+        assert_eq!(
+            summary("grep", &json!({"pattern": "todo", "path": "src"})),
+            "todo in src"
+        );
+        assert_eq!(summary("glob", &json!({"pattern": "*", "path": "."})), "*");
+    }
 
     #[test]
     fn marks_commands_that_leave_the_sandbox() {
