@@ -10,12 +10,15 @@ use super::Interface;
 use crate::render::{ANSWER_MARK, THOUGHT_MARK};
 
 const DEFAULT_PAGER: &str = "less -R";
+/// What `less` shows on its last line, so it is clear how to get back.
+const LESS_PROMPT: &str = "-Pwick transcript · ↑↓ space scroll · / search · q back to wick";
 const CALL_MARK: &str = "●";
 
 /// The text for the pager and the line each tool call starts on, counted from 1.
 pub struct Transcript {
     pub text: String,
     pub calls: Vec<(usize, String)>,
+    width: usize,
 }
 
 /// How a call is named in the transcript, so a cut output can be found in it again.
@@ -37,7 +40,8 @@ pub fn open(interface: &mut Interface) {
         .as_deref()
         .and_then(wick_agent::session::read_name)
         .unwrap_or_else(|| "wick conversation".to_owned());
-    let transcript = build(&title, &session.agent.history, &interface.root);
+    let width = super::screen::terminal_width().saturating_sub(1).max(20);
+    let transcript = build(&title, &session.agent.history, &interface.root, width);
     let start = interface.hints.last_cut.take().and_then(|cut| {
         transcript
             .calls
@@ -77,17 +81,19 @@ fn with_start(pager: &str, line: Option<usize>) -> String {
     if program != "less" && !program.ends_with("/less") {
         return pager.to_owned();
     }
+    let prompt = format!("'{LESS_PROMPT}'");
     match line {
-        Some(line) => format!("{pager} +{line}g"),
-        None => format!("{pager} +G"),
+        Some(line) => format!("{pager} {prompt} +{line}g"),
+        None => format!("{pager} {prompt} +G"),
     }
 }
 
 /// The conversation as plain text: each call with its full output under it.
-pub fn build(title: &str, history: &[Message], root: &Path) -> Transcript {
+pub fn build(title: &str, history: &[Message], root: &Path, width: usize) -> Transcript {
     let mut transcript = Transcript {
         text: format!("{title}\n"),
         calls: Vec::new(),
+        width,
     };
     let mut pending: Vec<(String, String)> = Vec::new();
     for message in history {
@@ -142,7 +148,20 @@ impl Transcript {
         self.text.push('\n');
         for (index, line) in text.lines().enumerate() {
             let lead = if index == 0 { mark } else { " " };
-            self.text.push_str(format!("{lead} {line}").trim_end());
+            self.wrapped(&format!("{lead} "), "  ", line);
+        }
+    }
+
+    /// One line cut at word ends to the width, its later rows under the first one's text.
+    fn wrapped(&mut self, lead: &str, hanging: &str, line: &str) {
+        if line.is_empty() {
+            self.text.push('\n');
+            return;
+        }
+        let room = self.width.saturating_sub(hanging.chars().count()).max(10);
+        for (index, row) in crate::markdown::wrap_plain(line, room).iter().enumerate() {
+            let prefix = if index == 0 { lead } else { hanging };
+            self.text.push_str(format!("{prefix}{row}").trim_end());
             self.text.push('\n');
         }
     }
@@ -153,8 +172,7 @@ impl Transcript {
         self.text.push_str(title);
         self.text.push('\n');
         for line in output.trim_end().lines() {
-            self.text.push_str(format!("  │ {line}").trim_end());
-            self.text.push('\n');
+            self.wrapped("  │ ", "  │ ", line);
         }
     }
 }
@@ -208,7 +226,7 @@ mod tests {
                 }],
             },
         ];
-        let transcript = build("auth", &history, Path::new("/work"));
+        let transcript = build("auth", &history, Path::new("/work"), 80);
         let lines: Vec<&str> = transcript.text.lines().collect();
         assert_eq!(&lines[..6], ["auth", "", "› list it", "", "∴ use ls", ""]);
         assert_eq!(transcript.calls, [(7, "● bash  ls".to_owned())]);
@@ -218,8 +236,15 @@ mod tests {
 
     #[test]
     fn only_less_is_told_where_to_start() {
-        assert_eq!(with_start("less -R", Some(12)), "less -R +12g");
-        assert_eq!(with_start("/usr/bin/less", None), "/usr/bin/less +G");
+        let prompt = format!("'{LESS_PROMPT}'");
+        assert_eq!(
+            with_start("less -R", Some(12)),
+            format!("less -R {prompt} +12g")
+        );
+        assert_eq!(
+            with_start("/usr/bin/less", None),
+            format!("/usr/bin/less {prompt} +G")
+        );
         assert_eq!(
             with_start("bat --paging=always", Some(3)),
             "bat --paging=always"
