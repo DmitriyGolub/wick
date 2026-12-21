@@ -23,6 +23,8 @@ pub struct PrintHost {
     at_line_start: bool,
     in_answer: bool,
     held_newlines: usize,
+    /// `[limits] turn_requests`, when it is set.
+    pub limit: Option<super::limit::RequestLimit>,
 }
 
 impl PrintHost {
@@ -36,6 +38,7 @@ impl PrintHost {
             at_line_start: true,
             in_answer: false,
             held_newlines: 0,
+            limit: None,
         }
     }
 
@@ -90,6 +93,10 @@ impl PrintHost {
 
 impl Host for PrintHost {
     fn event(&mut self, event: AgentEvent) {
+        if let (AgentEvent::Stream(StreamEvent::Usage(_)), Some(limit)) = (&event, &mut self.limit)
+        {
+            limit.answered();
+        }
         if self.quiet {
             return;
         }

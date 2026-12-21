@@ -1,6 +1,7 @@
 //! `wick -p`: one task, the answer printed, an exit code that says how it went.
 
 mod host;
+mod limit;
 
 use std::io::{IsTerminal, Read, Write};
 use std::process::ExitCode;
@@ -107,14 +108,18 @@ pub fn print_mode(options: &Options) -> ExitCode {
     media::wait_chosen(&tools.media);
     media::offer_tools(&mut agent, &tools.media);
     crate::mcp::offer_tools(&mut agent, &mcp.servers);
+    let turn_requests = crate::config::load_or_default().limits.turn_requests;
     let mut host = PrintHost::new(tools, mcp.servers.clone(), options.json);
+    host.limit =
+        turn_requests.map(|most| limit::RequestLimit::new(most, Arc::clone(&agent.cancel)));
     let end = agent.run_turn_with(message, &mut host);
     mcp.servers.shutdown();
     host.tools.jobs.kill_all();
     wick_tools::stop_all();
     let mut spend = Spend::default();
     spend.add(&agent.usage, price.join().ok().flatten());
-    report(&end, &agent, options.json, spend)
+    let stopped = host.limit.and_then(|limit| limit.reason);
+    report(&end, &agent, options.json, spend, stopped)
 }
 
 /// The prompt with the plan note, the skill it starts and the piped text.
@@ -270,9 +275,16 @@ fn watch_termination(json: bool) {
 #[cfg(not(unix))]
 fn watch_termination(_json: bool) {}
 
-fn report(end: &TurnEnd, agent: &Agent, json: bool, spend: Spend) -> ExitCode {
+fn report(
+    end: &TurnEnd,
+    agent: &Agent,
+    json: bool,
+    spend: Spend,
+    stopped: Option<String>,
+) -> ExitCode {
     let (code, answer, error) = match end {
         TurnEnd::Answered { text } => (0, text.clone(), None),
+        TurnEnd::Cancelled if stopped.is_some() => (EXIT_ERROR, String::new(), stopped),
         TurnEnd::Cancelled => (EXIT_CANCELLED, String::new(), Some("cancelled".to_owned())),
         _ => (
             EXIT_ERROR,
