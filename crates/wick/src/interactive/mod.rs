@@ -12,6 +12,7 @@ mod host;
 mod keys;
 mod mode;
 mod models;
+mod phone;
 mod preview;
 mod remote;
 mod replay;
@@ -255,7 +256,8 @@ impl Interface {
                 reply,
             } => {
                 self.end_answer();
-                self.tell_phone(|remote| remote.ask(&tool, &summary));
+                let question = remote::question(&tool, &summary, &preview);
+                self.tell_phone(|remote| remote.ask(&question));
                 terminal::notify(&format!("wick: {tool} is waiting for approval"));
                 self.approval = Some(Approval {
                     reply,

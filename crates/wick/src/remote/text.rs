@@ -1,8 +1,10 @@
-//! Text for a chat: HTML escaping, pieces under the message limit and one-line tool summaries.
+//! Text for a chat: HTML escaping, pieces under the message limit, one-line tool summaries and
+//! what the agent is doing in words.
 
 /// Telegram's limit for one message, in UTF-16 units after entities are parsed.
 pub const MESSAGE_LIMIT: usize = 4096;
 const SUMMARY_CHARS: usize = 80;
+const PHASE_CHARS: usize = 48;
 
 /// `text` safe inside Telegram HTML: only `&`, `<` and `>` need entities outside a tag.
 pub fn escape(text: &str) -> String {
@@ -24,7 +26,7 @@ pub fn split(text: &str, limit: usize) -> Vec<String> {
     let mut pieces = Vec::new();
     let mut rest = text.trim_end();
     while !rest.trim().is_empty() {
-        let (end, next) = cut(rest, limit);
+        let (end, next) = cut_point(rest, limit);
         pieces.push(rest[..end].to_owned());
         rest = &rest[next..];
     }
@@ -32,7 +34,7 @@ pub fn split(text: &str, limit: usize) -> Vec<String> {
 }
 
 /// Where the first piece ends and where the rest starts.
-fn cut(text: &str, limit: usize) -> (usize, usize) {
+fn cut_point(text: &str, limit: usize) -> (usize, usize) {
     let mut units = 0;
     let mut end = text.len();
     for (index, character) in text.char_indices() {
@@ -56,20 +58,48 @@ fn cut(text: &str, limit: usize) -> (usize, usize) {
     }
 }
 
-/// `✓ bash cargo test`: what ran, on one short line.
-pub fn tool_line(name: &str, summary: &str, is_error: bool) -> String {
-    let mark = if is_error { "✗" } else { "✓" };
-    format!("{mark} {}", call_line(name, summary))
-}
-
 /// `bash cargo test`: a tool and what it is called with, on one short line.
 pub fn call_line(name: &str, summary: &str) -> String {
-    let flat = summary.split_whitespace().collect::<Vec<_>>().join(" ");
-    let mut short: String = flat.chars().take(SUMMARY_CHARS).collect();
-    if flat.chars().count() > SUMMARY_CHARS {
-        short.push('…');
+    format!("{name} {}", cut(summary, SUMMARY_CHARS))
+        .trim_end()
+        .to_owned()
+}
+
+/// `running cargo test`, `editing src/main.rs`: a tool call as what the agent does now.
+pub fn phase(name: &str, summary: &str) -> String {
+    let what = cut(summary, PHASE_CHARS);
+    let doing = match name {
+        "bash" => format!("running {what}"),
+        "edit" => format!("editing {what}"),
+        "write" => format!("writing {what}"),
+        "read" | "ls" => format!("reading {what}"),
+        "grep" | "glob" => format!("searching {what}"),
+        "web_fetch" => format!("fetching {what}"),
+        "web_search" => format!("searching the web for {what}"),
+        "agent" => format!("a subagent works on {what}"),
+        _ => format!("running {name} {what}"),
+    };
+    doing.trim_end().to_owned()
+}
+
+/// `34s`, `1m 12s`, `1h 3m`.
+pub fn duration(seconds: u64) -> String {
+    match seconds {
+        0..60 => format!("{seconds}s"),
+        60..3600 => format!("{}m {}s", seconds / 60, seconds % 60),
+        _ => format!("{}h {}m", seconds / 3600, seconds % 3600 / 60),
     }
-    format!("{name} {short}").trim_end().to_owned()
+}
+
+/// `text` on one line, at most `most` characters with `…` when it was longer.
+pub fn cut(text: &str, most: usize) -> String {
+    let flat = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    if flat.chars().count() <= most {
+        return flat;
+    }
+    let mut short: String = flat.chars().take(most.saturating_sub(1)).collect();
+    short.push('…');
+    short
 }
 
 #[cfg(test)]
@@ -104,10 +134,23 @@ mod tests {
     }
 
     #[test]
-    fn a_tool_line_stays_on_one_short_line() {
-        assert_eq!(tool_line("bash", "cargo test", false), "✓ bash cargo test");
-        assert_eq!(tool_line("read", "", true), "✗ read");
-        let long = tool_line("bash", &"x ".repeat(100), false);
+    fn a_call_line_stays_on_one_short_line() {
+        assert_eq!(call_line("bash", "cargo test"), "bash cargo test");
+        assert_eq!(call_line("read", ""), "read");
+        let long = call_line("bash", &"x ".repeat(100));
         assert!(long.ends_with('…') && long.chars().count() < 100);
+    }
+
+    #[test]
+    fn a_call_reads_as_what_the_agent_does() {
+        assert_eq!(
+            phase("bash", "cargo  test\n--all"),
+            "running cargo test --all"
+        );
+        assert_eq!(phase("edit", "src/main.rs"), "editing src/main.rs");
+        assert_eq!(phase("mcp__docs__find", ""), "running mcp__docs__find");
+        assert_eq!(duration(72), "1m 12s");
+        assert_eq!(duration(3720), "1h 2m");
+        assert_eq!(cut("abcdef", 4), "abc…");
     }
 }

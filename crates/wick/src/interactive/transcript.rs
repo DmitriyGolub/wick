@@ -35,10 +35,11 @@ impl Interface {
                 self.turn.tokens += usage.output;
                 self.turn.streamed_characters = 0;
                 self.meter.context = usage.input + usage.cache_read + usage.output;
+                self.phone_usage();
             }
             AgentEvent::ToolStart { name, summary, .. } => {
                 self.end_answer();
-                self.tell_phone(crate::remote::Remote::tool_started);
+                self.tell_phone(|remote| remote.tool_started(&name, &summary));
                 self.separate(Block::Work);
                 if let Ok(mut progress) = self.services.progress.lock() {
                     progress.clear();

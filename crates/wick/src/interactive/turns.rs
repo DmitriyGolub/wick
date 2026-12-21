@@ -63,6 +63,7 @@ impl Interface {
         session.agent.sees_images = self.model.sees_images != Some(false);
         self.turn.history_before = session.agent.history.len();
         prompt.clone_into(&mut self.turn.last_prompt);
+        self.phone_turn_started(prompt);
         self.turn.cancel.store(false, Ordering::Relaxed);
         self.turn.started = Some(Instant::now());
         self.turn.count += 1;

@@ -76,6 +76,11 @@ pub fn open_list(interface: &mut Interface) {
     ask_providers(interface, None);
 }
 
+/// Asks the providers for the list the phone shows as buttons.
+pub fn ask_for_phone(interface: &Interface) {
+    ask_providers(interface, None);
+}
+
 /// Asks every reachable provider for its models in the background; `filter` picks or prints,
 /// without it the answer fills the list under the input.
 fn ask_providers(interface: &Interface, filter: Option<String>) {
@@ -306,6 +311,14 @@ fn list_choices(listings: &[Listing], current: &str) -> Vec<Choice> {
 /// Shows what the providers answered, or switches to the one model it named.
 pub fn answered(interface: &mut Interface, found: Found) {
     if let Some(listed) = found.listed {
+        let names = listed
+            .iter()
+            .map(|choice| choice.name.clone())
+            .filter(|name| !name.is_empty())
+            .collect();
+        if super::phone::models_listed(interface, names) {
+            return;
+        }
         let typed_nothing = interface.editor.text().trim_end() == "/model";
         if let Some(arguments) = interface.completion.arguments.as_mut()
             && arguments.command == "/model"
@@ -331,7 +344,7 @@ pub fn answered(interface: &mut Interface, found: Found) {
 }
 
 /// Switches to `provider/model`; a provider wick has no settings for keeps the current server.
-fn switch(interface: &mut Interface, name: &str) {
+pub fn switch(interface: &mut Interface, name: &str) {
     let Some(session) = interface.session.as_mut() else {
         interface.say("wait for the turn to end");
         return;

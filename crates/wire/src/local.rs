@@ -179,14 +179,27 @@ impl Client {
     /// The JSON answer to a POST with a JSON body, whatever its status, for APIs such as
     /// Telegram's that explain errors in the body.
     pub fn post_json(&self, url: &str, body: &Value, timeout: Duration) -> Result<Value, String> {
+        let text = body.to_string();
+        self.post_bytes(url, "application/json", text.as_bytes(), timeout)
+    }
+
+    /// The JSON answer to a POST of `body` as `content_type`, such as a multipart form with a
+    /// file, whatever its status.
+    pub fn post_bytes(
+        &self,
+        url: &str,
+        content_type: &str,
+        body: &[u8],
+        timeout: Duration,
+    ) -> Result<Value, String> {
         let mut response = self
             .agent()
             .post(url)
             .config()
             .timeout_global(Some(timeout))
             .build()
-            .header("content-type", "application/json")
-            .send(body.to_string())
+            .header("content-type", content_type)
+            .send(body)
             .map_err(|error| error.to_string())?;
         let text = response
             .body_mut()

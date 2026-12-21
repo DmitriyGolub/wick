@@ -1,28 +1,22 @@
-//! `/remote`: the conversation reached from a phone through a Telegram bot. Text from the paired
-//! chat becomes a prompt, `/stop`, `/status` and `/mode` work as in the terminal, and questions
-//! can be answered on either side; the first answer wins.
-
-use wick_agent::bus::Answer;
+//! `/remote`: the conversation reached from a phone through a Telegram bot. The paired chat is
+//! saved, so `/remote` later, here or in another folder, reconnects to it without a new code;
+//! `/remote unpair` or `/unpair` in the chat forgets it.
 
 use super::Interface;
 use super::host::Message;
+use super::preview::{Body, Preview};
 use crate::auth;
-use crate::remote::{Choice, Incoming, PAIRING_TIME, POLL_SECONDS, Remote, Settings};
+use crate::diff::{Kind, Row};
+use crate::remote::{Incoming, PAIRING_TIME, POLL_SECONDS, Question, Remote, Settings};
 
-const PHONE_MODES: [&str; 3] = ["ask", "auto-edit", "plan"];
-const PHONE_HELP: &str = "Text me a task and wick starts it, or queues it while a turn runs.
-/stop stops the turn (Esc)
-/status shows model, mode and what runs
-/mode [ask|auto-edit|plan] shows or switches the mode
-Questions come with Yes, Always and No buttons.";
-
-/// `/remote`, `/remote on` or `/remote off`.
+/// `/remote`, `/remote on`, `/remote off` or `/remote unpair`.
 pub fn command(interface: &mut Interface, argument: Option<&str>) {
     match argument {
         None | Some("on") => start(interface),
         Some("off") => stop(interface),
+        Some("unpair") => unpair(interface),
         Some(other) => interface.say(&format!(
-            "unknown /remote {other}; /remote starts it, /remote off stops it"
+            "unknown /remote {other}; /remote starts it, /remote off stops it, /remote unpair forgets the chat"
         )),
     }
 }
@@ -58,10 +52,23 @@ pub fn start(interface: &mut Interface) {
 fn stop(interface: &mut Interface) {
     match interface.services.remote.take() {
         Some(remote) => {
-            remote.say("wick stopped remote control");
-            interface.say("remote off");
+            remote.say("wick stopped remote control; /remote in wick connects this chat again");
+            interface.say("remote off; the chat stays paired, /remote unpair forgets it");
         }
         None => interface.say("remote is off; /remote starts it"),
+    }
+}
+
+/// Forgets the paired chat and stops remote control; the next `/remote` makes a new code.
+pub fn unpair(interface: &mut Interface) {
+    if let Some(remote) = interface.services.remote.take() {
+        remote.say("unpaired: this chat no longer drives wick");
+    }
+    match auth::forget(auth::TELEGRAM_CHAT) {
+        Ok(()) => interface.say("remote off; the chat is forgotten, /remote pairs a new one"),
+        Err(error) => interface.say(&format!(
+            "remote off, but the chat is not forgotten: {error}"
+        )),
     }
 }
 
@@ -72,13 +79,15 @@ pub fn close(interface: &mut Interface) {
     }
 }
 
-/// `remote: telegram @bot` for the footer while remote control is on.
+/// The footer's line while remote control is on: connecting, waiting for the code, or paired.
 pub fn footer_text(interface: &Interface) -> Option<String> {
     let remote = interface.services.remote.as_ref()?;
-    let bot = remote.bot.as_deref().unwrap_or("…");
+    let Some(bot) = remote.bot.as_deref() else {
+        return Some("remote: connecting to Telegram…".to_owned());
+    };
     Some(match &remote.code {
-        Some(code) => format!("remote: telegram {bot} · /pair {code}"),
-        None => format!("remote: telegram {bot}"),
+        Some(code) => format!("remote: send /pair {code} to {bot}"),
+        None => format!("remote: {bot} · paired"),
     })
 }
 
@@ -94,13 +103,13 @@ pub fn handle(interface: &mut Interface, incoming: Incoming) {
             interface.say(&format!("remote off: {message}"));
         }
         Incoming::Notice(text) => interface.say(&format!("remote: {text}")),
-        Incoming::Prompt(text) => prompt(interface, &text),
-        Incoming::Command { name, argument } => phone_command(interface, &name, &argument),
-        Incoming::Button {
-            approval,
-            choice,
-            query,
-        } => button(interface, approval, choice, query),
+        Incoming::Prompt { text, message } => prompt(interface, &text, message),
+        Incoming::Command {
+            name,
+            argument,
+            message,
+        } => super::phone::command(interface, &name, &argument, message),
+        Incoming::Button { press, query } => super::phone::button(interface, press, query),
     }
 }
 
@@ -119,7 +128,9 @@ fn started(interface: &mut Interface, bot: &str) {
             "remote: send /pair {code} to {bot} in Telegram within {} minutes",
             PAIRING_TIME.as_secs() / 60
         )),
-        None => interface.say(&format!("remote: telegram {bot}, paired chat")),
+        None => interface.say(&format!(
+            "remote: {bot}, the chat paired before; /remote unpair forgets it"
+        )),
     }
 }
 
@@ -128,7 +139,8 @@ fn paired(interface: &mut Interface, chat: i64) {
     interface.tell_phone(|remote| {
         remote.paired(chat);
         remote.say(&format!(
-            "paired: this chat now drives wick in {folder}\n\n{PHONE_HELP}"
+            "paired: this chat now drives wick in {folder}. It stays paired: /remote in any wick on this computer connects here again.\n\n{}",
+            super::phone::HELP
         ));
     });
     if let Err(error) = auth::save(auth::TELEGRAM_CHAT, &chat.to_string()) {
@@ -137,103 +149,60 @@ fn paired(interface: &mut Interface, chat: i64) {
     interface.say("remote: paired with a Telegram chat");
 }
 
-fn prompt(interface: &mut Interface, text: &str) {
-    if interface.session.is_none() || interface.confirm.is_some() {
+fn prompt(interface: &mut Interface, text: &str, message: i64) {
+    let queued = interface.session.is_none() || interface.confirm.is_some();
+    interface.tell_phone(|remote| remote.prompt_received(text, message, queued));
+    if queued {
         interface.queued.push(text.to_owned());
-        interface.reply("queued; it starts when the turn ends");
         return;
     }
     interface.start(text);
 }
 
-fn phone_command(interface: &mut Interface, name: &str, argument: &str) {
-    match name {
-        "/stop" if interface.turn.started.is_some() => {
-            interface.interrupt();
-            interface.say("stopped from the phone");
-            interface.reply("stopping");
-        }
-        "/stop" => interface.reply("nothing runs"),
-        "/status" => {
-            let status = status(interface);
-            interface.reply(&status);
-        }
-        "/mode" => mode(interface, argument),
-        "/start" | "/help" => interface.reply(PHONE_HELP),
-        _ => interface.reply("unknown command; /help lists them"),
-    }
-}
-
-fn mode(interface: &mut Interface, wanted: &str) {
-    if wanted.is_empty() {
-        let text = format!(
-            "mode: {} · /mode ask, auto-edit or plan",
-            interface.modes.current
-        );
-        interface.reply(&text);
-        return;
-    }
-    if !PHONE_MODES.contains(&wanted) {
-        interface.reply("the phone can switch to ask, auto-edit or plan");
-        return;
-    }
-    if interface.session.is_none() {
-        interface.reply("wait for the turn to end");
-        return;
-    }
-    interface.set_mode(wanted.to_owned());
-    let text = format!("mode is now {}", interface.modes.current);
-    interface.reply(&text);
-}
-
-fn button(interface: &mut Interface, approval: u64, choice: Choice, query: String) {
-    let waiting = interface
-        .services
-        .remote
-        .as_ref()
-        .and_then(|remote| remote.pending);
-    if interface.approval.is_none() || waiting != Some(approval) {
-        if let Some(remote) = &interface.services.remote {
-            remote.answer_button(query, "already answered");
-        }
-        return;
-    }
-    let (answer, word) = match choice {
-        Choice::Yes => (Answer::Yes, "yes"),
-        Choice::Always => (Answer::Always, "always"),
-        Choice::No => (
-            Answer::No {
-                reason: String::new(),
-            },
-            "no",
-        ),
-    };
-    interface.say(&format!("answered from the phone: {word}"));
-    interface.answer_from(answer, Some(query));
-}
-
-fn status(interface: &Interface) -> String {
-    let doing = if interface.approval.is_some() {
-        "waiting for an answer".to_owned()
-    } else if let Some((tool, _)) = &interface.turn.running_tool {
-        format!("running {tool}")
-    } else if interface.turn.started.is_some() {
-        "working".to_owned()
-    } else {
-        "idle".to_owned()
-    };
-    let context = interface.meter.context_label(interface.model.window);
-    format!(
-        "folder  {}\nmodel   {}\nmode    {}\nnow     {doing}\nqueued  {}\ncontext {context}",
-        folder(interface),
-        interface.model.name,
-        interface.modes.current,
-        interface.queued.len()
-    )
-}
-
-fn folder(interface: &Interface) -> String {
+pub fn folder(interface: &Interface) -> String {
     interface.root.display().to_string()
+}
+
+/// The question for the phone: the call, and the diff or the command it would run.
+pub fn question(tool: &str, summary: &str, preview: &Preview) -> Question {
+    let call = crate::remote::call_line(tool, summary);
+    let text = match &preview.body {
+        Body::Diff(rows) => Some(diff_text(rows)),
+        Body::Whole(text) if !call.contains(text.as_str()) => Some(text.clone()),
+        Body::Note(text) => Some(text.clone()),
+        Body::Nothing | Body::Whole(_) => None,
+    };
+    let file_name = if matches!(preview.body, Body::Diff(_)) {
+        format!("{tool}.diff")
+    } else {
+        format!("{tool}.txt")
+    };
+    Question {
+        title: preview.question.to_owned(),
+        call,
+        preview: text,
+        file_name,
+        always: !preview.unsandboxed,
+    }
+}
+
+/// A diff as plain lines for a phone: `-`, `+` or a space, then the line.
+fn diff_text(rows: &[Row]) -> String {
+    let lines: Vec<String> = rows
+        .iter()
+        .map(|row| match row {
+            Row::Line { kind, text, .. } => {
+                let sign = match kind {
+                    Kind::Context => ' ',
+                    Kind::Removed => '-',
+                    Kind::Added => '+',
+                };
+                format!("{sign}{}", text.replace('\t', "    "))
+            }
+            Row::Gap => "⋮".to_owned(),
+        })
+        .collect();
+    lines.join("\n")
 }
 
 impl Interface {
@@ -244,7 +213,35 @@ impl Interface {
         }
     }
 
-    fn reply(&mut self, text: &str) {
+    pub(super) fn reply(&mut self, text: &str) {
         self.tell_phone(|remote| remote.say(text));
+    }
+
+    /// A turn starts: the phone's status message begins, and the cost so far is noted.
+    pub(super) fn phone_turn_started(&mut self, prompt: &str) {
+        let spent = self.meter.spend.dollars;
+        self.tell_phone(|remote| {
+            remote.spent_before = spent;
+            remote.turn_started(prompt);
+        });
+    }
+
+    /// Tokens, context and the turn's cost for the phone's status message.
+    pub(super) fn phone_usage(&mut self) {
+        let Some(spent_before) = self
+            .services
+            .remote
+            .as_ref()
+            .map(|remote| remote.spent_before)
+        else {
+            return;
+        };
+        let spend = crate::pricing::Spend {
+            dollars: (self.meter.spend.dollars - spent_before).max(0.0),
+            ..self.meter.spend
+        };
+        let context = self.meter.context_label(self.model.window);
+        let tokens = self.turn.tokens;
+        self.tell_phone(|remote| remote.usage(tokens, context, spend.label()));
     }
 }
