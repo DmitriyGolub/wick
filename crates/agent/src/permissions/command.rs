@@ -46,6 +46,42 @@ pub(super) fn split_command(command: &str) -> Option<Vec<String>> {
     (!parts.is_empty()).then_some(parts)
 }
 
+/// The words of one simple command as the shell passes them: quotes removed, a backslash
+/// keeping the next character outside single quotes.
+pub fn shell_words(command: &str) -> Vec<String> {
+    let mut words = Vec::new();
+    let mut current: Option<String> = None;
+    let mut quote: Option<char> = None;
+    let mut escaped = false;
+    for character in command.chars() {
+        let word = current.get_or_insert_with(String::new);
+        if escaped {
+            let keeps_backslash =
+                quote == Some('"') && !matches!(character, '"' | '\\' | '$' | '`');
+            if keeps_backslash {
+                word.push('\\');
+            }
+            word.push(character);
+            escaped = false;
+            continue;
+        }
+        match (quote, character) {
+            (Some(open), _) if character == open => quote = None,
+            (Some('\''), _) => word.push(character),
+            (_, '\\') => escaped = true,
+            (None, '\'' | '"') => quote = Some(character),
+            (None, _) if character.is_whitespace() => {
+                if let Some(done) = current.take().filter(|done| !done.is_empty()) {
+                    words.push(done);
+                }
+            }
+            _ => word.push(character),
+        }
+    }
+    words.extend(current.filter(|word| !word.is_empty()));
+    words
+}
+
 /// A command that only reads: on the list, with no flag that writes or runs something, and no
 /// secret file among its words.
 pub(super) fn is_read_only(command: &str) -> bool {
@@ -103,7 +139,21 @@ pub(crate) fn is_secret_path(word: &str) -> bool {
 
 #[cfg(test)]
 mod split_tests {
-    use super::{is_read_only, split_command};
+    use super::{is_read_only, shell_words, split_command};
+
+    #[test]
+    fn shell_words_drop_quotes_and_keep_escaped_characters() {
+        assert_eq!(
+            shell_words(r#"grep -rn "Alt+O\|KeyCode::Char('o')" crates/"#),
+            ["grep", "-rn", r"Alt+O\|KeyCode::Char('o')", "crates/"]
+        );
+        assert_eq!(
+            shell_words(r"ls my\ files 'a b'"),
+            ["ls", "my files", "a b"]
+        );
+        assert_eq!(shell_words(r#"echo "say \"hi\"""#), ["echo", r#"say "hi""#]);
+        assert_eq!(shell_words("   "), Vec::<String>::new());
+    }
 
     #[test]
     fn quoted_pipes_and_angle_brackets_stay_in_one_command() {

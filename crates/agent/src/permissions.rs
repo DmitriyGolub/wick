@@ -15,6 +15,7 @@ use std::path::Path;
 use serde_json::Value;
 
 pub(crate) use command::is_secret_path;
+pub use command::shell_words;
 use command::{is_read_only, split_command};
 pub use grants::{Listed, Source, always_rule, always_rules};
 pub use lists::{Addition, Additions, CommandLists, Entry, ListedCommands, configure, lists};
@@ -27,6 +28,12 @@ pub enum Mode {
     Ask,
     AutoEdit,
     Yolo,
+}
+
+/// The simple commands of a shell line, split at `|`, `;` and `&` outside quotes, without the
+/// redirections that only hide output; `None` when the line can't be split safely.
+pub fn command_parts(command: &str) -> Option<Vec<String>> {
+    split_command(command)
 }
 
 /// A shell command made only of commands that read, with `cd` between them allowed: what the

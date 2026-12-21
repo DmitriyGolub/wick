@@ -47,40 +47,41 @@ pub fn steps(name: &str, summary: &str) -> Option<Vec<Step>> {
 const SILENT: [&str; 5] = ["cd", "echo", "printf", "true", ":"];
 /// Programs that read a file when one is named and the pipe before them otherwise.
 const FILTERS: [&str; 6] = ["cat", "head", "tail", "wc", "sort", "uniq"];
+/// Options of `grep` and `rg` whose value is the next word, not a pattern or a path.
+const SEARCH_VALUES: [&str; 13] = [
+    "-e",
+    "-f",
+    "-A",
+    "-B",
+    "-C",
+    "-m",
+    "-g",
+    "-t",
+    "--include",
+    "--exclude",
+    "--exclude-dir",
+    "--glob",
+    "--type",
+];
 
-/// A step for each part of a command that looks at something: `cd`, `echo`, redirections to
-/// `/dev/null` and filters of a pipe left out.
+/// A step for each part of a command that looks at something: `cd`, `echo`, redirections and
+/// filters of a pipe left out. The parts and words are split as the permission check splits
+/// them, so quotes and escapes never show.
 fn command_steps(command: &str) -> Vec<Step> {
-    without_redirections(command)
-        .split(['|', ';', '&'])
-        .filter_map(command_step)
+    wick_agent::permissions::command_parts(command)
+        .unwrap_or_default()
+        .iter()
+        .filter_map(|part| command_step(part))
         .collect()
 }
 
-/// `command` without `2>&1`, `2>/dev/null` and the like, which only say where output goes.
-fn without_redirections(command: &str) -> String {
-    let mut kept: Vec<&str> = Vec::new();
-    let mut skip_next = false;
-    for word in command.split_whitespace() {
-        if std::mem::take(&mut skip_next) && word == "/dev/null" {
-            continue;
-        }
-        let target = word.trim_start_matches(|character: char| character.is_ascii_digit());
-        let target = target.strip_prefix('&').unwrap_or(target);
-        match target
-            .strip_prefix('>')
-            .map(|rest| rest.trim_start_matches('>'))
-        {
-            Some("") => skip_next = true,
-            Some(rest) if rest == "/dev/null" || rest.starts_with('&') => {}
-            _ => kept.push(word),
-        }
-    }
-    kept.join(" ")
-}
-
 fn command_step(part: &str) -> Option<Step> {
-    let words: Vec<&str> = part.split_whitespace().collect();
+    let words: Vec<String> = wick_agent::permissions::shell_words(part)
+        .into_iter()
+        .map(|word| word.trim_start_matches('<').to_owned())
+        .filter(|word| !word.is_empty())
+        .collect();
+    let words: Vec<&str> = words.iter().map(String::as_str).collect();
     let program = *words.first()?;
     if SILENT.contains(&program) || (FILTERS.contains(&program) && !names_a_file(&words)) {
         return None;
@@ -88,8 +89,8 @@ fn command_step(part: &str) -> Option<Step> {
     let operands: Vec<&str> = words
         .iter()
         .skip(1)
+        .copied()
         .filter(|word| !word.starts_with('-'))
-        .map(|word| word.trim_matches(['\'', '"']))
         .collect();
     let joined = |default: &str| {
         if operands.is_empty() {
@@ -100,16 +101,61 @@ fn command_step(part: &str) -> Option<Step> {
     };
     let (verb, target) = match program {
         "ls" => ("List", joined(".")),
-        "find" => ("Find", joined(".")),
+        "find" => ("Find", found(&words[1..])),
         "cat" | "head" | "tail" => ("Read", joined("input")),
-        "rg" | "grep" => match operands.as_slice() {
-            [pattern] => ("Search", (*pattern).to_owned()),
-            [pattern, rest @ ..] => ("Search", format!("{pattern} in {}", rest.join(" "))),
-            [] => ("Search", part.to_owned()),
-        },
-        _ => ("Run", part.to_owned()),
+        "rg" | "grep" => ("Search", searched(&words[1..])),
+        _ => ("Run", words.join(" ")),
     };
     Some(Step { verb, target })
+}
+
+/// What `find` looked for and where: `*.rs in src`, or the folders alone.
+fn found(words: &[&str]) -> String {
+    let folders: Vec<&str> = words
+        .iter()
+        .copied()
+        .take_while(|word| !word.starts_with('-'))
+        .collect();
+    let folders = if folders.is_empty() {
+        ".".to_owned()
+    } else {
+        folders.join(", ")
+    };
+    let name = words
+        .windows(2)
+        .find(|pair| matches!(pair[0], "-name" | "-iname" | "-path"))
+        .map(|pair| pair[1]);
+    match name {
+        Some(name) => format!("{name} in {folders}"),
+        None => folders,
+    }
+}
+
+/// The pattern once, in quotes, and where it was looked for: `"a|b" in src`.
+fn searched(words: &[&str]) -> String {
+    let mut pattern = None;
+    let mut places = Vec::new();
+    let mut value_of = None;
+    for word in words {
+        if let Some(option) = value_of.take() {
+            if option == "-e" {
+                pattern.get_or_insert(*word);
+            }
+        } else if SEARCH_VALUES.contains(word) {
+            value_of = Some(*word);
+        } else if !word.starts_with('-') {
+            match pattern {
+                None => pattern = Some(*word),
+                Some(_) => places.push(*word),
+            }
+        }
+    }
+    let pattern = format!("\"{}\"", pattern.unwrap_or_default().replace("\\|", "|"));
+    if places.is_empty() {
+        pattern
+    } else {
+        format!("{pattern} in {}", places.join(", "))
+    }
 }
 
 /// Whether a filter such as `head -n 5 notes.txt` names a file; the number after `-n` does not
@@ -238,11 +284,11 @@ mod tests {
         );
         assert_eq!(
             shown("bash", "cd /tmp && ls | grep -i arial").unwrap(),
-            ["List .", "Search arial"]
+            ["List .", "Search \"arial\""]
         );
         assert_eq!(
             shown("bash", "rg -n todo src").unwrap(),
-            ["Search todo in src"]
+            ["Search \"todo\" in src"]
         );
         assert_eq!(shown("bash", "git status").unwrap(), ["Run git status"]);
         assert_eq!(
@@ -255,12 +301,48 @@ mod tests {
         );
         assert_eq!(
             shown("bash", "rg -n todo src 2>&1 | head -20").unwrap(),
-            ["Search todo in src"]
+            ["Search \"todo\" in src"]
         );
         assert_eq!(shown("glob", "*").unwrap(), ["Find * in ."]);
         assert_eq!(shown("glob", "*.rs in src").unwrap(), ["Find *.rs in src"]);
         assert_eq!(shown("skill", "my-text").unwrap(), ["Load skill my-text"]);
         assert_eq!(shown("read", "src/main.rs").unwrap(), ["Read src/main.rs"]);
+    }
+
+    #[test]
+    fn quoted_patterns_and_hidden_errors_read_cleanly() {
+        assert_eq!(
+            shown(
+                "bash",
+                r#"ls -la ~/.config/ghostty/ 2>/dev/null; grep -n "link\|mouse\|click" ~/.config/x 2>/dev/null"#
+            )
+            .unwrap(),
+            ["List ~/.config/ghostty/", "Search \"link|mouse|click\" in ~/.config/x"]
+        );
+        assert_eq!(
+            shown(
+                "bash",
+                r#"grep -rn "Alt+O\|KeyCode::Char('o')" crates/ 2>/dev/null"#
+            )
+            .unwrap(),
+            ["Search \"Alt+O|KeyCode::Char('o')\" in crates/"]
+        );
+        assert_eq!(
+            shown(
+                "bash",
+                r#"grep -rn -i "cmd+click\|cmd-click" docs --include=*.md"#
+            )
+            .unwrap(),
+            ["Search \"cmd+click|cmd-click\" in docs"]
+        );
+        assert_eq!(
+            shown("bash", "find src -name '*.rs' -type f").unwrap(),
+            ["Find *.rs in src"]
+        );
+        assert_eq!(
+            shown("bash", "rg -g '*.toml' -e version .").unwrap(),
+            ["Search \"version\" in ."]
+        );
     }
 
     #[test]
