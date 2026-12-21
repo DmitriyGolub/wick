@@ -15,6 +15,8 @@ const DIFF_STEM: &str = "│ ";
 /// Rows the box, the question and the answers take around a diff.
 const ROWS_AROUND: usize = 16;
 const MOST_DIFF_LINES: usize = 20;
+/// Rows a dialog leaves to other things: its two borders, the mode under it and one spare.
+const BOX_ROWS_OUTSIDE: usize = 4;
 
 /// One answer in the list.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -60,6 +62,17 @@ pub fn label(choice: Choice, preview: &Preview) -> String {
     }
 }
 
+/// The answer in a few words, for a terminal too short for the whole list.
+fn short_label(choice: Choice) -> &'static str {
+    match choice {
+        Choice::Yes => "Yes",
+        Choice::Always => "Yes, this session",
+        Choice::InProject => "Yes, always in this project",
+        Choice::AutoEdit => "Yes, and auto-edit",
+        Choice::No => "No, and say why",
+    }
+}
+
 /// What a rule covers in words: `bash(npm run *)` as `` `npm run *` ``, `edit(src/a.rs)` as
 /// "edits to src/a.rs", `web_fetch(domain:docs.rs)` as "docs.rs".
 fn scope_of(rules: &str) -> String {
@@ -92,33 +105,95 @@ pub fn dialog(interface: &Interface, approval: &Approval) -> (Vec<String>, usize
     let painter = interface.painter;
     let width = terminal_width().saturating_sub(1).max(24);
     let inner = width - 5;
-    let mut body = call_lines(interface, approval, inner);
-    body.push(String::new());
-    let mut selected_row = body.len();
+    let call = call_lines(interface, approval, inner);
+    let mut question = Question::default();
     if approval.asking_reason {
-        let question = "Why not? Type it below; Enter sends it to the model · Esc stops the turn";
-        let wrapped = joined_parts(&question.split(" · ").collect::<Vec<_>>(), inner);
-        body.extend(wrapped.iter().map(|line| painter.paint(Color::Amber, line)));
+        let reason = "Why not? Type it below; Enter sends it to the model · Esc stops the turn";
+        let wrapped = joined_parts(&reason.split(" · ").collect::<Vec<_>>(), inner);
+        question.heading = wrapped
+            .iter()
+            .map(|line| painter.paint(Color::Amber, line))
+            .collect();
     } else {
-        body.push(painter.bold(None, "Do you want to proceed?"));
+        question.heading = vec![painter.bold(None, "Do you want to proceed?")];
         let list = choices(&approval.tool, &approval.preview, &interface.modes.current);
         let selected = approval.selected.min(list.len().saturating_sub(1));
+        let rows: usize = list
+            .iter()
+            .map(|choice| numbered(1, &label(*choice, &approval.preview), inner).len())
+            .sum();
+        let short = rows + 3 > terminal_height().saturating_sub(BOX_ROWS_OUTSIDE);
         for (index, choice) in list.iter().enumerate() {
             if index == selected {
-                selected_row = body.len();
+                question.selected = question.choices.len();
             }
-            let text = label(*choice, &approval.preview);
-            for line in numbered(index + 1, &text, inner) {
-                body.push(row(painter, &line, index == selected));
+            let text = if short {
+                short_label(*choice).to_owned()
+            } else {
+                label(*choice, &approval.preview)
+            };
+            for (part, line) in numbered(index + 1, &text, inner).iter().enumerate() {
+                question
+                    .choices
+                    .push(row(painter, line, index == selected, part == 0));
             }
         }
-        body.push(String::new());
         let count = format!("↑↓ Enter or 1-{}", list.len());
         let keys = joined_parts(&[&count, "y a p n", "Esc: no, and stop the turn"], inner);
-        body.extend(keys.iter().map(|line| painter.paint(Color::Dim, line)));
+        question.keys = keys
+            .iter()
+            .map(|line| painter.paint(Color::Dim, line))
+            .collect();
     }
+    let room = terminal_height().saturating_sub(BOX_ROWS_OUTSIDE);
+    let (body, selected_row) = question.under(painter, call, room);
     let lines = boxed(painter, &approval.preview.title, &body, width);
     (lines, selected_row + 1)
+}
+
+/// The question part of the dialog; `selected` is the first row of the chosen answer.
+#[derive(Default)]
+struct Question {
+    heading: Vec<String>,
+    choices: Vec<String>,
+    selected: usize,
+    keys: Vec<String>,
+}
+
+impl Question {
+    /// `call` and the question in at most `room` rows, and the row of the chosen answer. On a
+    /// short terminal the blank lines go first, then the call is cut, then the key hint.
+    fn under(self, painter: Painter, mut call: Vec<String>, room: usize) -> (Vec<String>, usize) {
+        let answers = self.heading.len() + self.choices.len();
+        let spaced = call.len() + answers + self.keys.len() + 2 <= room;
+        let gaps = if spaced { 2 } else { 0 };
+        let keys = if answers + gaps + 1 + self.keys.len() <= room {
+            self.keys
+        } else {
+            Vec::new()
+        };
+        let call_room = room.saturating_sub(answers + gaps + keys.len()).max(1);
+        if call.len() > call_room && call_room == 1 {
+            call.truncate(1);
+        } else if call.len() > call_room {
+            let left_out = call.len() + 1 - call_room;
+            call.truncate(call_room - 1);
+            let more = format!("… {left_out} more lines");
+            call.push(painter.paint(Color::Dim, &more));
+        }
+        let mut body = call;
+        if spaced {
+            body.push(String::new());
+        }
+        let selected_row = body.len() + self.heading.len() + self.selected;
+        body.extend(self.heading);
+        body.extend(self.choices);
+        if spaced && !keys.is_empty() {
+            body.push(String::new());
+        }
+        body.extend(keys);
+        (body, selected_row)
+    }
 }
 
 /// What the call would do: the command once, the file and its diff, the page or the prompt;
@@ -197,10 +272,11 @@ fn boxed(painter: Painter, title: &str, body: &[String], width: usize) -> Vec<St
 /// `line` cut to `inner` columns; a cut that only drops padding, as a diff row has, leaves no `…`.
 fn fit_in_box(line: &str, inner: usize) -> String {
     let fitted = super::screen::fit(line, inner);
-    let overflow_is_blank = visible_text(line)
-        .chars()
-        .skip(inner.saturating_sub(1))
-        .all(char::is_whitespace);
+    let overflow_is_blank = super::screen::visible_width(line) >= inner
+        && visible_text(line)
+            .chars()
+            .skip(inner.saturating_sub(1))
+            .all(char::is_whitespace);
     match fitted.rfind('…') {
         Some(at) if overflow_is_blank => {
             format!("{} {}", &fitted[..at], &fitted[at + '…'.len_utf8()..])
@@ -257,15 +333,16 @@ fn joined_parts(parts: &[&str], inner: usize) -> Vec<String> {
     lines
 }
 
-fn row(painter: Painter, text: &str, selected: bool) -> String {
-    if selected {
-        format!(
+/// A row of an answer: the chosen one bold, with the pointer on its first row only.
+fn row(painter: Painter, text: &str, selected: bool, first: bool) -> String {
+    match (selected, first) {
+        (true, true) => format!(
             "{} {}",
             painter.paint(Color::Leaf, "❯"),
             painter.bold(Some(Color::Leaf), text)
-        )
-    } else {
-        format!("  {text}")
+        ),
+        (true, false) => format!("  {}", painter.bold(Some(Color::Leaf), text)),
+        (false, _) => format!("  {text}"),
     }
 }
 
@@ -445,10 +522,32 @@ mod tests {
     }
 
     #[test]
+    fn a_short_terminal_cuts_the_call_and_keeps_the_answers() {
+        let painter = Painter::plain();
+        let question = || Question {
+            heading: vec!["proceed?".into()],
+            choices: vec!["1. Yes".into(), "2. No".into()],
+            selected: 1,
+            keys: vec!["keys".into()],
+        };
+        let call: Vec<String> = (1..=6).map(|line| format!("line {line}")).collect();
+        let (body, selected) = question().under(painter, call.clone(), 20);
+        assert_eq!(body.len(), 6 + 2 + 3 + 1);
+        assert_eq!(body[selected], "2. No");
+        let (body, selected) = question().under(painter, call.clone(), 7);
+        assert_eq!(body.len(), 7);
+        assert_eq!(body[..3], ["line 1", "line 2", "… 4 more lines"]);
+        assert_eq!(body[selected], "2. No");
+        let (body, _) = question().under(painter, call, 4);
+        assert_eq!(body, ["line 1", "proceed?", "1. Yes", "2. No"]);
+    }
+
+    #[test]
     fn padding_cut_at_the_border_leaves_no_ellipsis() {
         assert_eq!(fit_in_box("ab      ", 4), "ab  \x1b[0m");
         assert_eq!(fit_in_box("abcdef", 4), "abc…\x1b[0m");
         assert_eq!(visible_text("\x1b[1;31mred\x1b[0m"), "red");
+        assert_eq!(fit_in_box("… 5 more", 20), "… 5 more\x1b[0m");
     }
 
     #[test]
