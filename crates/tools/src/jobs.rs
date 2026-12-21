@@ -383,7 +383,7 @@ pub fn run_output(arguments: &Value, context: &ToolContext) -> ToolOutput {
     let seconds = arguments["wait"]
         .as_u64()
         .unwrap_or(0)
-        .min(context.limits.bash_timeout_max_secs);
+        .min(context.limits.job_wait_max_secs);
     if seconds > 0 {
         let until = arguments["until"].as_str().filter(|text| !text.is_empty());
         let limit = Duration::from_secs(seconds);

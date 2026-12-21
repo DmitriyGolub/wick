@@ -16,6 +16,9 @@ fn reads_providers_and_keeps_defaults() {
     assert!(config.tools.plan);
     let without: Config = toml::from_str("[tools]\nplan = false\n").unwrap();
     assert!(!without.tools.plan);
+    assert_eq!(without.tools.bash_yield_secs, 120);
+    let patient: Config = toml::from_str("[tools]\nbash_yield_secs = 3600\n").unwrap();
+    assert_eq!(patient.tools.bash_yield_secs, 3600);
 }
 
 #[test]

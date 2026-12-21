@@ -72,11 +72,16 @@ pub struct HooksConfig {
 #[serde(default)]
 pub struct ToolsConfig {
     pub plan: bool,
+    /// Seconds a `bash` call waits before a command that still runs goes on as a job.
+    pub bash_yield_secs: u64,
 }
 
 impl Default for ToolsConfig {
     fn default() -> Self {
-        Self { plan: true }
+        Self {
+            plan: true,
+            bash_yield_secs: 120,
+        }
     }
 }
 

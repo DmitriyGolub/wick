@@ -14,8 +14,11 @@ pub struct Limits {
     pub bash_output_chars: usize,
     /// What an MCP tool may return before the middle is cut and saved to a file.
     pub mcp_output_chars: usize,
-    pub bash_timeout_secs: u64,
-    pub bash_timeout_max_secs: u64,
+    /// How long a `bash` call waits before a command that still runs becomes a job and the
+    /// call returns; the model may pass its own `wait`. Nothing is killed for taking long.
+    pub bash_yield_secs: u64,
+    /// The longest `bash_output` waits for a job in one call.
+    pub job_wait_max_secs: u64,
     pub web_output_chars: usize,
     pub web_timeout_secs: u64,
 }
@@ -27,8 +30,8 @@ impl Default for Limits {
             read_bytes: 51_200,
             bash_output_chars: 12_000,
             mcp_output_chars: 12_000,
-            bash_timeout_secs: 120,
-            bash_timeout_max_secs: 600,
+            bash_yield_secs: 120,
+            job_wait_max_secs: 600,
             web_output_chars: 20_000,
             web_timeout_secs: 30,
         }

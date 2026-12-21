@@ -27,13 +27,17 @@ pub fn run(arguments: &Value, context: &ToolContext) -> ToolOutput {
         || context.root.clone(),
         |directory| context.resolve(directory),
     );
-    let limit = context.limits.bash_timeout_max_secs;
-    let timeout = Duration::from_secs(
-        arguments["timeout"]
+    let kill_after = arguments["timeout"].as_u64().map(Duration::from_secs);
+    let default_wait = kill_after
+        .is_none()
+        .then_some(context.limits.bash_yield_secs);
+    let patience = Patience {
+        yield_after: arguments["wait"]
             .as_u64()
-            .unwrap_or(context.limits.bash_timeout_secs)
-            .min(limit),
-    );
+            .or(default_wait)
+            .map(Duration::from_secs),
+        kill_after,
+    };
     let escalated = arguments["unsandboxed"].as_bool() == Some(true);
     let mut launch = sandbox::launch(command, &cwd, context, escalated);
     if arguments["run_in_background"].as_bool() == Some(true) {
@@ -59,9 +63,14 @@ pub fn run(arguments: &Value, context: &ToolContext) -> ToolOutput {
             .take()
             .map(|pipe| collect(pipe, Arc::clone(&output))),
     ];
-    let ending = wait(&mut child, timeout, context, &output);
-    if matches!(ending, Ending::Backgrounded) {
-        return to_background(command, child, &output, context);
+    let ending = wait(&mut child, &patience, context, &output);
+    let broad = broad_search(command).then_some(BROAD_SEARCH);
+    if let Ending::Backgrounded | Ending::Yielded(_) = ending {
+        let mut output = to_background(command, child, &output, &ending, context);
+        if let Some(warning) = broad {
+            output.text.insert_str(0, warning);
+        }
+        return output;
     }
     let left_running = matches!(ending, Ending::Exited(_) | Ending::Signalled(_))
         && crate::process::stop_leftovers(&child);
@@ -79,7 +88,45 @@ pub fn run(arguments: &Value, context: &ToolContext) -> ToolOutput {
     }
     let crash = crash(&ending);
     explain(&mut output, &launch.confinement, &bytes, crash, context);
+    if let Some(warning) = broad {
+        output.text.insert_str(0, warning);
+    }
     output
+}
+
+/// When a call returns while its command still runs, and when it kills it.
+struct Patience {
+    /// None when the model set a `timeout` and no `wait`: the call waits for the end.
+    yield_after: Option<Duration>,
+    /// Only when the model asks for it with `timeout`.
+    kill_after: Option<Duration>,
+}
+
+/// Said before the output of a recursive search over the home folder or the whole disk.
+const BROAD_SEARCH: &str = "note: this searched the home folder or the whole disk recursively, which takes minutes; search the project or a named folder instead\n";
+
+/// A recursive `grep`, `rg`, `find` or `du` over `~`, `$HOME`, `/` or `/Users`.
+fn broad_search(command: &str) -> bool {
+    command.split(['|', ';', '&', '\n']).any(|part| {
+        let words: Vec<&str> = part
+            .split_whitespace()
+            .map(|word| word.trim_matches(['\'', '"']))
+            .collect();
+        let program = words.first().copied().unwrap_or_default();
+        let recursive = match program {
+            "rg" | "find" | "du" => true,
+            "grep" | "egrep" => words.iter().any(|word| {
+                (word.starts_with('-') && !word.starts_with("--") && word.contains(['r', 'R']))
+                    || *word == "--recursive"
+            }),
+            _ => false,
+        };
+        recursive
+            && words.iter().skip(1).any(|word| {
+                let word = word.trim_end_matches('/');
+                matches!(word, "" | "~" | "$HOME" | "${HOME}" | "/Users" | "/home")
+            })
+    })
 }
 
 /// The crash signal the command died of, by itself or as the shell's exit code 128 + signal.
@@ -120,25 +167,47 @@ enum Ending {
     Cancelled,
     /// The user moved it to the background; it still runs.
     Backgrounded,
+    /// It ran past the call's wait and became a job; it still runs.
+    Yielded(Duration),
 }
 
-/// Ctrl+B: the command goes on as a job, and the model hears how to reach it.
+/// Ctrl+B, or a command that ran past the call's wait: it goes on as a job, and the model
+/// hears how to reach it; past the wait, it also gets the output so far.
 fn to_background(
     command: &str,
     child: Child,
     output: &Mutex<Captured>,
+    ending: &Ending,
     context: &ToolContext,
 ) -> ToolOutput {
     context.report_progress("");
+    let so_far = output
+        .lock()
+        .map(|captured| String::from_utf8_lossy(&captured.bytes).into_owned())
+        .unwrap_or_default();
     let log_directory = context.spill_dir.join("jobs");
-    match context.jobs.adopt(command, child, output, &log_directory) {
-        Ok(id) => ToolOutput::ok(format!(
-            "the user moved this command to the background; it still runs. bash_output \
-{{\"id\": \"{id}\"}} shows its output so far and what comes next, bash_kill stops it\n\
+    let id = match context.jobs.adopt(command, child, output, &log_directory) {
+        Ok(id) => id,
+        Err(error) => return ToolOutput::error(error),
+    };
+    let reach =
+        format!("bash_output {{\"id\": \"{id}\"}} with wait or until reads on, bash_kill stops it");
+    let Ending::Yielded(after) = ending else {
+        return ToolOutput::ok(format!(
+            "the user moved this command to the background; it still runs. {reach}\n\
 moved to background as {id}"
-        )),
-        Err(error) => ToolOutput::error(error),
-    }
+        ));
+    };
+    let shown = crate::output::shorten(&so_far, context.limits.bash_output_chars, "bash", context);
+    let gap = if shown.is_empty() || shown.ends_with('\n') {
+        ""
+    } else {
+        "\n"
+    };
+    ToolOutput::ok(format!(
+        "{shown}{gap}{reach}\nstill running after {}s as {id}",
+        after.as_secs()
+    ))
 }
 
 fn start(mut shell: Command, cwd: &std::path::Path) -> std::io::Result<Child> {
@@ -171,7 +240,7 @@ fn collect(
 
 fn wait(
     child: &mut Child,
-    timeout: Duration,
+    patience: &Patience,
     context: &ToolContext,
     output: &Mutex<Captured>,
 ) -> Ending {
@@ -191,10 +260,16 @@ fn wait(
         if context.jobs.take_background_ask() {
             return Ending::Backgrounded;
         }
+        let elapsed = started.elapsed();
+        let killed = patience.kill_after.filter(|limit| elapsed >= *limit);
+        let waited = patience.yield_after.is_some_and(|limit| elapsed >= limit);
+        if killed.is_none() && waited {
+            return Ending::Yielded(elapsed);
+        }
         let ending = if context.cancel.load(Ordering::Relaxed) {
             Ending::Cancelled
-        } else if started.elapsed() >= timeout {
-            Ending::TimedOut(timeout)
+        } else if let Some(limit) = killed {
+            Ending::TimedOut(limit)
         } else {
             std::thread::sleep(POLL);
             continue;
@@ -259,7 +334,7 @@ fn report(output: &str, ending: &Ending, context: &ToolContext) -> ToolOutput {
             true,
         ),
         Ending::Cancelled => ("cancelled by the user".to_owned(), true),
-        Ending::Backgrounded => ("moved to the background".to_owned(), false),
+        Ending::Backgrounded | Ending::Yielded(_) => ("still running".to_owned(), false),
     };
     if !text.is_empty() && !text.ends_with('\n') {
         text.push('\n');
@@ -368,6 +443,41 @@ mod tests {
         assert!(seen.contains("first") && seen.contains("second"), "{seen}");
         assert!(seen.contains("job1 running"), "{seen}");
         context.jobs.kill_all();
+    }
+
+    #[test]
+    fn a_command_past_its_wait_goes_on_as_a_job() {
+        let directory = tempfile::tempdir().unwrap();
+        let context = test_context(directory.path());
+        let started = Instant::now();
+        let output = run(
+            &json!({"command": "echo first; sleep 0.5; echo second; sleep 30", "wait": 1}),
+            &context,
+        );
+        assert!(started.elapsed() < Duration::from_secs(5));
+        assert!(!output.is_error, "{}", output.text);
+        assert!(output.text.contains("first"), "{}", output.text);
+        assert!(output.text.contains("as job1"), "{}", output.text);
+        assert!(output.text.contains("bash_kill"), "{}", output.text);
+        assert!(
+            context
+                .jobs
+                .output("job1")
+                .unwrap()
+                .contains("job1 running")
+        );
+        context.jobs.kill_all();
+    }
+
+    #[test]
+    fn recursive_searches_of_the_home_folder_are_named() {
+        assert!(broad_search("grep -rn foo ~ 2>/dev/null"));
+        assert!(broad_search("find / -name '*.toml'"));
+        assert!(broad_search("cd x && rg needle $HOME/"));
+        assert!(broad_search("du -sh /Users"));
+        assert!(!broad_search("grep -rn foo src"));
+        assert!(!broad_search("grep -n foo ~/notes.txt"));
+        assert!(!broad_search("ls ~"));
     }
 
     #[test]

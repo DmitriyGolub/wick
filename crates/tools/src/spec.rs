@@ -4,7 +4,8 @@ use wick_wire::ToolSpec;
 const BASH: &str = "Run a shell command in the project; returns the output tail. A sandbox \
 may block writes outside the project and temp folders, and the network: if it blocked a needed \
 command, retry with `unsandboxed` (the user is asked). Servers and watchers: \
-`run_in_background` returns a job id.";
+`run_in_background` returns a job id. Still running after `wait` seconds (default 120), it \
+goes on as a job; `timeout` kills it instead.";
 
 /// A tool whose arguments are one object with `properties`, of which `required` must be given.
 /// Every word here is sent with every request, so the schema carries no defaults: no
@@ -32,6 +33,7 @@ fn bash_tool() -> ToolSpec {
         BASH,
         &json!({
             "command": {"type": "string"},
+            "wait": {"type": "integer", "minimum": 0},
             "timeout": {"type": "integer", "minimum": 1},
             "cwd": {"type": "string"},
             "unsandboxed": {"type": "boolean"},
