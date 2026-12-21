@@ -26,11 +26,10 @@ use session::Session;
 
 pub const NAME: &str = "browser";
 
-const DESCRIPTION: &str = "A real browser the user can watch. snapshot: the screen as lines \
-with refs like [e5]; act on refs: click ref, type ref text (submit:true presses Enter), fill \
-fields {ref: text}, select ref text, press text=key, scroll text=down|up, wait text, open url, \
-read: the page as text, back, tabs text=N, close (only when asked). Replies show what changed. \
-On a CAPTCHA or bot check stop and ask the user to solve it.";
+const DESCRIPTION: &str = "A browser the user watches. snapshot lists the screen with refs like \
+[e5]. click ref; type ref text (submit:true = Enter); fill fields {ref: text}; select ref text; \
+press text=key; scroll text=up|down; wait text; open url; read = page text; back; tabs text=N; \
+close if asked. On a CAPTCHA, stop and ask the user.";
 
 const ACTIONS: [&str; 13] = [
     "open", "snapshot", "read", "click", "type", "fill", "select", "press", "scroll", "back",
