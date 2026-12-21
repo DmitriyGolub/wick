@@ -197,6 +197,7 @@ impl Interface {
                 }
                 self.submit();
             }
+            KeyCode::Esc if is_command_word(&self.editor.text()) => self.editor.clear(),
             KeyCode::Esc => self.completion.closed_at = Some(self.editor.text()),
             _ => return false,
         }
@@ -442,6 +443,11 @@ fn skill_hint(skill: &Skill) -> String {
     }
 }
 
+/// A `/` and the start of a command's name, nothing after it: Esc on its list takes it away.
+fn is_command_word(typed: &str) -> bool {
+    typed.starts_with('/') && !typed.contains(char::is_whitespace)
+}
+
 #[cfg(test)]
 mod tests {
     use std::path::PathBuf;
@@ -449,6 +455,13 @@ mod tests {
     use wick_tools::Scope;
 
     use super::*;
+
+    #[test]
+    fn esc_takes_a_half_typed_command_away_but_keeps_other_text() {
+        assert!(super::is_command_word("/stat"));
+        assert!(!super::is_command_word("/model qwen"));
+        assert!(!super::is_command_word("look at @src"));
+    }
 
     #[test]
     fn mentions_rank_path_prefix_then_name_then_substring() {
