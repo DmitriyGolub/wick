@@ -41,6 +41,8 @@ fn a_background_job_answers_at_once_and_its_output_is_read_in_parts() {
     assert_eq!(context.jobs.output("job1").unwrap().lines().count(), 1);
     let killed = crate::run("bash_kill", &json!({"id": "job1"}), &context);
     assert_eq!(killed.text, "job1 stopped");
+    let only = crate::run("bash_output", &json!({}), &context);
+    assert!(!only.is_error, "{}", only.text);
     let unknown = crate::run("bash_output", &json!({"id": "job9"}), &context);
     assert!(unknown.is_error && unknown.text.contains("jobs: job1"));
 }

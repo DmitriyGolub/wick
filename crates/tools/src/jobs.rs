@@ -366,6 +366,8 @@ impl Jobs {
             .lock()
             .map_err(|_| "the job list is broken".to_owned())?;
         let known: Vec<String> = jobs.iter().map(|job| job.id.clone()).collect();
+        let only = (id.is_empty() && known.len() == 1).then(|| known[0].clone());
+        let id = only.as_deref().unwrap_or(id);
         let job = jobs.iter_mut().find(|job| job.id == id).ok_or_else(|| {
             if known.is_empty() {
                 format!("no job {id}; none was started with run_in_background")
