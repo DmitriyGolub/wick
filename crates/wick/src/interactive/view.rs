@@ -11,6 +11,11 @@ use crate::style::Color;
 const PROMPT: &str = "❯ ";
 const VIM_NORMAL_PROMPT: &str = "❮ ";
 const RULE: &str = "─";
+/// The most of the width the names in a list above the input take, in percent, so their
+/// descriptions keep some room.
+const NAME_SHARE_PERCENT: usize = 60;
+/// Columns of a running command kept before the details after it give way.
+const SUMMARY_KEPT: usize = 16;
 
 pub fn live(interface: &Interface) -> Live {
     let painter = interface.painter;
@@ -207,12 +212,13 @@ fn choice_lines(interface: &Interface) -> Vec<String> {
         .iter()
         .map(|choice| choice.name.chars().count())
         .max()
-        .unwrap_or(0);
+        .unwrap_or(0)
+        .min(terminal_width() * NAME_SHARE_PERCENT / 100);
     choices
         .iter()
         .enumerate()
         .map(|(index, choice)| {
-            let name = format!("{:<widest$}", choice.name);
+            let name = format!("{:<widest$}", crate::text::cut(&choice.name, widest));
             if index == selected {
                 format!(
                     "{} {}  {}",
@@ -263,18 +269,26 @@ fn running_tool_line(interface: &Interface) -> Option<String> {
             .agents
             .tool_running_for()
             .is_some_and(|running| running >= BACKGROUND_HINT_AFTER);
-    let detail: Vec<String> = elapsed
+    let mut details: Vec<String> = elapsed
         .into_iter()
         .chain(Some(now).filter(|now| !now.is_empty()))
         .chain(backgrounds.then(|| "ctrl+b to run in background".to_owned()))
         .collect();
-    let detail = if detail.is_empty() {
-        String::new()
-    } else {
-        format!(" ({})", detail.join(" · "))
+    let wanted = summary.chars().count().min(SUMMARY_KEPT);
+    let (detail, room) = loop {
+        let detail = if details.is_empty() {
+            String::new()
+        } else {
+            format!(" ({})", details.join(" · "))
+        };
+        let used =
+            super::screen::visible_width(&lead) + name.chars().count() + detail.chars().count();
+        let room = terminal_width().saturating_sub(used + 8);
+        if room >= wanted || details.len() <= 1 {
+            break (detail, room);
+        }
+        details.pop();
     };
-    let used = super::screen::visible_width(&lead) + name.chars().count() + detail.chars().count();
-    let room = terminal_width().saturating_sub(used + 8);
     Some(format!(
         "{lead}{}  {}{}",
         painter.paint(Color::Moss, name),
