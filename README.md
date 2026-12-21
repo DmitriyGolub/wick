@@ -238,6 +238,33 @@ A project's `.mcp.json` runs programs chosen by whoever wrote the repository, so
 search = "brave"    # key: wick login brave, or BRAVE_API_KEY
 ```
 
+## Browser
+
+When a page needs clicks, a login or a form, the model drives a real browser: your installed Chrome, Chromium, Edge or Brave, over the DevTools protocol, with no Node and no Playwright. wick starts it with its own profile in its state folder, never yours, and with a window, so you can watch and take over.
+
+The model sees the page as short lines with refs, and acts on the refs:
+
+```
+page: Sign in — https://example.com/login
+# Sign in
+[e3] textbox "Email" type=email value="" required
+[e4] textbox "Password" type=password value="" required
+[e6] button "Sign in"
+```
+
+A page takes 50 to 1,500 tokens; a long one is cut to the screen and what follows, with a hint to scroll. After a click or typing the reply holds only the lines that changed. New tabs, dialogs, downloads and file pickers are reported, and a modal dialog hides the page behind it. Small local models such as qwen3.5-9b get through logins, multi-step forms, search, tables, pagination and new tabs with it.
+
+In `ask` mode, going to a site not visited yet and sending a form ask first; the question shows the site and the filled fields, passwords hidden. "Always" covers the site: `browser(domain:example.com)`. Plan mode only opens and reads pages. On a CAPTCHA or a bot check the model is told to stop and ask you to solve it in the window. Downloads go to the project folder.
+
+`/browser` shows the page, `/browser show` opens a window, `/browser headless` hides it, `/browser close` closes it. While it runs, the browser is listed with the background jobs, and `x` closes it. Without a Chromium browser the tool is not offered, and `/doctor` says what to install.
+
+```toml
+[browser]
+headless = false        # true: no window; /browser show opens one
+snapshot_tokens = 1500  # about how much of a page one reply may take
+path = "/usr/bin/chromium"  # when the one found is not the one you want
+```
+
 ## Images and video
 
 Paste a screenshot with Ctrl+V if the model takes images; wick tells you when it doesn't.

@@ -238,6 +238,33 @@ timeout_secs = 600          # 单次调用，默认值
 search = "brave"    # 密钥：wick login brave 或 BRAVE_API_KEY
 ```
 
+## 浏览器
+
+页面需要点击、登录或填写表单时，模型会操作真实的浏览器：你已安装的 Chrome、Chromium、Edge 或 Brave，通过 DevTools 协议，不需要 Node 或 Playwright。wick 用自己状态目录里的独立配置文件启动它，不碰你的配置文件，默认带窗口，你可以旁观并随时接手。
+
+模型看到的页面是带引用的短行，并按引用操作：
+
+```
+page: Sign in — https://example.com/login
+# Sign in
+[e3] textbox "Email" type=email value="" required
+[e4] textbox "Password" type=password value="" required
+[e6] button "Sign in"
+```
+
+一个页面占 50 到 1500 个 token；长页面只保留当前屏幕和下方内容，并提示滚动。点击或输入之后，回复里只有变化的行。新标签页、对话框、下载和文件选择都会告诉模型，模态对话框会遮住后面的页面。像 qwen3.5-9b 这样的小型本地模型也能完成登录、多步表单、搜索、表格、翻页和新标签页。
+
+在 `ask` 模式下，访问还没去过的网站和提交表单会先询问；问题里显示网站和已填写的字段，密码隐藏。“总是允许”覆盖整个网站：`browser(domain:example.com)`。plan 模式下浏览器只能打开和阅读页面。遇到 CAPTCHA 或机器人检测时，模型会停下来请你在窗口里完成。下载的文件放在项目目录。
+
+`/browser` 显示当前页面，`/browser show` 打开窗口，`/browser headless` 隐藏窗口，`/browser close` 关闭浏览器。浏览器运行时会出现在后台任务列表里，按 `x` 关闭。没有 Chromium 系浏览器时不提供这个工具，`/doctor` 会说明该装什么。
+
+```toml
+[browser]
+headless = false        # true：无窗口；/browser show 打开窗口
+snapshot_tokens = 1500  # 一次回复大约能放多少页面内容
+path = "/usr/bin/chromium"  # 找到的不是你想要的浏览器时
+```
+
 ## 图片和视频
 
 如果模型能看图，可以用 Ctrl+V 粘贴截图；不能时 wick 会告诉你。

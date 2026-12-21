@@ -41,6 +41,7 @@ deny  = ["bash(git push*)", "read(secrets/**)"]
 
 - For `bash` the pattern is the command. A trailing `*` means "and anything after it": `bash(git status*)` matches `git status -s` but not `git push`.
 - For `read`, `write` and `edit` the pattern is a path inside the project. A `read` of several files is checked file by file, and one denied file denies the whole call. `*` stays within one folder, `**` crosses folders: `edit(src/**)` covers `src/a/b.rs`.
+- For `browser` the pattern is the site the call acts on: `browser(domain:example.com)`, or `browser(domain:*.example.com)` for its subdomains too.
 - MCP tools are written `mcp__server__tool`, or `mcp.server.tool`. `mcp__server` and `mcp__server__*` cover every tool of a server. The pattern is matched against the call's arguments as compact JSON, and `*` stands for any text: `mcp__github__search({"query":"repo:me/*})`.
 
 Order:
@@ -48,6 +49,19 @@ Order:
 1. A `deny` rule always wins, in every mode.
 2. Otherwise the last matching rule from `allow` and `ask` decides. Project grants and grants of this session come after the config's rules.
 3. Otherwise the mode decides. If the mode would ask and a skill loaded in this turn lists the call in its `allowed-tools`, the call runs without asking.
+
+## Browser
+
+The `browser` tool looks at pages without asking: `snapshot`, `read`, `scroll`, `wait`, `tabs`, `screenshot`. Clicking and typing on a site already visited don't ask either. These ask in `ask` and `auto-edit`:
+
+- `open`, or a click on a link, to a site not visited in this session;
+- sending a form: a click on its submit button, Enter in one of its fields, `submit: true`;
+- a click on a download link (the file goes to the project folder);
+- typing a path into a file field, which uploads the file.
+
+wick learns which a call is from the page before it runs, and the question shows the site and the form's filled fields, with passwords as `•••`. A `browser(domain:…)` rule covers all of these on that site. `yolo` asks nothing. In `plan` the browser only opens pages and reads them; clicks and typing are refused.
+
+The browser runs with wick's own profile under its state folder, outside the sandbox, as wick itself does. It never sees your own browser profile, its cookies or saved passwords.
 
 ## Command lists
 
@@ -99,7 +113,7 @@ The box takes the place of the input until you answer, and the footer shows only
 Pick with the arrows and Enter, a digit or the letter.
 
 - `y` runs this call once.
-- `a` adds a rule for the rest of the session. The row says what it covers: a command by its first two words (`npm run *`), an `edit` or a `write` by its file, a `web_fetch` by its host, any other tool as a whole.
+- `a` adds a rule for the rest of the session. The row says what it covers: a command by its first two words (`npm run *`), an `edit` or a `write` by its file, a `web_fetch` or a `browser` call by its host, any other tool as a whole.
 - `p` adds the same rule and saves it for this project. It goes to the user config, not to the repository, so a cloned repository can't grant itself anything:
 
   ```toml
