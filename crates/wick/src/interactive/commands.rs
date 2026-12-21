@@ -484,8 +484,14 @@ pub fn run(interface: &mut Interface, line: &str) {
 
 impl Interface {
     pub(super) fn say(&mut self, text: &str) {
-        let line = format!("  {}", self.painter.paint(Color::Dim, text));
-        self.finished.push(line);
+        let room = super::screen::terminal_width().saturating_sub(3);
+        for row in text
+            .split('\n')
+            .flat_map(|line| crate::text::wrapped(line, room))
+        {
+            let line = format!("  {}", self.painter.paint(Color::Dim, &row));
+            self.finished.push(line);
+        }
     }
 }
 

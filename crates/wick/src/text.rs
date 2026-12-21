@@ -35,6 +35,37 @@ pub fn one_line(text: &str, room: usize) -> String {
     cut(&text.split_whitespace().collect::<Vec<_>>().join(" "), room)
 }
 
+/// A line in rows of at most `room` columns, wrapped at spaces; a line that fits stays as it
+/// is. The rows after the first start under the value of a `label   value` line, else at the
+/// line's own indent.
+pub fn wrapped(line: &str, room: usize) -> Vec<String> {
+    if UnicodeWidthStr::width(line) <= room {
+        return vec![line.to_owned()];
+    }
+    let body = line.trim_start();
+    let indent = line.len() - body.len();
+    let hang = body
+        .find("  ")
+        .map(|at| at + body[at..].len() - body[at..].trim_start().len())
+        .filter(|column| body[..*column].is_ascii() && *column <= room / 2)
+        .map_or(indent, |column| indent + column);
+    let first_room = room.saturating_sub(indent).max(8);
+    let mut rows = crate::markdown::wrap_plain(body, first_room);
+    let rest = rows.split_off(1.min(rows.len())).join(" ");
+    let mut shown: Vec<String> = rows
+        .into_iter()
+        .map(|row| format!("{}{}", &line[..indent], row.trim_end()))
+        .collect();
+    let rest = rest.trim();
+    if !rest.is_empty() {
+        let lead = " ".repeat(hang);
+        for row in crate::markdown::wrap_plain(rest, room.saturating_sub(hang).max(8)) {
+            shown.push(format!("{lead}{}", row.trim_end()));
+        }
+    }
+    shown
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -55,5 +86,19 @@ mod tests {
             "Push the branch"
         );
         assert_eq!(one_line("Push  the\nbranch", 9), "Push the…");
+    }
+
+    #[test]
+    fn a_long_line_wraps_at_its_indent() {
+        assert_eq!(wrapped("  a  b", 10), ["  a  b"]);
+        let rows = wrapped("  plan mode: wick reads and plans, changes nothing", 20);
+        assert!(
+            rows.iter()
+                .all(|row| row.starts_with("  ") && row.width() <= 20)
+        );
+        assert_eq!(rows.join(" ").split_whitespace().count(), 8);
+        let usage = wrapped("model    fake · 15.0k in · 80 out · 1 local · free", 30);
+        assert_eq!(usage[0], "model    fake · 15.0k in · 80");
+        assert!(usage[1..].iter().all(|row| row.starts_with("         ")));
     }
 }
