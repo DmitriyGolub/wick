@@ -233,16 +233,28 @@ fn choice_lines(interface: &Interface) -> Vec<String> {
         .collect()
 }
 
+/// A running call that only looks around, as part of the gathered block, with its time.
+fn exploring_line(interface: &Interface, name: &str, summary: &str) -> Option<String> {
+    if interface.hints.subagent {
+        return None;
+    }
+    let steps = super::explore::steps(name, summary)?;
+    let running = interface
+        .turn
+        .tool_started
+        .map_or_else(Default::default, |started| started.elapsed());
+    let now = steps.first().map(|step| (step, running));
+    let exploring = &interface.stream.exploring;
+    Some(super::explore::live_line(interface.painter, exploring, now))
+}
+
 /// The running call on one line, with what a long one is doing now or its newest output; a
 /// call that only looks around shows as part of the gathered block.
 fn running_tool_line(interface: &Interface) -> Option<String> {
     let (name, summary) = interface.turn.running_tool.as_ref()?;
     let painter = interface.painter;
-    if !interface.hints.subagent
-        && let Some(steps) = super::explore::steps(name, summary)
-    {
-        let exploring = &interface.stream.exploring;
-        return Some(super::explore::live_line(painter, exploring, steps.first()));
+    if let Some(line) = exploring_line(interface, name, summary) {
+        return Some(line);
     }
     let lead = if interface.hints.subagent {
         painter.paint(Color::Dim, "agent ↳ ")

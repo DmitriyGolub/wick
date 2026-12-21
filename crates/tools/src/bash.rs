@@ -23,21 +23,19 @@ pub fn run(arguments: &Value, context: &ToolContext) -> ToolOutput {
     let Some(command) = arguments["command"].as_str() else {
         return ToolOutput::error("command is required");
     };
+    let mut output = execute(command, arguments, context);
+    if broad_search(command) {
+        output.text.insert_str(0, BROAD_SEARCH);
+    }
+    output
+}
+
+fn execute(command: &str, arguments: &Value, context: &ToolContext) -> ToolOutput {
     let cwd = arguments["cwd"].as_str().map_or_else(
         || context.root.clone(),
         |directory| context.resolve(directory),
     );
-    let kill_after = arguments["timeout"].as_u64().map(Duration::from_secs);
-    let default_wait = kill_after
-        .is_none()
-        .then_some(context.limits.bash_yield_secs);
-    let patience = Patience {
-        yield_after: arguments["wait"]
-            .as_u64()
-            .or(default_wait)
-            .map(Duration::from_secs),
-        kill_after,
-    };
+    let patience = Patience::of(arguments, context);
     let escalated = arguments["unsandboxed"].as_bool() == Some(true);
     let mut launch = sandbox::launch(command, &cwd, context, escalated);
     if arguments["run_in_background"].as_bool() == Some(true) {
@@ -64,13 +62,8 @@ pub fn run(arguments: &Value, context: &ToolContext) -> ToolOutput {
             .map(|pipe| collect(pipe, Arc::clone(&output))),
     ];
     let ending = wait(&mut child, &patience, context, &output);
-    let broad = broad_search(command).then_some(BROAD_SEARCH);
     if let Ending::Backgrounded | Ending::Yielded(_) = ending {
-        let mut output = to_background(command, child, &output, &ending, context);
-        if let Some(warning) = broad {
-            output.text.insert_str(0, warning);
-        }
-        return output;
+        return to_background(command, child, &output, &ending, context);
     }
     let left_running = matches!(ending, Ending::Exited(_) | Ending::Signalled(_))
         && crate::process::stop_leftovers(&child);
@@ -88,9 +81,6 @@ pub fn run(arguments: &Value, context: &ToolContext) -> ToolOutput {
     }
     let crash = crash(&ending);
     explain(&mut output, &launch.confinement, &bytes, crash, context);
-    if let Some(warning) = broad {
-        output.text.insert_str(0, warning);
-    }
     output
 }
 
@@ -100,6 +90,22 @@ struct Patience {
     yield_after: Option<Duration>,
     /// Only when the model asks for it with `timeout`.
     kill_after: Option<Duration>,
+}
+
+impl Patience {
+    fn of(arguments: &Value, context: &ToolContext) -> Self {
+        let kill_after = arguments["timeout"].as_u64().map(Duration::from_secs);
+        let default_wait = kill_after
+            .is_none()
+            .then_some(context.limits.bash_yield_secs);
+        Self {
+            yield_after: arguments["wait"]
+                .as_u64()
+                .or(default_wait)
+                .map(Duration::from_secs),
+            kill_after,
+        }
+    }
 }
 
 /// Said before the output of a recursive search over the home folder or the whole disk.
@@ -181,10 +187,10 @@ fn to_background(
     context: &ToolContext,
 ) -> ToolOutput {
     context.report_progress("");
-    let so_far = output
-        .lock()
-        .map(|captured| String::from_utf8_lossy(&captured.bytes).into_owned())
-        .unwrap_or_default();
+    let so_far = output.lock().map_or_else(
+        |_| String::new(),
+        |captured| String::from_utf8_lossy(&captured.bytes).into_owned(),
+    );
     let log_directory = context.spill_dir.join("jobs");
     let id = match context.jobs.adopt(command, child, output, &log_directory) {
         Ok(id) => id,

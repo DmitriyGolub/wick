@@ -6,6 +6,10 @@ use super::Interface;
 use crate::render;
 use crate::style::{Color, Painter};
 
+/// A call that looks around this long shows how long it runs.
+const SHOW_TIME_AFTER: std::time::Duration = std::time::Duration::from_secs(3);
+/// And this long, how to stop it or let it run on.
+const BACKGROUND_AFTER: std::time::Duration = std::time::Duration::from_secs(30);
 const FIRST_BRANCH: &str = "╰╴ ";
 const NEXT_BRANCH: &str = "   ";
 
@@ -226,17 +230,25 @@ pub fn block_lines(painter: Painter, exploring: &Exploring, width: usize) -> Vec
 }
 
 /// The one live line while the block grows: the newest step and the count so far.
-pub fn live_line(painter: Painter, exploring: &Exploring, now: Option<&Step>) -> String {
-    let newest = now.or(exploring.steps.last());
+pub fn live_line(
+    painter: Painter,
+    exploring: &Exploring,
+    now: Option<(&Step, std::time::Duration)>,
+) -> String {
+    let newest = now.map(|(step, _)| step).or(exploring.steps.last());
     let doing = newest.map_or_else(String::new, |step| format!("{} {}", step.verb, step.target));
     let count = exploring.calls + usize::from(now.is_some());
+    let mut details = vec![crate::text::counted(count, "call")];
+    if let Some((_, running)) = now.filter(|(_, running)| *running >= SHOW_TIME_AFTER) {
+        details.push(super::working::duration(running));
+    }
+    if now.is_some_and(|(_, running)| running >= BACKGROUND_AFTER) {
+        details.push("esc stops, ctrl+b backgrounds".to_owned());
+    }
     format!(
         "{} {doing} {}",
         painter.paint(Color::Moss, "exploring"),
-        painter.paint(
-            Color::Dim,
-            &format!("· {}", crate::text::counted(count, "call"))
-        )
+        painter.paint(Color::Dim, &format!("· {}", details.join(" · ")))
     )
 }
 
@@ -343,6 +355,25 @@ mod tests {
             shown("bash", "rg -g '*.toml' -e version .").unwrap(),
             ["Search \"version\" in ."]
         );
+    }
+
+    #[test]
+    fn a_long_look_shows_its_time_and_how_to_stop_it() {
+        let step = Step {
+            verb: "Search",
+            target: "\"needle\" in ~".to_owned(),
+        };
+        let exploring = Exploring::default();
+        let plain = |seconds| {
+            live_line(
+                Painter::plain(),
+                &exploring,
+                Some((&step, std::time::Duration::from_secs(seconds))),
+            )
+        };
+        assert!(!plain(1).contains("1s"));
+        assert!(plain(10).contains("· 10s") && !plain(10).contains("ctrl+b"));
+        assert!(plain(97).contains("esc stops, ctrl+b backgrounds"));
     }
 
     #[test]
