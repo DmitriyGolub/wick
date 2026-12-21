@@ -3,16 +3,26 @@
 
 use serde_json::{Value, json};
 
-/// Marks the system prompt and the newest message that has text. The system prompt never
-/// changes, and the newest message is the end of the prefix the next request repeats.
+/// Marks the system prompt, the newest message that has text, and the newest one with text
+/// before the last assistant reply. The system prompt never changes; the newest message is the
+/// end of the prefix the next request repeats; the one before the reply ended the previous
+/// request, so its cache entry is found even when the reply and its tool results add more than
+/// the 20 blocks Anthropic looks back from a breakpoint.
 pub(super) fn mark_breakpoints(messages: &mut [Value]) {
     let Some((system, rest)) = messages.split_first_mut() else {
         return;
     };
     mark(system);
-    if let Some(newest) = rest.iter_mut().rev().find(|message| has_text(message)) {
-        mark(newest);
+    let Some(newest) = rest.iter().rposition(has_text) else {
+        return;
+    };
+    let reply = rest[..newest]
+        .iter()
+        .rposition(|message| message["role"] == "assistant");
+    if let Some(previous_end) = reply.and_then(|reply| rest[..reply].iter().rposition(has_text)) {
+        mark(&mut rest[previous_end]);
     }
+    mark(&mut rest[newest]);
 }
 
 fn has_text(message: &Value) -> bool {
@@ -47,7 +57,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn marks_the_system_prompt_and_the_newest_message_with_text() {
+    fn marks_the_system_prompt_the_newest_message_and_the_end_before_the_reply() {
         let mut messages = vec![
             json!({"role": "system", "content": "rules"}),
             json!({"role": "user", "content": "read a.rs"}),
@@ -59,9 +69,27 @@ mod tests {
         let ephemeral = json!({"type": "ephemeral"});
         assert_eq!(messages[0]["content"][0]["text"], "rules");
         assert_eq!(messages[0]["content"][0]["cache_control"], ephemeral);
-        assert_eq!(messages[1]["content"], "read a.rs");
+        assert_eq!(messages[1]["content"][0]["cache_control"], ephemeral);
         assert_eq!(messages[3]["content"][0]["cache_control"], ephemeral);
         assert_eq!(messages[4]["content"], "");
+    }
+
+    #[test]
+    fn marks_where_the_previous_request_ended_before_a_reply_with_many_calls() {
+        let mut messages = vec![
+            json!({"role": "system", "content": "rules"}),
+            json!({"role": "user", "content": "read everything"}),
+            json!({"role": "assistant", "content": "", "tool_calls": []}),
+        ];
+        messages.extend((0..25).map(|index| json!({"role": "tool", "content": index.to_string()})));
+        mark_breakpoints(&mut messages);
+        let marked: Vec<usize> = messages
+            .iter()
+            .enumerate()
+            .filter(|(_, message)| message["content"][0].get("cache_control").is_some())
+            .map(|(index, _)| index)
+            .collect();
+        assert_eq!(marked, [0, 1, 27]);
     }
 
     #[test]
