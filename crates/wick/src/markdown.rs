@@ -13,6 +13,8 @@ use crate::style::{Color, Painter};
 use table::{draw_table, is_separator, table_row};
 
 mod links;
+
+pub use links::targets;
 mod table;
 
 const CODE_GUTTER: &str = "▏ ";

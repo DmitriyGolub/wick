@@ -122,6 +122,7 @@ In the conversation, type `/` for the list of every command and skill; it narrow
 | `/init` | the model studies the project and writes `AGENTS.md`, or updates the one there |
 | `/diff [N]` | what this conversation changed in the files, from the `/undo` snapshots; before that, `git diff`. Long ones come in pages |
 | `/review [BRANCH]` | the model reviews uncommitted changes, or the branch against BRANCH, without changing anything |
+| `/open [FILE\|URL]` | lists the files and addresses the last answer names; Enter opens one. Paths in answers are also links: Cmd+click on macOS, Ctrl+click elsewhere |
 | `/copy` | copies the last answer; over SSH through the terminal (OSC 52) |
 | `/export [FILE]` | saves the conversation as Markdown, `wick-ID.md` in the project by default |
 | `/rename NAME` | names the conversation; `/resume` and `wick -r` show the name |

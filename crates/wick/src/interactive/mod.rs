@@ -27,6 +27,7 @@ mod memory;
 mod mode;
 mod models;
 mod onboarding;
+mod open;
 mod pager;
 mod permissions;
 mod phone;

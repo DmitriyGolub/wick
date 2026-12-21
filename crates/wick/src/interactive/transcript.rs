@@ -38,6 +38,7 @@ impl Interface {
                 self.think(&text);
             }
             AgentEvent::Stream(StreamEvent::Usage(usage)) => {
+                self.reply_streamed();
                 self.meter.usage.add(usage);
                 self.meter.reported = true;
                 self.meter.spend.add(&usage, self.meter.price);
@@ -74,7 +75,7 @@ impl Interface {
         self.separate(Block::Work);
         let mut line = render::finish_line(self.painter, usage, elapsed_ms);
         let width = terminal_width();
-        if let Some(rate) = super::working::rate(usage.output, self.turn.streaming) {
+        if let Some(rate) = super::working::rate(usage.output, self.streaming_so_far()) {
             let rate = self.painter.paint(Color::Dim, &format!(" · {rate}"));
             let visible = super::screen::visible_width;
             if visible(&line) + visible(&rate) < width {

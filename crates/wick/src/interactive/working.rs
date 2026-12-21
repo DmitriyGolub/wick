@@ -44,7 +44,7 @@ pub fn working_lines(interface: &Interface, now: Option<String>) -> Option<Strin
         interface.turn.count + usize::try_from(elapsed.as_secs() / WORD_SECONDS).unwrap_or(0);
     let word = WORDS[turn % WORDS.len()];
     let tokens = tokens(interface);
-    let speed = rate(tokens, interface.turn.streaming)
+    let speed = rate(tokens, interface.streaming_so_far())
         .map_or_else(String::new, |rate| format!(" · {rate}"));
     let detail = format!(
         "({} · ↓ {} tokens{speed} · esc to stop)",
@@ -64,31 +64,42 @@ pub fn working_lines(interface: &Interface, now: Option<String>) -> Option<Strin
     ))
 }
 
-/// A gap longer than this between two pieces of the stream is waiting, not streaming.
-const STREAM_GAP: Duration = Duration::from_secs(2);
+/// Faster than this the provider sent the reply in a few large pieces, so the time between
+/// them says nothing about the model's speed.
+const FASTEST_RATE: f64 = 1000.0;
 /// Streaming shorter than this gives no rate worth showing.
 const SHORTEST_RATE: Duration = Duration::from_secs(1);
 
 impl Interface {
-    /// Counts the time since the last piece of the stream as streaming, unless it was a wait.
+    /// Notes a piece of the stream: a reply streams from its first piece to its last.
     pub(super) fn streamed(&mut self) {
         let now = std::time::Instant::now();
-        if let Some(last) = self.turn.last_delta {
-            let gap = now.duration_since(last);
-            if gap < STREAM_GAP {
-                self.turn.streaming += gap;
-            }
-        }
+        self.turn.first_delta.get_or_insert(now);
         self.turn.last_delta = Some(now);
+    }
+
+    /// The reply ended: its streaming time joins the turn's.
+    pub(super) fn reply_streamed(&mut self) {
+        if let (Some(first), Some(last)) = (self.turn.first_delta.take(), self.turn.last_delta) {
+            self.turn.streaming += last.duration_since(first);
+        }
+    }
+
+    /// The turn's streaming time with the reply still arriving counted in.
+    pub(super) fn streaming_so_far(&self) -> Duration {
+        let current = match (self.turn.first_delta, self.turn.last_delta) {
+            (Some(first), Some(last)) => last.duration_since(first),
+            _ => Duration::ZERO,
+        };
+        self.turn.streaming + current
     }
 }
 
 /// How fast the model writes: `42 tok/s`, once it has streamed long enough to tell.
 pub fn rate(tokens: u64, streaming: Duration) -> Option<String> {
-    (streaming >= SHORTEST_RATE).then(|| {
-        let per_second = tokens as f64 / streaming.as_secs_f64();
-        format!("{per_second:.0} tok/s")
-    })
+    let per_second = tokens as f64 / streaming.as_secs_f64().max(f64::EPSILON);
+    (streaming >= SHORTEST_RATE && per_second <= FASTEST_RATE)
+        .then(|| format!("{per_second:.0} tok/s"))
 }
 
 /// Tokens the turn produced: what the server counted, and an estimate of what streamed since.

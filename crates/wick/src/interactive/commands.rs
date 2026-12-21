@@ -298,6 +298,12 @@ pub const COMMANDS: &[Command] = &[
         |interface, _| super::external::edit_in_editor(interface),
     ),
     on_session(
+        "/open",
+        "[FILE|URL]",
+        "open a file or address from the last answer; alone, pick from a list",
+        |interface, arguments| super::open::command(interface, arguments.rest.unwrap_or_default()),
+    ),
+    on_session(
         "/copy",
         "",
         "copy the last answer to the clipboard",

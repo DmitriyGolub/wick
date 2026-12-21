@@ -203,6 +203,7 @@ impl Interface {
                 "/login" => super::onboarding::open_list(self),
                 "/logout" => super::onboarding::open_logout_list(self),
                 "/workflows" => super::workflows::open_list(self),
+                super::open::COMMAND => super::open::open_list(self),
                 "/output-style" => self.open_fixed("/output-style", &super::style::choices()),
                 _ => {}
             }
@@ -210,17 +211,22 @@ impl Interface {
     }
 
     fn open_fixed(&mut self, command: &'static str, values: &[(&str, &str)]) {
+        let choices = values
+            .iter()
+            .map(|(name, hint)| Choice {
+                name: (*name).to_owned(),
+                hint: (*hint).to_owned(),
+            })
+            .collect();
+        self.open_choices(command, choices);
+    }
+
+    pub(super) fn open_choices(&mut self, command: &'static str, choices: Vec<Choice>) {
         self.completion.index = 0;
         self.completion.arguments = Some(super::state::Arguments {
             searched: Vec::new(),
             command,
-            choices: values
-                .iter()
-                .map(|(name, hint)| Choice {
-                    name: (*name).to_owned(),
-                    hint: (*hint).to_owned(),
-                })
-                .collect(),
+            choices,
         });
     }
 

@@ -83,6 +83,7 @@ impl Interface {
         self.turn.streamed_characters = 0;
         self.turn.streaming = std::time::Duration::ZERO;
         self.turn.last_delta = None;
+        self.turn.first_delta = None;
         self.turn.running_tool = None;
         let mut content: Vec<ContentBlock> = self
             .mode_note(&session.agent.history)

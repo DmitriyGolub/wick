@@ -35,6 +35,30 @@ pub fn find_in(runs: Vec<(String, Look)>, base: &Path) -> Vec<(String, Look)> {
     output
 }
 
+/// Every address and existing file `text` names, in order and once each: `https://` addresses
+/// as they are, files as full paths.
+pub fn targets(text: &str, base: &Path) -> Vec<String> {
+    let mut found: Vec<String> = Vec::new();
+    for line in text.lines() {
+        let mut rest = line;
+        while let Some((_, end, target)) = next_link(rest, Look::Plain, base) {
+            let target = target
+                .strip_prefix("file://")
+                .map_or(target.clone(), |path| {
+                    path.replace("%20", " ")
+                        .replace("%23", "#")
+                        .replace("%3F", "?")
+                        .replace("%25", "%")
+                });
+            if !found.contains(&target) {
+                found.push(target);
+            }
+            rest = &rest[end..];
+        }
+    }
+    found
+}
+
 /// The first link in `text`: where it starts and ends, and where it goes.
 fn next_link(text: &str, look: Look, base: &Path) -> Option<(usize, usize, String)> {
     let mut offset = 0;
@@ -81,7 +105,10 @@ fn existing_path(text: &str, base: &Path) -> Option<PathBuf> {
         }
     }
     let path = path.strip_prefix("./").unwrap_or(path);
-    let full = if Path::new(path).is_absolute() {
+    let home = std::env::var_os("HOME").map(PathBuf::from);
+    let full = if let (Some(rest), Some(home)) = (path.strip_prefix("~/"), home) {
+        home.join(rest)
+    } else if Path::new(path).is_absolute() {
         PathBuf::from(path)
     } else {
         base.join(path)
@@ -133,6 +160,22 @@ mod tests {
                 ("https://a.example/x".to_owned(), Look::Link),
                 (").".to_owned(), Look::Plain),
             ]
+        );
+    }
+
+    #[test]
+    fn targets_lists_addresses_and_files_once() {
+        let folder = tempfile::tempdir().unwrap();
+        std::fs::write(folder.path().join("guide.pdf"), b"pdf").unwrap();
+        let text = "Built `guide.pdf`, see https://example.com/a. Again: guide.pdf and missing.pdf";
+        let full = folder
+            .path()
+            .join("guide.pdf")
+            .to_string_lossy()
+            .into_owned();
+        assert_eq!(
+            targets(text, folder.path()),
+            [full, "https://example.com/a".to_owned()]
         );
     }
 
