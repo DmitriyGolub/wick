@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use serde_json::Value;
 
@@ -17,6 +17,8 @@ use crate::{ToolContext, ToolOutput};
 
 /// The most output one `bash_output` call returns; older new output is cut from the front.
 const READ_LIMIT: usize = 12_000;
+/// How often `wait` looks at a job again.
+const WAIT_POLL: Duration = Duration::from_millis(100);
 /// How far from the end of a log `/jobs` reads for its last lines.
 const TAIL_BYTES: u64 = 64 * 1024;
 
@@ -236,6 +238,31 @@ impl Jobs {
         }
     }
 
+    /// Returns once the job has ended, its unread output holds `until`, `limit` has passed or
+    /// the user cancelled. Reads nothing: `output` still returns all of it.
+    pub fn wait(
+        &self,
+        id: &str,
+        until: Option<&str>,
+        limit: Duration,
+        cancel: &AtomicBool,
+    ) -> Result<(), String> {
+        let started = Instant::now();
+        loop {
+            let settled = self.with_job(id, |job| {
+                let ended = job.state() != "running";
+                let mut offset = job.read;
+                let seen =
+                    until.is_some_and(|text| read_from(&job.log, &mut offset).contains(text));
+                ended || seen
+            })?;
+            if settled || started.elapsed() >= limit || cancel.load(Ordering::Relaxed) {
+                return Ok(());
+            }
+            std::thread::sleep(WAIT_POLL);
+        }
+    }
+
     /// Every job, oldest first, with the last line it printed.
     pub fn list(&self) -> Vec<JobView> {
         let Ok(mut jobs) = self.entries.lock() else {
@@ -281,11 +308,7 @@ impl Jobs {
             .collect()
     }
 
-    fn with_job(
-        &self,
-        id: &str,
-        action: impl FnOnce(&mut Job) -> String,
-    ) -> Result<String, String> {
+    fn with_job<T>(&self, id: &str, action: impl FnOnce(&mut Job) -> T) -> Result<T, String> {
         let mut jobs = self
             .entries
             .lock()
@@ -356,6 +379,17 @@ pub(crate) fn start(command: &str, shell: Command, context: &ToolContext) -> Too
 
 pub fn run_output(arguments: &Value, context: &ToolContext) -> ToolOutput {
     let id = arguments["id"].as_str().unwrap_or_default();
+    let seconds = arguments["wait"]
+        .as_u64()
+        .unwrap_or(0)
+        .min(context.limits.bash_timeout_max_secs);
+    if seconds > 0 {
+        let until = arguments["until"].as_str().filter(|text| !text.is_empty());
+        let limit = Duration::from_secs(seconds);
+        if let Err(error) = context.jobs.wait(id, until, limit, &context.cancel) {
+            return ToolOutput::error(error);
+        }
+    }
     context
         .jobs
         .output(id)
@@ -371,85 +405,4 @@ pub fn run_kill(arguments: &Value, context: &ToolContext) -> ToolOutput {
 }
 
 #[cfg(all(test, unix))]
-mod tests {
-    use super::*;
-    use serde_json::json;
-    use std::time::Duration;
-
-    fn wait_for(jobs: &Jobs, id: &str, text: &str) -> String {
-        let mut seen = String::new();
-        for _ in 0..100 {
-            seen.push_str(&jobs.output(id).unwrap_or_default());
-            if seen.contains(text) {
-                break;
-            }
-            std::thread::sleep(Duration::from_millis(50));
-        }
-        seen
-    }
-
-    #[test]
-    fn a_background_job_answers_at_once_and_its_output_is_read_in_parts() {
-        let directory = tempfile::tempdir().unwrap();
-        let context = ToolContext::new(
-            directory.path().to_path_buf(),
-            directory.path().join("spill"),
-        );
-        let started = Instant::now();
-        let reply = crate::run(
-            "bash",
-            &json!({"command": "echo first; sleep 0.3; echo second; sleep 30", "run_in_background": true}),
-            &context,
-        );
-        assert!(started.elapsed() < Duration::from_secs(2));
-        assert!(reply.text.contains("started job1"), "{}", reply.text);
-        let first = wait_for(&context.jobs, "job1", "first");
-        let second = wait_for(&context.jobs, "job1", "second");
-        assert!(first.contains("first") && second.contains("second"));
-        assert!(!second.contains("first"), "{first} then {second}");
-        assert!(second.contains("job1 running"));
-        assert_eq!(context.jobs.status_lines().len(), 1);
-        assert_eq!(context.jobs.running(), 1);
-        let listed = context.jobs.list();
-        assert_eq!(listed[0].last_line, "second");
-        assert_eq!(context.jobs.tail("job1", 40).unwrap(), "first\nsecond");
-        assert_eq!(context.jobs.output("job1").unwrap().lines().count(), 1);
-        let killed = crate::run("bash_kill", &json!({"id": "job1"}), &context);
-        assert_eq!(killed.text, "job1 stopped");
-        let unknown = crate::run("bash_output", &json!({"id": "job9"}), &context);
-        assert!(unknown.is_error && unknown.text.contains("jobs: job1"));
-    }
-
-    #[test]
-    fn jobs_stop_when_wick_leaves() {
-        let directory = tempfile::tempdir().unwrap();
-        let jobs = Jobs::default();
-        let mut shell = Command::new("sh");
-        shell.args(["-c", "sleep 30"]);
-        let id = jobs.start("sleep 30", shell, directory.path()).unwrap();
-        jobs.kill_all();
-        assert!(jobs.output(&id).unwrap().contains(&format!("{id} stopped")));
-    }
-
-    #[test]
-    fn what_a_finished_job_left_running_stops_when_wick_leaves() {
-        let directory = tempfile::tempdir().unwrap();
-        let beats = directory.path().join("beats");
-        let jobs = Jobs::default();
-        let script = format!(
-            "(while :; do echo beat >> {}; sleep 0.05; done) & echo started",
-            beats.display()
-        );
-        let mut shell = Command::new("sh");
-        shell.args(["-c", &script]);
-        let id = jobs.start("leftover", shell, directory.path()).unwrap();
-        wait_for(&jobs, &id, "exited with 0");
-        jobs.kill_all();
-        let size = || std::fs::metadata(&beats).map_or(0, |metadata| metadata.len());
-        let before = size();
-        std::thread::sleep(Duration::from_millis(300));
-        assert!(before > 0);
-        assert_eq!(size(), before);
-        assert!(jobs.output(&id).unwrap().contains("exited with 0"));
-    }
-}
+mod tests;

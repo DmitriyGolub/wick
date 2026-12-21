@@ -82,9 +82,16 @@ pub fn specs() -> Vec<ToolSpec> {
             &["path", "old", "new"],
         ),
         bash_tool(),
-        job_tool(
+        tool(
             "bash_output",
-            "New output of a background job and whether it still runs.",
+            "New output of a background job and whether it still runs. With `wait` (seconds) it \
+first waits until the job ends or, with `until`, prints that text; use it instead of sleep.",
+            &json!({
+                "id": {"type": "string"},
+                "wait": {"type": "integer", "minimum": 0},
+                "until": {"type": "string"},
+            }),
+            &["id"],
         ),
         job_tool("bash_kill", "Stop a background job."),
         tool(
