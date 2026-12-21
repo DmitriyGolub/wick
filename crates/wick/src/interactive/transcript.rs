@@ -62,20 +62,28 @@ impl Interface {
                 self.finished
                     .push(super::screen::fit(&line, terminal_width()));
             }
-            AgentEvent::TurnEnd { usage, elapsed_ms } => {
-                self.end_answer();
-                self.flush_explored();
-                self.separate(Block::Work);
-                let mut line = render::finish_line(self.painter, usage, elapsed_ms);
-                if let Some(rate) = super::working::rate(usage.output, self.turn.streaming) {
-                    line.push_str(&self.painter.paint(Color::Dim, &format!(" · {rate}")));
-                }
-                self.finished.push(line);
-                self.finished.push(String::new());
-                self.stream.previous = None;
-            }
+            AgentEvent::TurnEnd { usage, elapsed_ms } => self.turn_ended(usage, elapsed_ms),
             _ => {}
         }
+    }
+
+    /// The line under a finished turn: tokens, time and the rate when it fits the width.
+    fn turn_ended(&mut self, usage: wick_wire::Usage, elapsed_ms: u64) {
+        self.end_answer();
+        self.flush_explored();
+        self.separate(Block::Work);
+        let mut line = render::finish_line(self.painter, usage, elapsed_ms);
+        let width = terminal_width();
+        if let Some(rate) = super::working::rate(usage.output, self.turn.streaming) {
+            let rate = self.painter.paint(Color::Dim, &format!(" · {rate}"));
+            let visible = super::screen::visible_width;
+            if visible(&line) + visible(&rate) < width {
+                line.push_str(&rate);
+            }
+        }
+        self.finished.push(super::screen::fit(&line, width));
+        self.finished.push(String::new());
+        self.stream.previous = None;
     }
 
     fn tool_started(&mut self, name: String, summary: String) {
