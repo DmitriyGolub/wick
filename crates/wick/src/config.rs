@@ -53,6 +53,20 @@ pub struct Config {
     /// `[projects."/path/to/repo".permissions] allow = [...]`: rules saved with "always in this
     /// project". They live in the user config, so a repository cannot grant itself anything.
     pub projects: BTreeMap<String, ProjectConfig>,
+    pub tools: ToolsConfig,
+}
+
+/// `[tools]`: `plan = false` leaves out the `plan` tool, for the smallest models.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(default)]
+pub struct ToolsConfig {
+    pub plan: bool,
+}
+
+impl Default for ToolsConfig {
+    fn default() -> Self {
+        Self { plan: true }
+    }
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]

@@ -20,6 +20,7 @@ pub fn new_conversation(interface: &mut Interface) {
     interface.meter.context = 0;
     interface.meter.estimated_tokens = 0;
     interface.shell_notes.clear();
+    super::plan_view::forget(interface);
     interface.say("new conversation");
     interface.finished.push(String::new());
 }

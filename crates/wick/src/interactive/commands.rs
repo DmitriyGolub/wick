@@ -5,13 +5,14 @@ use super::{rewind, skills, status, undo};
 use crate::style::Color;
 
 /// The keys, `·` between them; `/help` prints the lines and `?` lays the keys out in columns.
-pub const KEYS: [&str; 6] = [
+pub const KEYS: [&str; 7] = [
     "Enter sends · Shift+Enter, Ctrl+J or \\ Enter new line · ↑ ↓ history · Ctrl+R search",
     "Esc stops the turn · Ctrl+C clears the input, twice quits · Shift+Tab switches the mode",
     "Esc Esc clears the input, ↑ brings it back · ↑ edits a queued message · Ctrl+_ undoes",
     "Ctrl+G or Ctrl+X Ctrl+E opens $EDITOR · Ctrl+K Ctrl+Y cut and paste · Ctrl+Z suspends",
     "/ commands · @ files · !command shell · Ctrl+V or a pasted picture path adds an image",
     "Ctrl+O the whole transcript in $PAGER · Alt+T thoughts whole or one line · Esc Esc rewinds",
+    "Ctrl+T shows the model's plan · # text on its own line adds it to AGENTS.md",
 ];
 const USAGE_WIDTH: usize = 19;
 
@@ -162,6 +163,54 @@ pub const COMMANDS: &[Command] = &[
         "",
         "model, provider, context, cost, cache, sandbox, MCP and the session",
         |interface, _| status::status(interface),
+    ),
+    Command {
+        aliases: &["/cost", "/stats"],
+        ..any_time(
+            "/usage",
+            "",
+            "tokens, cache, cost, turns, time and lines changed",
+            |interface, _| super::context::usage(interface),
+        )
+    },
+    on_session(
+        "/context",
+        "",
+        "what fills the context window, part by part",
+        |interface, _| super::context::show(interface),
+    ),
+    Command {
+        aliases: &["/bashes", "/tasks", "/ps"],
+        ..any_time(
+            "/jobs",
+            "[ID|stop ID]",
+            "commands running in the background: output and stop",
+            |interface, arguments| super::jobs_view::command(interface, arguments.rest),
+        )
+    },
+    any_time(
+        "/mcp",
+        "[NAME|restart NAME]",
+        "MCP servers and their state, the tools of one, a restart",
+        |interface, arguments| super::mcp_view::command(interface, arguments.rest),
+    ),
+    on_session(
+        "/memory",
+        "[N]",
+        "the rule files in the prompt; N opens one in $EDITOR",
+        |interface, arguments| super::memory::command(interface, arguments.first),
+    ),
+    on_session(
+        "/login",
+        "[PROVIDER]",
+        "add a provider's key, or wait for a local server, then pick a model",
+        |interface, arguments| super::onboarding::command(interface, arguments.first),
+    ),
+    any_time(
+        "/logout",
+        "[PROVIDER]",
+        "forget a saved key",
+        |interface, arguments| super::onboarding::logout(interface, arguments.first),
     ),
     on_session(
         "/copy",

@@ -103,6 +103,7 @@ fn activity_lines(interface: &Interface) -> Vec<String> {
         }
         lines.push(format!("  {}", painter.paint(Color::Dim, &text)));
     }
+    lines.extend(super::plan_view::row(interface));
     if let Some(status) = status_line(interface) {
         lines.extend(status.split('\n').map(str::to_owned));
     }
@@ -223,11 +224,22 @@ fn status_line(interface: &Interface) -> Option<String> {
     if interface.approval.is_some() {
         return None;
     }
+    if let Some(ask) = &interface.hints.asking {
+        let question = ask.question();
+        return Some(render::question_line(
+            interface.painter,
+            &question,
+            "y yes · any other key no",
+        ));
+    }
     super::working::working_lines(interface)
 }
 
 /// The input as rows, the row the cursor is on and its column after the prompt.
 fn input_rows(interface: &Interface, most_rows: usize) -> (Vec<String>, usize, usize) {
+    if let Some(masked) = super::onboarding::masked(interface) {
+        return masked;
+    }
     if let Some((query, found)) = interface.editor.search_view() {
         let label = format!("search: {query}");
         let column = width_of(&label.chars().collect::<Vec<_>>());

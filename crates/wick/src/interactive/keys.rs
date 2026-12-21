@@ -38,6 +38,8 @@ pub fn handle(interface: &mut Interface, event: &Event) {
             if !answer_confirm(interface, key)
                 && !super::approval::answer_question(interface, key)
                 && !interface.answer_plan(key)
+                && !super::asks::answer(interface, key)
+                && !cancel_login(interface, key)
             {
                 let before = interface.editor.text();
                 edit(interface, key);
@@ -104,6 +106,17 @@ pub fn panel_lines(width: usize) -> Vec<String> {
 /// Keys for a question that waits: `y` or Enter for `/undo`, the list for a rewind.
 fn answer_confirm(interface: &mut Interface, key: &KeyEvent) -> bool {
     undo::answer(interface, key)
+}
+
+/// Esc or Ctrl+C while `/login` asks for a key: stops asking.
+fn cancel_login(interface: &mut Interface, key: &KeyEvent) -> bool {
+    let control = key.modifiers.contains(KeyModifiers::CONTROL);
+    let stops = key.code == KeyCode::Esc || (control && key.code == KeyCode::Char('c'));
+    if interface.hints.login.is_none() || !stops {
+        return false;
+    }
+    super::onboarding::cancel(interface);
+    true
 }
 
 /// Keys while Ctrl+R searches the history: typing narrows, Ctrl+R goes further back, Enter
@@ -174,6 +187,7 @@ fn command(interface: &mut Interface, key: &KeyEvent, pending: Option<Pending>) 
         KeyCode::Char('g') if control => super::external::edit_in_editor(interface),
         KeyCode::Char('x') if control => interface.pending = Some(Pending::ControlX),
         KeyCode::Char('l') if control => interface.screen.clear(),
+        KeyCode::Char('t') if control => super::plan_view::print(interface),
         KeyCode::Char('v') if control => interface.paste_image(),
         _ => return false,
     }

@@ -18,20 +18,7 @@ pub fn edit_in_editor(interface: &mut Interface) {
 /// Opens `text` in the editor and returns it as saved; `None`, with a line saying why, when the
 /// editor failed.
 pub fn edit_text(interface: &mut Interface, text: &str) -> Option<String> {
-    let editor = ["VISUAL", "EDITOR"]
-        .iter()
-        .find_map(|name| {
-            std::env::var(name)
-                .ok()
-                .filter(|value| !value.trim().is_empty())
-        })
-        .unwrap_or_else(|| {
-            if cfg!(windows) {
-                "notepad".into()
-            } else {
-                "vi".into()
-            }
-        });
+    let editor = editor_command();
     let file = std::env::temp_dir().join(format!("wick-prompt-{}.md", std::process::id()));
     if std::fs::write(&file, text).is_err() {
         interface.say("cannot write a temporary file for the editor");
@@ -50,6 +37,40 @@ pub fn edit_text(interface: &mut Interface, text: &str) -> Option<String> {
     };
     let _ = std::fs::remove_file(&file);
     edited
+}
+
+/// Opens `file` in the user's editor; true when the editor closed without an error.
+pub fn open_file(interface: &mut Interface, file: &std::path::Path) -> bool {
+    let editor = editor_command();
+    match hand_over(interface, &editor, file) {
+        Ok(true) => true,
+        Ok(false) => {
+            interface.say("the editor exited with an error");
+            false
+        }
+        Err(error) => {
+            interface.say(&format!("cannot start {editor}: {error}"));
+            false
+        }
+    }
+}
+
+/// `$VISUAL`, else `$EDITOR`, else the system's plain editor.
+fn editor_command() -> String {
+    ["VISUAL", "EDITOR"]
+        .iter()
+        .find_map(|name| {
+            std::env::var(name)
+                .ok()
+                .filter(|value| !value.trim().is_empty())
+        })
+        .unwrap_or_else(|| {
+            if cfg!(windows) {
+                "notepad".into()
+            } else {
+                "vi".into()
+            }
+        })
 }
 
 /// Gives the terminal to `program` on `file` until it exits, then takes it back; whether the

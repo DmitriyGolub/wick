@@ -1,22 +1,29 @@
 //! `wick` with no prompt: a conversation in the terminal with the input pinned at the bottom.
 
 mod approval;
+mod asks;
 mod assist;
 mod clipboard;
 mod commands;
 mod compaction;
 mod completion;
+mod context;
 mod diff;
 mod editor;
 mod external;
 mod footer;
 mod host;
+mod jobs_view;
 mod keys;
+mod mcp_view;
+mod memory;
 mod mode;
 mod models;
+mod onboarding;
 mod pager;
 mod permissions;
 mod phone;
+mod plan_view;
 mod preview;
 mod remote;
 mod replay;
@@ -122,6 +129,7 @@ pub fn run(options: &Options) -> ExitCode {
     if options.remote {
         remote::start(&mut interface);
     }
+    onboarding::first_run(&mut interface);
     if let Some(prompt) = &options.opening {
         interface.start(prompt);
     }
@@ -142,6 +150,28 @@ fn restore_terminal_on_panic() {
         terminal::leave();
         previous(info);
     }));
+}
+
+/// What runs beside the conversation, shared with the tools.
+fn services(
+    tools: &wick_tools::ToolContext,
+    requests: wick_wire::RequestGate,
+    mcp: crate::mcp::Mcp,
+    config: &crate::config::Config,
+) -> Services {
+    Services {
+        skills: Arc::clone(&tools.skills),
+        keys_paused: Arc::new(AtomicBool::new(false)),
+        requests,
+        mcp,
+        media: Arc::clone(&tools.media),
+        progress: Arc::clone(&tools.progress),
+        jobs: Arc::clone(&tools.jobs),
+        plan: Arc::clone(&tools.plan),
+        remote: None,
+        update: None,
+        statusline: statusline::StatusLine::load(config),
+    }
 }
 
 /// Reads keys on its own thread; while `paused` is set it leaves the terminal to another program.
@@ -175,18 +205,7 @@ impl Interface {
         let tools = Arc::new(tools);
         let mcp_servers = mcp.servers.clone();
         let config = crate::config::load_or_default();
-        let services = Services {
-            skills: Arc::clone(&tools.skills),
-            keys_paused: Arc::new(AtomicBool::new(false)),
-            requests: agent.client.gate().clone(),
-            mcp,
-            media: Arc::clone(&tools.media),
-            progress: Arc::clone(&tools.progress),
-            jobs: Arc::clone(&tools.jobs),
-            remote: None,
-            update: None,
-            statusline: statusline::StatusLine::load(&config),
-        };
+        let services = services(&tools, agent.client.gate().clone(), mcp, &config);
         let mut interface = Self {
             screen: Screen::new(),
             root: agent.root.clone(),
@@ -294,6 +313,7 @@ impl Interface {
             } => self.shell_done(session, &command, &output, is_error),
             Message::Compacted { session, result } => self.compacted(session, result),
             Message::Remote(incoming) => remote::handle(self, incoming),
+            Message::LocalServer(target) => onboarding::local_server_found(self, *target),
         }
     }
 

@@ -42,7 +42,7 @@ pub fn prepare(options: &Options, interactive: bool) -> Result<Setup, String> {
     let paths = Paths::detect();
     let config = config::load(&paths.config_file())?;
     let client = Client::new();
-    let (target, model_line) = choose_target(options, &config, &client, &paths)?;
+    let (target, model_line) = choose_target(options, &config, &client, &paths, interactive)?;
     client.gate().set_limit(providers::request_limit(
         config.limits.parallel_requests,
         &target.endpoint.base_url,
@@ -143,11 +143,14 @@ fn equip(
     agent.tools.extend(web.specs());
     agent.tools.push(wick_agent::turn::subagent::spec());
     agent.tools.extend(skills.spec());
+    if config.tools.plan {
+        agent.tools.push(wick_tools::plan_spec());
+    }
     agent.permissions.set_skill_rules(skills.allowed_tools());
 }
 
 /// The user's rule files when `[rules] home` allows them, and the folders imports may reach.
-fn rule_sources(config: &Config, paths: &Paths) -> RuleSources {
+pub fn rule_sources(config: &Config, paths: &Paths) -> RuleSources {
     let home = crate::paths::home();
     let user_files = if config.rules.home {
         paths.user_rule_files(home.as_deref())
@@ -158,12 +161,14 @@ fn rule_sources(config: &Config, paths: &Paths) -> RuleSources {
 }
 
 /// `-m`, else the configured model, else the one last chosen with `/model` while it still
-/// resolves, else a local server; with the line the start screen shows for it.
+/// resolves, else a local server; with the line the start screen shows for it. With none of
+/// them the interface starts without a model and asks for a provider.
 fn choose_target(
     options: &Options,
     config: &Config,
     client: &Client,
     paths: &Paths,
+    interactive: bool,
 ) -> Result<(ModelTarget, String), String> {
     let resolve = |wanted: &str| providers::resolve(Some(wanted), config, client);
     if let Some(wanted) = &options.model {
@@ -177,7 +182,14 @@ fn choose_target(
     {
         return Ok((target, format!("{name} · chosen with /model")));
     }
-    let target = providers::resolve(None, config, client)?;
+    let target = match providers::resolve(None, config, client) {
+        Ok(target) => target,
+        Err(_) if interactive => {
+            let line = "no model yet · pick a provider below".to_owned();
+            return Ok((providers::no_model_target(config), line));
+        }
+        Err(error) => return Err(error),
+    };
     let port = providers::port(&target.endpoint.base_url);
     let line = format!("{} · local server on :{port}", target.model);
     Ok((target, line))
@@ -306,7 +318,9 @@ mod tests {
         )
         .unwrap();
         let line = |options: &Options, config: &Config| {
-            choose_target(options, config, &client, &paths).unwrap().1
+            choose_target(options, config, &client, &paths, false)
+                .unwrap()
+                .1
         };
         let flagged = Options {
             model: Some("hub/small".into()),
@@ -316,7 +330,8 @@ mod tests {
         assert_eq!(line(&Options::default(), &config), "hub/big · from config");
         config.model = None;
         providers::remember(&paths, "hub/chosen");
-        let (target, shown) = choose_target(&Options::default(), &config, &client, &paths).unwrap();
+        let (target, shown) =
+            choose_target(&Options::default(), &config, &client, &paths, false).unwrap();
         assert_eq!(shown, "hub/chosen · chosen with /model");
         assert_eq!(target.model, "chosen");
     }

@@ -12,6 +12,12 @@ use super::{Block, Interface, commands, host};
 
 impl Interface {
     pub(super) fn submit(&mut self) {
+        if self.hints.login.is_some() {
+            let text = self.editor.text();
+            self.editor.clear();
+            super::onboarding::entered(self, &text);
+            return;
+        }
         let text = self.editor.submit();
         let prompt = text.trim();
         if prompt.is_empty() {
@@ -45,6 +51,10 @@ impl Interface {
             self.shell(command.trim());
             return;
         }
+        if let Some(note) = super::memory::note(prompt) {
+            super::memory::propose(self, note);
+            return;
+        }
         self.send(prompt, None);
     }
 
@@ -55,6 +65,10 @@ impl Interface {
 
     /// Starts a turn with `prompt`, after `note` when there is one.
     pub(super) fn send(&mut self, prompt: &str, note: Option<String>) {
+        if self.model.name.is_empty() {
+            super::onboarding::no_model(self);
+            return;
+        }
         let Some(mut session) = self.session.take() else {
             return;
         };

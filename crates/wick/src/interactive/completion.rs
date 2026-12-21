@@ -189,6 +189,11 @@ impl Interface {
                 "/statusline" => super::statusline::open_list(self),
                 "/config" => super::settings::open_list(self),
                 "/theme" => super::settings::open_theme_list(self),
+                "/jobs" => super::jobs_view::open_list(self),
+                "/mcp" => super::mcp_view::open_list(self),
+                "/memory" => super::memory::open_list(self),
+                "/login" => super::onboarding::open_list(self),
+                "/logout" => super::onboarding::open_logout_list(self),
                 _ => {}
             }
         }
@@ -224,6 +229,11 @@ impl Interface {
             KeyCode::Down => self.completion.index = (selected + 1) % choices.len(),
             KeyCode::Tab if !picked.is_empty() => {
                 self.take_choice(&format!("{command} {picked}"), "");
+            }
+            KeyCode::Char('x') if command == "/jobs" && self.editor.text() == "/jobs " => {
+                if !picked.is_empty() {
+                    super::jobs_view::ask_stop(self, picked);
+                }
             }
             KeyCode::Enter if !picked.is_empty() => {
                 self.take_choice(&format!("{command} {picked}"), "");

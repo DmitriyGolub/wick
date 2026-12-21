@@ -35,6 +35,9 @@ pub fn line(interface: &Interface, width: usize) -> String {
         .iter()
         .filter_map(|item| piece(interface, item))
         .collect();
+    if let Some(jobs) = super::jobs_view::footer_item(interface) {
+        pieces.push((jobs, Color::Amber));
+    }
     if let Some(remote) = super::remote::footer_text(interface) {
         pieces.push((remote, Color::Dim));
     }
@@ -48,6 +51,7 @@ pub fn line(interface: &Interface, width: usize) -> String {
 fn piece(interface: &Interface, item: &str) -> Option<(String, Color)> {
     let meter = &interface.meter;
     let text = match item {
+        "model" if interface.model.name.is_empty() => "no model".to_owned(),
         "model" => interface.model.name.clone(),
         "context" => {
             return Some(context(

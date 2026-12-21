@@ -147,6 +147,8 @@ pub struct Services {
     /// News of a newer wick.
     pub update: Option<String>,
     pub statusline: super::statusline::StatusLine,
+    /// The steps the model listed with the `plan` tool.
+    pub plan: Arc<Mutex<Vec<wick_tools::PlanItem>>>,
 }
 
 /// The list above the input: the picked line, the text it was closed at, the project's files.
@@ -187,6 +189,12 @@ pub struct Hints {
     pub last_cut: Option<String>,
     /// The way to go on after a plan the arrows point at.
     pub plan_choice: usize,
+    /// A yes-or-no question about something the user asked for.
+    pub asking: Option<super::asks::Ask>,
+    /// `/login` waits for a key or an address in the input.
+    pub login: Option<super::onboarding::Login>,
+    /// Since when `/login local` waits for a local server to answer.
+    pub waiting_local: Option<Instant>,
 }
 
 #[cfg(test)]

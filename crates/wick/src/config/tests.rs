@@ -10,6 +10,9 @@ fn reads_providers_and_keeps_defaults() {
     assert_eq!(config.permissions.mode, "ask");
     assert_eq!(config.limits.stream_idle_secs, 120);
     assert_eq!(config.sandbox().unwrap(), Sandbox::default());
+    assert!(config.tools.plan);
+    let without: Config = toml::from_str("[tools]\nplan = false\n").unwrap();
+    assert!(!without.tools.plan);
 }
 
 #[test]

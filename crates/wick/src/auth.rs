@@ -119,21 +119,38 @@ pub fn login(provider: &str) -> ExitCode {
 
 /// `wick logout PROVIDER`: forgets the saved key.
 pub fn logout(provider: &str) -> ExitCode {
-    let mut keys = load();
-    if provider == TELEGRAM {
-        keys.remove(TELEGRAM_CHAT);
-    }
-    if keys.remove(provider).is_none() {
-        eprintln!("no saved key for {provider}");
-        return ExitCode::SUCCESS;
-    }
-    match store(&keys) {
-        Ok(()) => ExitCode::SUCCESS,
+    match forget_key(provider) {
+        Ok(true) => ExitCode::SUCCESS,
+        Ok(false) => {
+            eprintln!("no saved key for {provider}");
+            ExitCode::SUCCESS
+        }
         Err(error) => {
             eprintln!("wick: {error}");
             ExitCode::from(1)
         }
     }
+}
+
+/// Forgets the saved key of `provider`; false when there was none.
+pub fn forget_key(provider: &str) -> Result<bool, String> {
+    let mut keys = load();
+    if provider == TELEGRAM {
+        keys.remove(TELEGRAM_CHAT);
+    }
+    if keys.remove(provider).is_none() {
+        return Ok(false);
+    }
+    store(&keys).map(|()| true)
+}
+
+/// The names that have a saved key, for `/logout`.
+pub fn saved_names() -> Vec<String> {
+    load()
+        .into_iter()
+        .filter(|(name, key)| name != TELEGRAM_CHAT && !key.is_empty())
+        .map(|(name, _)| name)
+        .collect()
 }
 
 fn read_hidden() -> Option<String> {

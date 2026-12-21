@@ -49,6 +49,8 @@ pub enum Message {
         result: Result<Compaction, WireError>,
     },
     Remote(crate::remote::Incoming),
+    /// `/login local` found a server.
+    LocalServer(Box<wick_agent::ModelTarget>),
 }
 
 /// A tool call that finished, to show in the scrollback.

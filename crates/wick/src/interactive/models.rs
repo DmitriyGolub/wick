@@ -95,9 +95,10 @@ fn ask_providers(interface: &Interface, filter: Option<String>) {
     std::thread::spawn(move || {
         let config = crate::config::load_or_default();
         let mut reachable = crate::providers::reachable(&config);
-        if !reachable
-            .iter()
-            .any(|(name, ..)| *name == endpoint.provider)
+        if !endpoint.base_url.is_empty()
+            && !reachable
+                .iter()
+                .any(|(name, ..)| *name == endpoint.provider)
         {
             reachable.push((endpoint.provider, endpoint.base_url, endpoint.api_key));
         }
@@ -393,6 +394,9 @@ pub fn detect_window(interface: &mut Interface) {
         return;
     };
     let target = session.agent.target.clone();
+    if target.endpoint.base_url.is_empty() {
+        return;
+    }
     interface.model.window = crate::providers::context_window(&config, &target, None);
     let client = session.agent.client.clone();
     let sender = interface.sender.clone();

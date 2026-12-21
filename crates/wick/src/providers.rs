@@ -253,6 +253,17 @@ fn target(
     }
 }
 
+/// The target of a session that has no model yet: the interface starts with it and asks for
+/// a provider; nothing is sent until one is chosen.
+pub fn no_model_target(config: &Config) -> ModelTarget {
+    let mut target = target(String::new(), None, String::new(), false, config);
+    NO_PROVIDER.clone_into(&mut target.endpoint.provider);
+    target
+}
+
+/// The provider name of [`no_model_target`].
+pub const NO_PROVIDER: &str = "none";
+
 fn known_providers(config: &Config) -> String {
     let mut names: Vec<&str> = BUILT_IN.iter().map(|(name, _, _)| *name).collect();
     names.extend(config.providers.keys().map(String::as_str));
