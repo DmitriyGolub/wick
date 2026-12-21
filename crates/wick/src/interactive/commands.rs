@@ -1,7 +1,8 @@
 //! The `/` commands: one table that the list above the input, `/help` and the dispatch share.
 
 use super::{Interface, assist, compaction, diff, models, permissions, remote, sessions, share};
-use super::{rewind, skills, status, undo};
+use super::{directories, doctor, info, pr_comments, release, side, style, terminal_setup};
+use super::{rewind, skills, status, undo, vim, workflows};
 use crate::style::Color;
 
 /// The keys, `·` between them; `/help` prints the lines and `?` lays the keys out in columns.
@@ -153,6 +154,36 @@ pub const COMMANDS: &[Command] = &[
         |interface, arguments| assist::review(interface, arguments.first),
     ),
     on_session(
+        "/security-review",
+        "[BRANCH]",
+        "review the changes for security problems only, read-only",
+        |interface, arguments| assist::security_review(interface, arguments.first),
+    ),
+    any_time(
+        "/pr-comments",
+        "[PR]",
+        "fetch the pull request's review comments with gh and give them to the model",
+        |interface, arguments| pr_comments::fetch(interface, arguments.first),
+    ),
+    on_session(
+        "/workflows",
+        "[NAME [TEXT]]",
+        "list the workflows to pick one, or run NAME: its steps run as subagents",
+        |interface, arguments| workflows::command(interface, arguments.rest),
+    ),
+    on_session(
+        "/btw",
+        "QUESTION",
+        "ask aside: answered from the conversation, kept out of it",
+        |interface, arguments| side::ask(interface, arguments.rest),
+    ),
+    on_session(
+        "/add-dir",
+        "[PATH]",
+        "let the model read and change another folder this session",
+        |interface, arguments| directories::add(interface, arguments.rest),
+    ),
+    on_session(
         "/effort",
         "[LEVEL]",
         "how hard the model thinks: low, medium, high, off or default",
@@ -260,6 +291,77 @@ pub const COMMANDS: &[Command] = &[
         "drive this session from Telegram; off stops it, unpair forgets the chat",
         |interface, arguments| remote::command(interface, arguments.first),
     ),
+    on_session(
+        "/output-style",
+        "[STYLE]",
+        "answers concise, explanatory or teaching; the choice is kept",
+        |interface, arguments| style::command(interface, arguments.first),
+    ),
+    any_time(
+        "/vim",
+        "",
+        "vim keys in the input, on or off",
+        |interface, _| {
+            vim::toggle(interface);
+        },
+    ),
+    any_time(
+        "/terminal-setup",
+        "[TERMINAL]",
+        "make Shift+Enter start a new line in this terminal",
+        |interface, arguments| terminal_setup::run(interface, arguments.first),
+    ),
+    any_time(
+        "/agents",
+        "",
+        "the subagent the model can start, and agent files found",
+        |interface, _| info::agents(interface),
+    ),
+    any_time(
+        "/hooks",
+        "",
+        "the hooks that run, by event, and where they come from",
+        |interface, _| info::hooks(interface),
+    ),
+    any_time(
+        "/doctor",
+        "",
+        "check the config, keys, model server, sandbox, terminal, git and version",
+        |interface, _| doctor::run(interface),
+    ),
+    any_time(
+        "/privacy",
+        "",
+        "what wick sends where, and what stays on this machine",
+        |interface, _| info::privacy(interface),
+    ),
+    Command {
+        aliases: &["/changelog"],
+        ..any_time(
+            "/release-notes",
+            "",
+            "what is new in this version",
+            |interface, _| release::notes(interface),
+        )
+    },
+    Command {
+        aliases: &["/update"],
+        ..any_time(
+            "/upgrade",
+            "[run]",
+            "how to update wick; run updates it now",
+            |interface, arguments| release::upgrade(interface, arguments.first),
+        )
+    },
+    Command {
+        aliases: &["/bug"],
+        ..any_time(
+            "/feedback",
+            "[TEXT]",
+            "open a GitHub issue with the version and system, never the conversation",
+            |interface, arguments| release::feedback(interface, arguments.rest),
+        )
+    },
     any_time("/help", "", "keys and commands", |interface, _| {
         help(interface);
     }),

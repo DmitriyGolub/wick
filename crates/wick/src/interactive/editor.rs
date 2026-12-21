@@ -25,6 +25,7 @@ pub struct Editor {
     pastes: Vec<(String, String)>,
     undo: Vec<undo::Snapshot>,
     last_edit: Option<undo::Edit>,
+    vim: vim::Vim,
 }
 
 /// Ctrl+R: the text typed so far and the history entry it matched.
@@ -462,3 +463,4 @@ impl Editor {
 #[cfg(test)]
 mod tests;
 mod undo;
+mod vim;

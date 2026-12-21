@@ -51,6 +51,25 @@ pub enum Message {
     Remote(crate::remote::Incoming),
     /// `/login local` found a server.
     LocalServer(Box<wick_agent::ModelTarget>),
+    /// Work a command did on another thread, finished here on the interface's.
+    Background(Background),
+}
+
+/// What a command's background thread hands back to the interface.
+pub type Background = Box<dyn FnOnce(&mut super::Interface) + Send>;
+
+/// Runs `work` on a new thread and `then` with its result on the interface's thread.
+pub fn in_background<Output: Send + 'static>(
+    sender: &Sender<Message>,
+    work: impl FnOnce() -> Output + Send + 'static,
+    then: impl FnOnce(&mut super::Interface, Output) + Send + 'static,
+) {
+    let sender = sender.clone();
+    std::thread::spawn(move || {
+        let output = work();
+        let finish: Background = Box::new(move |interface| then(interface, output));
+        let _ = sender.send(Message::Background(finish));
+    });
 }
 
 /// A tool call that finished, to show in the scrollback.

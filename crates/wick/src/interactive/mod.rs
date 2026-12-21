@@ -9,10 +9,13 @@ mod compaction;
 mod completion;
 mod context;
 mod diff;
+mod directories;
+mod doctor;
 mod editor;
 mod external;
 mod footer;
 mod host;
+mod info;
 mod jobs_view;
 mod keys;
 mod mcp_view;
@@ -24,7 +27,9 @@ mod pager;
 mod permissions;
 mod phone;
 mod plan_view;
+mod pr_comments;
 mod preview;
+mod release;
 mod remote;
 mod replay;
 mod rewind;
@@ -32,15 +37,20 @@ mod screen;
 mod sessions;
 mod settings;
 mod share;
+mod side;
 mod skills;
 mod state;
 mod status;
 mod statusline;
+mod style;
 mod terminal;
+mod terminal_setup;
 mod transcript;
 mod turns;
 mod undo;
 mod view;
+mod vim;
+mod workflows;
 mod working;
 
 use std::process::ExitCode;
@@ -85,6 +95,8 @@ struct Interface {
     images: Vec<wick_wire::BlobRef>,
     shell_notes: Vec<String>,
     pending: Option<keys::Pending>,
+    /// The `/workflows` run going on now.
+    workflow: Option<workflows::Run>,
     title: String,
     quit: bool,
     exit_status: u8,
@@ -210,7 +222,9 @@ impl Interface {
             screen: Screen::new(),
             root: agent.root.clone(),
             painter: Painter::for_stdout(),
-            editor: Editor::with_history(crate::paths::Paths::detect().input_history(&agent.root)),
+            editor: vim::with_saved(Editor::with_history(
+                crate::paths::Paths::detect().input_history(&agent.root),
+            )),
             completion: Completion::default(),
             model: Model {
                 name: agent.target.model.clone(),
@@ -240,6 +254,7 @@ impl Interface {
             images: Vec::new(),
             shell_notes: Vec::new(),
             pending: None,
+            workflow: None,
             title: String::new(),
             quit: false,
             exit_status: 0,
@@ -314,6 +329,7 @@ impl Interface {
             Message::Compacted { session, result } => self.compacted(session, result),
             Message::Remote(incoming) => remote::handle(self, incoming),
             Message::LocalServer(target) => onboarding::local_server_found(self, *target),
+            Message::Background(finish) => finish(self),
         }
     }
 

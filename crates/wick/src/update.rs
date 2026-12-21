@@ -19,6 +19,7 @@ const INSTALL_SH: &str =
     "curl -fsSL https://raw.githubusercontent.com/DmitriyGolub/wick/main/install.sh | sh";
 const INSTALL_PS1: &str =
     "irm https://raw.githubusercontent.com/DmitriyGolub/wick/main/install.ps1 | iex";
+const CARGO_INSTALL: &str = "cargo install --git https://github.com/DmitriyGolub/wick wick-cli";
 
 /// The notice from the last check, if it found a newer version.
 pub fn cached_notice() -> Option<String> {
@@ -56,6 +57,11 @@ pub fn check_in_background(found: impl FnOnce(String) + Send + 'static) {
             found(text);
         }
     });
+}
+
+/// The newest version the last check found, whether or not it is newer.
+pub fn last_seen() -> Option<String> {
+    Some(read_cache(&cache_file())?["latest"].as_str()?.to_owned())
 }
 
 /// What the user can install now: the tap's formula for brew, since it lags behind releases.
@@ -122,13 +128,16 @@ fn disabled() -> bool {
         .any(|name| std::env::var_os(name).is_some_and(|value| !value.is_empty()))
 }
 
-fn upgrade_command() -> &'static str {
+/// The command that installs the newest wick the way this one was installed.
+pub fn upgrade_command() -> &'static str {
     let binary = std::env::current_exe()
         .and_then(std::fs::canonicalize)
         .unwrap_or_default();
     let binary = binary.to_string_lossy();
     if binary.contains("/Cellar/") || binary.contains("/homebrew/") {
         BREW_UPGRADE
+    } else if binary.contains("/.cargo/bin/") {
+        CARGO_INSTALL
     } else if cfg!(windows) {
         INSTALL_PS1
     } else {

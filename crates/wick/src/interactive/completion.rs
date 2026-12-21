@@ -194,6 +194,8 @@ impl Interface {
                 "/memory" => super::memory::open_list(self),
                 "/login" => super::onboarding::open_list(self),
                 "/logout" => super::onboarding::open_logout_list(self),
+                "/workflows" => super::workflows::open_list(self),
+                "/output-style" => self.open_fixed("/output-style", &super::style::choices()),
                 _ => {}
             }
         }

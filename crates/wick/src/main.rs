@@ -12,6 +12,7 @@ mod interactive;
 mod markdown;
 mod mcp;
 mod media;
+mod output_style;
 mod paths;
 mod pricing;
 mod print;

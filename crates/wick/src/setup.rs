@@ -139,6 +139,7 @@ fn equip(
 ) {
     let rules_text = rules(&agent.root, &rule_sources(config, paths));
     agent.system = system_prompt(environment, &rules_text, &skills.catalog());
+    crate::output_style::apply(&mut agent.system, crate::output_style::saved(paths));
     agent.tools = wick_tools::specs();
     agent.tools.extend(web.specs());
     agent.tools.push(wick_agent::turn::subagent::spec());
@@ -224,7 +225,7 @@ fn context_window(
 }
 
 /// Hooks from the config and from the settings files it names.
-fn hooks(config: &Config, cancel: &Arc<AtomicBool>) -> Result<HookState, String> {
+pub fn hooks(config: &Config, cancel: &Arc<AtomicBool>) -> Result<HookState, String> {
     let home =
         std::env::var_os("HOME").map_or_else(std::path::PathBuf::new, std::path::PathBuf::from);
     let mut sources = vec![config.hooks.clone()];

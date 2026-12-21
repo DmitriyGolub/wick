@@ -139,7 +139,7 @@ fn search(interface: &mut Interface, key: &KeyEvent) -> bool {
 }
 
 fn edit(interface: &mut Interface, key: &KeyEvent) {
-    if search(interface, key) || interface.complete(key) {
+    if search(interface, key) || interface.complete(key) || interface.editor.vim_key(key) {
         return;
     }
     let pending = interface.pending.take();

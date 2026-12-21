@@ -10,6 +10,7 @@ use super::diff::git;
 
 const INIT_PROMPT: &str = include_str!("prompts/init.md");
 const REVIEW_PROMPT: &str = include_str!("prompts/review.md");
+const SECURITY_PROMPT: &str = include_str!("prompts/security.md");
 const NEW_FILE: &str = "AGENTS.md does not exist yet: create it with the write tool.";
 const EXISTING_FILE: &str = "AGENTS.md already exists: read it first, keep what is still true, \
 fix what is wrong or missing with the edit tool, and do not rewrite it from scratch or drop the \
@@ -40,6 +41,34 @@ fn init_prompt(root: &Path) -> String {
 /// `/review [BRANCH]`: a read-only turn that reviews the uncommitted changes, or the changes of
 /// this branch against BRANCH.
 pub fn review(interface: &mut Interface, branch: Option<&str>) {
+    read_only_review(interface, "/review", REVIEW_PROMPT, branch);
+}
+
+/// `/security-review [BRANCH]`: the same read-only turn, looking for vulnerabilities only; on a
+/// clean tree it compares with the remote's default branch.
+pub fn security_review(interface: &mut Interface, branch: Option<&str>) {
+    let fallback = default_branch(&interface.root);
+    let clean =
+        git(&interface.root, &["status", "--porcelain"]).is_some_and(|status| status.is_empty());
+    let branch = branch.or(fallback.as_deref().filter(|_| clean));
+    read_only_review(interface, "/security-review", SECURITY_PROMPT, branch);
+}
+
+/// The branch `origin/HEAD` points at, such as `origin/main`.
+fn default_branch(root: &Path) -> Option<String> {
+    let reference = git(
+        root,
+        &["symbolic-ref", "--quiet", "refs/remotes/origin/HEAD"],
+    )?;
+    Some(reference.trim_start_matches("refs/remotes/").to_owned())
+}
+
+fn read_only_review(
+    interface: &mut Interface,
+    command: &str,
+    template: &str,
+    branch: Option<&str>,
+) {
     let target = match review_target(&interface.root, branch) {
         Ok(target) => target,
         Err(problem) => {
@@ -56,8 +85,8 @@ pub fn review(interface: &mut Interface, branch: Option<&str>) {
         interface.modes.after_review = Some(mode);
     }
     interface.say("reviewing read-only; the mode comes back after the answer");
-    let line = branch.map_or_else(|| "/review".to_owned(), |name| format!("/review {name}"));
-    let prompt = REVIEW_PROMPT.trim_end().replace("{target}", &target);
+    let line = branch.map_or_else(|| command.to_owned(), |name| format!("{command} {name}"));
+    let prompt = template.trim_end().replace("{target}", &target);
     interface.send(&line, Some(prompt));
 }
 

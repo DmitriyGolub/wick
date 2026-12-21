@@ -9,6 +9,7 @@ use crate::render;
 use crate::style::Color;
 
 const PROMPT: &str = "❯ ";
+const VIM_NORMAL_PROMPT: &str = "❮ ";
 const RULE: &str = "─";
 
 pub fn live(interface: &Interface) -> Live {
@@ -27,7 +28,9 @@ pub fn live(interface: &Interface) -> Live {
     let (input, input_row, column) = input_rows(interface, most_rows);
     let mut bottom = vec![rule.clone()];
     for (index, row) in input.iter().enumerate() {
-        let lead = if index == 0 {
+        let lead = if index == 0 && interface.editor.vim_normal() {
+            painter.paint(Color::Amber, VIM_NORMAL_PROMPT)
+        } else if index == 0 {
             painter.paint(super::mode::color(&interface.modes.current), PROMPT)
         } else {
             " ".repeat(PROMPT.chars().count())
@@ -104,6 +107,7 @@ fn activity_lines(interface: &Interface) -> Vec<String> {
         lines.push(format!("  {}", painter.paint(Color::Dim, &text)));
     }
     lines.extend(super::plan_view::row(interface));
+    lines.extend(super::workflows::live_lines(interface));
     if let Some(status) = status_line(interface) {
         lines.extend(status.split('\n').map(str::to_owned));
     }
