@@ -33,7 +33,7 @@ pub fn handle(interface: &mut Interface, event: &Event) {
                 interface.hints.undone_prompt = false;
             }
         }
-        Event::Paste(text) => interface.editor.paste(text),
+        Event::Paste(text) => interface.paste_text(text),
         _ => {}
     }
 }

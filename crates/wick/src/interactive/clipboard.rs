@@ -1,11 +1,11 @@
 //! Ctrl+V: an image from the clipboard becomes `[Image #N]` in the input and goes to the model
-//! with the message. The terminal pastes only text, so the image is read here, the way each
+//! with the message. So does a pasted or dragged path to a picture file. The terminal pastes only text, so the image is read here, the way each
 //! system allows: `osascript` on macOS, `wl-paste` or `xclip` on Linux, PowerShell on Windows.
 //! `/copy` writes text the other way: `pbcopy`, `wl-copy`, `xclip` or `clip`, and the
 //! terminal's own clipboard (OSC 52) over SSH or when none of them works.
 
 use std::io::Write;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use base64::Engine;
@@ -16,9 +16,38 @@ use wick_wire::{BlobRef, ContentBlock};
 use super::Interface;
 use crate::paths::Paths;
 
-const MEDIA_TYPE: &str = "image/png";
+/// Picture files a pasted path or an `@` pick attaches, with the media type each is sent as.
+const PICTURES: &[(&str, &str)] = &[
+    ("png", "image/png"),
+    ("jpg", "image/jpeg"),
+    ("jpeg", "image/jpeg"),
+    ("gif", "image/gif"),
+    ("webp", "image/webp"),
+];
 
 impl Interface {
+    /// Pasted text: one path to a picture file attaches it, anything else goes into the input.
+    pub(super) fn paste_text(&mut self, text: &str) {
+        let label = picture_path(text, &self.root).and_then(|path| self.image_label(&path));
+        match label {
+            Some(label) => self.editor.insert(&label),
+            None => self.editor.paste(text),
+        }
+    }
+
+    /// Stores the picture at `path` for the next message and returns its `[Image #N]`; none when
+    /// it is not a picture or the model takes no images.
+    pub(super) fn image_label(&mut self, path: &Path) -> Option<String> {
+        if self.model.sees_images == Some(false) {
+            return None;
+        }
+        let extension = picture_extension(path)?;
+        let bytes = std::fs::read(path).ok()?;
+        let blob = BlobRef::store(&Paths::detect().blobs(), &bytes, &extension).ok()?;
+        self.images.push(blob);
+        Some(format!("[Image #{}]", self.images.len()))
+    }
+
     pub(super) fn paste_image(&mut self) {
         if self.model.sees_images == Some(false) {
             self.say(&format!(
@@ -56,11 +85,68 @@ impl Interface {
             .enumerate()
             .filter(|(index, _)| prompt.contains(&format!("[Image #{}]", index + 1)))
             .map(|(_, data)| ContentBlock::Image {
-                media_type: MEDIA_TYPE.into(),
+                media_type: media_type(&data).into(),
                 data,
             })
             .collect()
     }
+}
+
+/// The picture file one pasted path names: quotes, `file://` and `\ ` escapes undone, `~`
+/// and paths relative to `root` resolved.
+fn picture_path(text: &str, root: &Path) -> Option<PathBuf> {
+    let text = text.trim();
+    if text.is_empty() || text.contains('\n') {
+        return None;
+    }
+    let text = text.strip_prefix("file://").unwrap_or(text);
+    let quoted = ['\'', '"']
+        .iter()
+        .find_map(|quote| text.strip_prefix(*quote)?.strip_suffix(*quote));
+    let unescaped = quoted.map_or_else(|| unescape(text), str::to_owned);
+    let path = match unescaped.strip_prefix("~/") {
+        Some(rest) => PathBuf::from(std::env::var_os("HOME")?).join(rest),
+        None => root.join(&unescaped),
+    };
+    (picture_extension(&path).is_some() && path.is_file()).then_some(path)
+}
+
+/// A shell-escaped path as typed: `\ ` is a space, `\(` a bracket.
+fn unescape(text: &str) -> String {
+    let mut output = String::with_capacity(text.len());
+    let mut characters = text.chars();
+    while let Some(character) = characters.next() {
+        if character == '\\' {
+            output.extend(characters.next());
+        } else {
+            output.push(character);
+        }
+    }
+    output
+}
+
+/// The extension a picture is stored under, `jpeg` written as `jpg`; none for other files.
+fn picture_extension(path: &Path) -> Option<String> {
+    let extension = path.extension()?.to_str()?.to_lowercase();
+    PICTURES
+        .iter()
+        .any(|(known, _)| *known == extension)
+        .then(|| {
+            if extension == "jpeg" {
+                "jpg".into()
+            } else {
+                extension
+            }
+        })
+}
+
+/// The media type a stored image is sent as, from its file name.
+fn media_type(blob: &BlobRef) -> &'static str {
+    let extension = blob.0.rsplit('.').next().unwrap_or_default();
+    PICTURES
+        .iter()
+        .find(|(known, _)| *known == extension)
+        .map_or("image/png", |(_, media)| *media)
 }
 
 /// Puts `text` on the clipboard; the answer says how, for the user.
@@ -163,4 +249,37 @@ fn quiet(command: &mut Command) -> bool {
         .stderr(Stdio::null())
         .status()
         .is_ok_and(|status| status.success())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_pasted_picture_path_is_found_however_it_is_quoted() {
+        let folder = tempfile::tempdir().unwrap();
+        let root = folder.path();
+        std::fs::write(root.join("my shot (1).PNG"), b"png").unwrap();
+        std::fs::write(root.join("notes.txt"), b"text").unwrap();
+        let expected = Some(root.join("my shot (1).PNG"));
+        assert_eq!(picture_path("my\\ shot\\ \\(1\\).PNG ", root), expected);
+        assert_eq!(picture_path("'my shot (1).PNG'", root), expected);
+        let absolute = format!("file://{}", root.join("my shot (1).PNG").display());
+        assert_eq!(picture_path(&absolute, root), expected);
+        assert_eq!(picture_path("notes.txt", root), None);
+        assert_eq!(picture_path("missing.png", root), None);
+        assert_eq!(picture_path("a.png\nb.png", root), None);
+    }
+
+    #[test]
+    fn images_go_out_with_the_media_type_of_their_file() {
+        assert_eq!(
+            picture_extension(Path::new("a/b.JPEG")).as_deref(),
+            Some("jpg")
+        );
+        assert_eq!(picture_extension(Path::new("a/b.svg")), None);
+        assert_eq!(media_type(&BlobRef("00ff.jpg".into())), "image/jpeg");
+        assert_eq!(media_type(&BlobRef("00ff.webp".into())), "image/webp");
+        assert_eq!(media_type(&BlobRef("00ff.png".into())), "image/png");
+    }
 }

@@ -128,7 +128,7 @@ wick --json -p "…"                            # 以 JSON 输出回答、token�
 | `/` 和 `@` | 命令列表和项目文件，边输入边筛选 |
 | `!命令` | 在 shell 中运行；输出会随下一条消息交给模型 |
 | 上 / 下、Ctrl+R | 本项目以前的输入，跨会话保存 |
-| Ctrl+V | 粘贴图片 |
+| Ctrl+V，或粘贴、拖入图片路径 | 附加图片；在 `@` 列表里选中图片也一样 |
 | Ctrl+G、Ctrl+X Ctrl+E | 在 `$EDITOR` 中编写输入 |
 | Ctrl+A/E/K/U/W/Y、Alt+B/F/D | readline 式编辑 |
 | Ctrl+Z | 挂起；`fg` 恢复 |

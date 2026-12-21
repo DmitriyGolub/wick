@@ -128,7 +128,7 @@ In the conversation, type `/` for the list of every command and skill; it narrow
 | `/` and `@` | command list and project files, narrowing as you type |
 | `!command` | run it in the shell; the output goes to the model with your next message |
 | Up / Down, Ctrl+R | earlier prompts of this project, kept between sessions |
-| Ctrl+V | paste an image |
+| Ctrl+V, or paste or drag a picture's path | attach an image; so does picking a picture from the `@` list |
 | Ctrl+G, Ctrl+X Ctrl+E | write the prompt in `$EDITOR` |
 | Ctrl+A/E/K/U/W/Y, Alt+B/F/D | readline editing |
 | Ctrl+Z | suspend; `fg` brings wick back |

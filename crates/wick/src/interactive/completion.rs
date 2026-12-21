@@ -1,6 +1,7 @@
 //! The list that opens above the input while a `/` command is typed: every command and skill
 //! that matches the typed text, best first, ↑ ↓ to pick, Tab to complete, Enter to run, Esc to
-//! close. An `@` word opens the same list with project files; Tab or Enter puts the path in.
+//! close. An `@` word opens the same list with project files; Tab or Enter puts the path in, or
+//! attaches the picture when the file is one.
 //! After `/model ` or `/resume ` it lists what the command takes, narrowed by the typed text.
 
 use crossterm::event::{KeyCode, KeyEvent};
@@ -132,7 +133,9 @@ impl Interface {
             }
             KeyCode::Down => self.completion.index = (selected + 1) % choices.len(),
             KeyCode::Tab | KeyCode::Enter if choices[selected].name.starts_with('@') => {
-                let path = format!("{} ", choices[selected].name);
+                let name = &choices[selected].name;
+                let picture = self.image_label(&self.root.join(&name[1..]));
+                let path = picture.unwrap_or_else(|| name.clone()) + " ";
                 self.editor.replace_word_before_cursor(&path);
                 self.completion.index = 0;
             }
