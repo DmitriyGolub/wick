@@ -3,7 +3,7 @@
 //! that run together are asked one at a time. The session comes back with the answers.
 
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{Sender, channel};
+use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex};
 
 use serde_json::Value;
@@ -264,17 +264,8 @@ impl Host for StepHost {
         if self.cancel.load(Ordering::Relaxed) {
             return stopped;
         }
-        let (reply, answer) = channel();
-        let question = Message::Approve {
-            tool: tool.to_owned(),
-            summary: crate::render::with_media_note(tool, arguments, summary, &self.tools),
-            preview: super::super::preview::of(tool, arguments, &self.tools),
-            reply,
-        };
-        if self.sender.send(question).is_err() {
-            return stopped;
-        }
-        answer.recv().unwrap_or(stopped)
+        super::super::host::ask_approval(&self.sender, &self.tools, (tool, arguments, summary))
+            .unwrap_or(stopped)
     }
 
     fn run_tool(&mut self, name: &str, arguments: &Value) -> ToolReply {

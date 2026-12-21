@@ -186,21 +186,11 @@ impl Host for ChannelHost<'_> {
     }
 
     fn approve(&mut self, tool: &str, arguments: &Value, summary: &str) -> Answer {
-        let (reply, answer) = channel();
-        let question = Message::Approve {
-            tool: tool.to_owned(),
-            summary: crate::render::with_media_note(tool, arguments, summary, self.tools),
-            preview: super::preview::of(tool, arguments, self.tools),
-            reply,
-        };
-        if self.sender.send(question).is_err() {
-            return Answer::No {
-                reason: "the interface closed".into(),
-            };
-        }
-        let answer = answer.recv().unwrap_or(Answer::No {
+        let closed = Answer::No {
             reason: "the interface closed".into(),
-        });
+        };
+        let call = (tool, arguments, summary);
+        let answer = ask_approval(&self.sender, self.tools, call).unwrap_or(closed);
         if answer == Answer::AlwaysInProject {
             self.save_grant(tool, arguments);
         }
@@ -311,6 +301,23 @@ pub fn start_shell(session: Box<Session>, command: String, sender: Sender<Messag
 }
 
 /// Asks the model for a summary on a new thread and sends the session back.
+/// Asks the interface about a call and waits; `None` once the interface is gone.
+pub fn ask_approval(
+    sender: &Sender<Message>,
+    tools: &ToolContext,
+    (tool, arguments, summary): (&str, &Value, &str),
+) -> Option<Answer> {
+    let (reply, answer) = channel();
+    let question = Message::Approve {
+        tool: tool.to_owned(),
+        summary: crate::render::with_media_note(tool, arguments, summary, tools),
+        preview: super::preview::of(tool, arguments, tools),
+        reply,
+    };
+    sender.send(question).ok()?;
+    answer.recv().ok()
+}
+
 pub fn start_compact(mut session: Box<Session>, keep_tokens: u64, sender: Sender<Message>) {
     std::thread::spawn(move || {
         session.redo = None;
