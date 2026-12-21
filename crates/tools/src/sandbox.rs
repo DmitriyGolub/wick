@@ -135,7 +135,67 @@ pub(crate) fn launch(script: &str, cwd: &Path, context: &ToolContext, escalated:
             .writable
             .extend(existing(&context.added_directories()));
     }
-    confined(script, cwd, &grants, context.sandbox.network)
+    let network = context.sandbox.network || reaches_out(script);
+    confined(script, cwd, &grants, network)
+}
+
+/// Commands whose whole job is the network: GitHub, git remotes and package downloads. They
+/// get it inside the sandbox, which still keeps their writes in the project; code they could
+/// run, such as tests, stays offline.
+const NETWORK_COMMANDS: &[&str] = &[
+    "gh",
+    "git fetch",
+    "git pull",
+    "git push",
+    "git clone",
+    "git ls-remote",
+    "git submodule update",
+    "npm install",
+    "npm ci",
+    "npm view",
+    "pnpm install",
+    "yarn install",
+    "bun install",
+    "pip install",
+    "pip download",
+    "uv sync",
+    "uv add",
+    "uv pip install",
+    "cargo fetch",
+    "go mod download",
+];
+
+/// True when every part of `script` is one of the network commands.
+fn reaches_out(script: &str) -> bool {
+    let parts: Vec<&str> = script
+        .split(['|', ';', '&', '\n'])
+        .map(str::trim)
+        .filter(|part| !part.is_empty())
+        .collect();
+    !parts.is_empty()
+        && !script.contains("$(")
+        && !script.contains('`')
+        && parts.iter().all(|part| {
+            NETWORK_COMMANDS
+                .iter()
+                .any(|command| *part == *command || part.starts_with(&format!("{command} ")))
+        })
+}
+
+#[cfg(test)]
+mod network_tests {
+    use super::reaches_out;
+
+    #[test]
+    fn only_network_commands_get_the_network() {
+        assert!(reaches_out("gh pr view 12 --comments"));
+        assert!(reaches_out("git fetch origin && git pull --rebase"));
+        assert!(reaches_out("npm install"));
+        assert!(!reaches_out("npm install && npm test"));
+        assert!(!reaches_out("curl https://example.com"));
+        assert!(!reaches_out("gh pr view $(cat secret)"));
+        assert!(!reaches_out("python3 -c 'import urllib'"));
+    }
 }
 
 /// Starts `true` in the sandbox, for `/doctor`: why it cannot start when it cannot.

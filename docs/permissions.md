@@ -111,6 +111,8 @@ The caches are named one by one, and only those that already exist open: `~/Libr
 
 The network is off, but loopback stays open: a command can start a dev server on `127.0.0.1` or `::1` and the tests can reach it. That is the one opening, chosen so `npm run dev`, `cargo test` with a local server and similar work without leaving the sandbox. On macOS the Seatbelt profile allows binding any port and connections from and to this machine, as Codex does, so a command can also reach servers that already run here: a local model server, a database, and a local proxy, if you run one, which can lead further out. On Linux `--unshare-net` gives each command its own loopback: servers the same command starts answer, the machine's own don't, and a server started with `run_in_background` can't be reached from a later command. `network = true` opens everything.
 
+A few commands get the network inside the sandbox because reaching out is their whole job: `gh`, `git fetch`, `pull`, `push`, `clone`, `ls-remote` and `submodule update`, and package downloads (`npm install` and `ci`, `pnpm`, `yarn` and `bun install`, `pip install`, `uv sync` and `add`, `cargo fetch`, `go mod download`). Their writes still stay in the project. Every part of the command has to be one of them, so `npm install && npm test` stays offline, and code they could run, such as tests, never gets the network this way. Read-only `gh` commands (`gh pr view`, `list`, `diff`, `checks`, `gh issue view`, `gh run view` and the like) run without asking, as `git status` does; `gh pr create` and other writes still ask.
+
 ```toml
 [sandbox]
 mode = "workspace-write"   # or "read-only", or "off"
