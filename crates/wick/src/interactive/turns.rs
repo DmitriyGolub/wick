@@ -174,7 +174,10 @@ impl Interface {
         };
         self.tell_phone(|remote| remote.settle(&answer, button));
         let line = super::approval::settled(self.painter, &approval, &answer);
-        self.flush_explored();
+        if !self.stream.exploring.steps.is_empty() {
+            self.flush_explored();
+            self.finished.push(String::new());
+        }
         self.finished.push(line);
         let _ = approval.reply.send(answer);
     }

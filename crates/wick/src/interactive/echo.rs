@@ -108,15 +108,15 @@ impl Interface {
     /// Dim text indented under the transcript; under a command's echo, the first row hangs
     /// from `⎿` and the rest line up with it.
     pub(super) fn say(&mut self, text: &str) {
-        let under_echo = self
+        let right_under = self
             .stream
             .echo
             .at
-            .is_some_and(|at| at + 1 == self.finished.len())
-            || self.stream.echo.branch_end == Some(self.finished.len());
+            .is_some_and(|at| at + 1 == self.finished.len());
+        let under_echo = self.stream.echo.at.is_some() || self.stream.echo.branch_end.is_some();
         let indent = if under_echo { 4 } else { 2 };
         let room = screen::terminal_width().saturating_sub(indent + 1);
-        let mut first = self.stream.echo.branch_end.is_none() && under_echo;
+        let mut first = self.stream.echo.branch_end.is_none() && right_under;
         for row in text
             .split('\n')
             .flat_map(|line| crate::text::wrapped(line, room))
