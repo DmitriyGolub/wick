@@ -96,6 +96,8 @@ wick --json -p "…"                            # 以 JSON 输出回答、token�
 
 不加 `-m` 时，wick 依次使用 `~/.config/wick/config.toml` 里的 `model`、上次用 `/model` 选的模型、第一个找到的本地服务。都没有时，wick 照样打开，并给出一个列表：OpenRouter、OpenAI、Gemini、DeepSeek、Groq、其他 OpenAI 兼容服务，或“我来启动本地服务”，选它后 wick 会等服务响应。选云服务商时，输入框隐藏输入的密钥，像 `wick login` 一样保存，然后打开 `/model`。
 
+从桌面应用、launchd 或 cron 启动、`PATH` 里只有系统目录时，wick 每天向登录 shell 询问一次 `PATH`，并交给它启动的命令、钩子和 MCP 服务器，这样 Homebrew 和 nvm 安装的工具都能找到。
+
 在对话中输入 `/` 会弹出全部命令和技能，边输入边筛选，`/stl` 也能找到 `/statusline`。Tab 补全，Enter 执行，输错时会提示最接近的命令。常用的几个：
 
 | 命令 | 作用 |
@@ -254,6 +256,29 @@ video = "openrouter/google/veo-3.1"   # 不设置则不生成视频
 
 权限询问会带上命令或 diff，以及 Yes、Always、No 按钮。选择后按钮消失，消息里写明是谁回答的；终端照常可用，先到的回答生效。长 diff 在消息里截断，完整内容作为文件附上。聊天菜单里有 `/status`、`/stop`、`/mode`、`/model`、`/new`、`/undo`、`/unpair` 和 `/help`；`/mode`、`/model` 和 `/undo` 用按钮回答。工具输出默认只留在终端，设置 `[remote] full_output = true` 后，短输出作为消息发送，长输出作为文件发送。Telegram 的服务器能看到这些消息。
 
+## 在 hc 下运行
+
+[herdr-core](https://github.com/herdrdev/herdr-core)（`hc`）把程序和代理放在终端里运行，你离开后它们照样活着。在 hc 终端里，wick 通过 OSC 7501 报告状态：准备好时是 `idle`，一轮进行中是 `working`，等待批准时是 `blocked`，一轮结束是 `done`。这样 `hc wait` 知道 wick 何时完成，启动 wick 的代理也能得知它已完成或在等你。
+
+在 `~/.config/herdr-core/templates/wick.md` 放一个模板，任何代理都能给 wick 派任务：
+
+```markdown
+---
+description: wick, a light coding agent. Give it one task and the files.
+command: wick
+---
+Work only on the task below. When you are done, say what you changed.
+```
+
+```sh
+hc run --bg --name fix --cwd ~/app wick "tests in tests/api fail, find out why"
+hc wait fix
+hc read fix --lines 60
+hc exec --cwd ~/app wick -p "summarize the last commit"    # 一个回答，退出码照常
+```
+
+`hc kill` 会给 wick 发 hangup 信号，wick 退出前会停止它启动的命令。想让开发服务器在 wick 退出后继续运行，就让模型通过 hc 启动它（`hc run --bg --name web npm run dev`），而不是用 `run_in_background`。
+
 ## 工作流
 
 工作流用一个 Markdown 文件运行多个子代理。把 `NAME.md` 放进项目的 `.wick/workflows` 或 `.claude/workflows`（项目需受信任，和技能一样），或放进 `~/.config/wick/workflows`，然后运行 `/workflows NAME 文本`：
@@ -286,7 +311,7 @@ wick 运行 Claude Code 格式的钩子，现有脚本无需修改：`SessionSta
 
 ## 权限
 
-任何可能改动项目的操作，wick 都会先询问，并在提问中显示 diff、新文件内容或完整命令。读取文件以及 `ls`、`git status`、`rg` 这类命令不需要确认。命令在操作系统沙箱中运行，只能写项目内的文件和已知的工具缓存，除 localhost 外无网络：macOS 用 Seatbelt，Linux 用 bubblewrap，Windows 暂无。提问会以边框对话框取代输入框，显示命令或 diff，以及一个列表：是；是，并在本次会话中不再询问（命令按 `npm run *`，修改按文件，抓取按域名）；同样的规则永久保存到本项目；切换到 auto-edit；否并说明原因。用方向键、数字或 `y a p n` 选择。项目授权写进你自己的配置，而不是仓库。长命令运行时会显示最后几行输出；`run_in_background` 可让开发服务器在后台运行，wick 退出时会停止它。模式、规则、沙箱和 `--no-ask` 见 [docs/permissions.md](docs/permissions.md)（英文）。
+任何可能改动项目的操作，wick 都会先询问，并在提问中显示 diff、新文件内容或完整命令。读取文件以及 `ls`、`git status`、`rg` 这类命令不需要确认。命令在操作系统沙箱中运行，只能写项目内的文件和已知的工具缓存，除 localhost 外无网络：macOS 用 Seatbelt，Linux 用 bubblewrap，Windows 暂无。提问会以边框对话框取代输入框，显示命令或 diff，以及一个列表：是；是，并在本次会话中不再询问（命令按 `npm run *`，修改按文件，抓取按域名）；同样的规则永久保存到本项目；切换到 auto-edit；否并说明原因。用方向键、数字或 `y a p n` 选择。项目授权写进你自己的配置，而不是仓库。长命令运行时会显示最后几行输出；`run_in_background` 可让开发服务器在后台运行；wick 退出、收到 SIGTERM 或失去终端时，会停止它以及它留下的进程。命令先收到 SIGTERM，有一秒清理时间，然后是 SIGKILL。`bash_output` 可以等待 `ready` 这样的行，不必轮询。模式、规则、沙箱和 `--no-ask` 见 [docs/permissions.md](docs/permissions.md)（英文）。
 
 ## 技能
 

@@ -96,6 +96,8 @@ wick --json -p "…"                            # answer, tokens, cost and sessi
 
 Without `-m`, wick takes `model` from `~/.config/wick/config.toml`, then the model you last picked with `/model`, then the first local server it finds. With none of them, wick opens anyway with a list: OpenRouter, OpenAI, Gemini, DeepSeek, Groq, another OpenAI-compatible server, or "I'll start a local server", which waits for one to answer. A cloud provider asks for its key with the input masked, saves it as `wick login` does and opens `/model`.
 
+Started from a desktop app, launchd or cron with only the system folders on `PATH`, wick asks your login shell for its `PATH` once a day and gives it to the commands, hooks and MCP servers it starts, so tools from Homebrew or nvm are found.
+
 In the conversation, type `/` for the list of every command and skill; it narrows as you type, and `/stl` finds `/statusline` too. Tab completes, Enter runs, a typo gets "did you mean". The ones you'll use most:
 
 | Command | What it does |
@@ -254,6 +256,29 @@ A turn in the chat is your message, one status message and the answer. The bot p
 
 Permission questions come with the command or the diff and Yes, Always and No buttons. After a choice the buttons go away and the message says who answered; the terminal keeps working, and whichever side answers first wins. A long diff is cut in the message and attached whole as a file. The chat menu has `/status`, `/stop`, `/mode`, `/model`, `/new`, `/undo`, `/unpair` and `/help`; `/mode`, `/model` and `/undo` answer with buttons. Tool output stays in the terminal unless you set `[remote] full_output = true`; then short output comes as a message and long output as a file. Telegram's servers see these messages.
 
+## Under hc
+
+[herdr-core](https://github.com/herdrdev/herdr-core) (`hc`) runs programs and agents in terminals that stay alive after you leave. Inside an hc terminal wick reports its status with OSC 7501: `idle` when it is ready, `working` during a turn, `blocked` while an approval waits, `done` when the turn ends. So `hc wait` knows when wick has finished, and an agent that started wick hears that it is done or waits for you.
+
+A template in `~/.config/herdr-core/templates/wick.md` lets any agent give wick a task:
+
+```markdown
+---
+description: wick, a light coding agent. Give it one task and the files.
+command: wick
+---
+Work only on the task below. When you are done, say what you changed.
+```
+
+```sh
+hc run --bg --name fix --cwd ~/app wick "tests in tests/api fail, find out why"
+hc wait fix
+hc read fix --lines 60
+hc exec --cwd ~/app wick -p "summarize the last commit"    # one answer, exit code as usual
+```
+
+`hc kill` hangs wick up; wick stops the commands it started before it leaves. To keep a dev server after wick exits, have it run through hc (`hc run --bg --name web npm run dev`) instead of `run_in_background`.
+
 ## Workflows
 
 A workflow runs several subagents from one Markdown file. Put `NAME.md` in `.wick/workflows` or `.claude/workflows` of the project (a trusted one, as for skills) or in `~/.config/wick/workflows`, and run it with `/workflows NAME text`:
@@ -286,7 +311,7 @@ wick runs hooks in the Claude Code format, so your scripts work unchanged: `Sess
 
 ## Permissions
 
-wick asks before anything that can change your project, and the question shows the diff, the new file or the whole command. Reading files and commands like `ls`, `git status` or `rg` run without asking. Commands run in an OS sandbox that writes only inside the project and to known tool caches, with no network except localhost: Seatbelt on macOS, bubblewrap on Linux, none yet on Windows. A question opens a box in place of the input, with the command or the diff and a list: yes, yes and don't ask again this session (`npm run *` for a command, the file for an edit, the host for a fetch), the same saved for this project, switch to auto-edit, or no with a reason. Arrows, digits or `y a p n` pick. Project grants go to your own config, not to the repository. Long commands show their last lines as they run; `run_in_background` keeps a dev server going, and wick stops it on exit. Modes, rules, the sandbox and `--no-ask` are in [docs/permissions.md](docs/permissions.md).
+wick asks before anything that can change your project, and the question shows the diff, the new file or the whole command. Reading files and commands like `ls`, `git status` or `rg` run without asking. Commands run in an OS sandbox that writes only inside the project and to known tool caches, with no network except localhost: Seatbelt on macOS, bubblewrap on Linux, none yet on Windows. A question opens a box in place of the input, with the command or the diff and a list: yes, yes and don't ask again this session (`npm run *` for a command, the file for an edit, the host for a fetch), the same saved for this project, switch to auto-edit, or no with a reason. Arrows, digits or `y a p n` pick. Project grants go to your own config, not to the repository. Long commands show their last lines as they run; `run_in_background` keeps a dev server going, and wick stops it, with whatever it left running, when wick exits, is killed with SIGTERM or loses its terminal. A command first gets SIGTERM and a second to clean up, then SIGKILL; `bash_output` can wait for a line such as `ready` instead of polling. Modes, rules, the sandbox and `--no-ask` are in [docs/permissions.md](docs/permissions.md).
 
 ## Skills
 
