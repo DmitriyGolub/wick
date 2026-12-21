@@ -11,7 +11,7 @@ use crate::render::{ANSWER_MARK, THOUGHT_MARK};
 
 const DEFAULT_PAGER: &str = "less -R";
 /// What `less` shows on its last line, so it is clear how to get back.
-const LESS_PROMPT: &str = "-Pwick transcript · ↑↓ space scroll · / search · q back to wick";
+const LESS_PROMPT: &str = "-Pswick transcript · ↑↓ space scroll · / search · q back to wick";
 const CALL_MARK: &str = "●";
 
 /// The text for the pager and the line each tool call starts on, counted from 1.
@@ -232,6 +232,12 @@ mod tests {
         assert_eq!(transcript.calls, [(7, "● bash  ls".to_owned())]);
         assert_eq!(lines[6], "● bash  ls");
         assert_eq!(lines[36], "  │ line 30");
+    }
+
+    #[test]
+    fn less_shows_the_prompt_text_on_every_line() {
+        assert!(LESS_PROMPT.starts_with("-Ps"));
+        assert!(!LESS_PROMPT.contains(['?', ':', '.', '%', '\\']));
     }
 
     #[test]
