@@ -18,6 +18,14 @@ pub enum Confirm {
 
 const PROMPT_WIDTH: usize = 60;
 
+/// The turns the last `/undo` took: the messages, and what the checkpoints need to put the
+/// files back.
+pub struct Redo {
+    undone: wick_tools::Undone,
+    messages: Vec<wick_wire::Message>,
+    keep: usize,
+}
+
 /// `/undo` alone opens the rewind list; `/undo N` asks to take back the last N turns.
 pub fn propose(interface: &mut Interface, turns: Option<&str>) {
     let Some(turns) = turns else {
@@ -131,12 +139,58 @@ pub fn take_back(interface: &mut Interface, turns: usize) {
     let Some(session) = interface.session.as_mut() else {
         return;
     };
-    let Some(plan) = session.checkpoints.undo(turns) else {
+    let Some((plan, undone)) = session.checkpoints.undo_keeping(turns) else {
         interface.say("nothing to undo");
         return;
     };
+    let messages = session.agent.history.get(plan.keep..).unwrap_or_default();
+    session.redo = Some(Redo {
+        undone,
+        messages: messages.to_vec(),
+        keep: plan.keep,
+    });
     rewind_conversation(interface, plan.keep);
-    interface.say(&format!("undone · {} restored", files(plan.files.len())));
+    interface.say(&format!(
+        "undone · {} restored · /redo puts it back",
+        files(plan.files.len())
+    ));
+    interface.finished.push(String::new());
+}
+
+/// `/redo`: puts back the turns the last `/undo` took, files and messages, when neither the
+/// conversation nor the files changed since.
+pub fn redo(interface: &mut Interface) {
+    let Some(session) = interface.session.as_mut() else {
+        return;
+    };
+    let Some(redo) = session.redo.take() else {
+        interface.say("nothing to redo; /redo puts back what /undo took");
+        return;
+    };
+    if session.agent.history.len() != redo.keep {
+        interface.say("the conversation went on since /undo, so there is nothing to redo");
+        return;
+    }
+    let restored = match session.checkpoints.redo(&redo.undone) {
+        Ok(restored) => restored,
+        Err(reason) => {
+            session.redo = Some(redo);
+            interface.say(&format!("cannot redo: {reason}; undo those changes first"));
+            return;
+        }
+    };
+    if let Some(log) = session.agent.session.as_mut() {
+        for message in &redo.messages {
+            let _ = log.message(message, None, None);
+        }
+    }
+    session.agent.history.extend(redo.messages);
+    session.save_checkpoints();
+    if interface.hints.undone_prompt {
+        interface.editor.clear();
+        interface.hints.undone_prompt = false;
+    }
+    interface.say(&format!("redone · {} back", files(restored.len())));
     interface.finished.push(String::new());
 }
 

@@ -114,6 +114,12 @@ pub const COMMANDS: &[Command] = &[
         "take back the last N turns: messages and file changes; alone, as /rewind",
         |interface, arguments| undo::propose(interface, arguments.first),
     ),
+    on_session(
+        "/redo",
+        "",
+        "put back what the last /undo took, if nothing changed since",
+        |interface, _| undo::redo(interface),
+    ),
     Command {
         aliases: &["/compress", "/summarize"],
         ..on_session(

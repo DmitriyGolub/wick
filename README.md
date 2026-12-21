@@ -110,6 +110,7 @@ In the conversation, type `/` for the list of every command and skill; it narrow
 | `/rewind`, Esc Esc | lists your earlier prompts with their age and changed files; pick one, then go back in the code, the conversation or both. The prompt returns to the input |
 | `/permissions [rm N]` | the mode and every rule with where it came from; `rm N` takes back a grant |
 | `/undo [N]` | takes back the last N turns, messages and file changes; alone it opens `/rewind` |
+| `/redo` | puts back what the last `/undo` took, if neither the conversation nor the files changed since |
 | `/compact` | folds older turns; wick also does it by itself near the context limit |
 | `/status` | model, provider and host, context used, cost, cache, sandbox and MCP servers |
 | `/context` | a bar of the context window and what fills it: system prompt, each rule file, skills list, tool specs, MCP tool specs, messages, tool outputs, what is free. Counted as characters / 4, marked `~`. When MCP tools or tool outputs take a quarter or more, one line says what to do |

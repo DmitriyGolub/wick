@@ -7,10 +7,6 @@ const USAGE_WIDTH: usize = 19;
 /// Commands people bring from other agents that wick has no name for, with what does it here.
 const HABITS: &[(&str, &str)] = &[
     (
-        "/redo",
-        "wick has no /redo: /rewind goes back to any earlier prompt, files and all",
-    ),
-    (
         "/cd",
         "wick stays in the folder it started in; /add-dir lets the model reach another",
     ),
@@ -76,7 +72,7 @@ mod tests {
         for (name, _) in HABITS {
             assert!(super::super::commands::find(name).is_none(), "{name}");
         }
-        assert!(habit("/redo").is_some_and(|hint| hint.contains("/rewind")));
+        assert!(habit("/cd").is_some_and(|hint| hint.contains("/add-dir")));
         assert!(habit("/status").is_none());
     }
 }

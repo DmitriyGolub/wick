@@ -106,6 +106,8 @@ pub struct Session {
     pub checkpoints: Checkpoints,
     pub servers: Servers,
     pub requested_mode: RequestedMode,
+    /// What the last `/undo` took, for `/redo`; gone once the conversation goes on.
+    pub redo: Option<super::undo::Redo>,
 }
 
 impl Session {
@@ -123,6 +125,7 @@ impl Session {
             tools,
             servers,
             requested_mode: RequestedMode::default(),
+            redo: None,
         });
         session.load_checkpoints();
         session
@@ -149,6 +152,7 @@ impl Session {
     /// Takes back the turns saved with a resumed session; none for a new one.
     pub fn load_checkpoints(&mut self) {
         self.checkpoints.clear();
+        self.redo = None;
         let saved = self
             .checkpoints_file()
             .and_then(|path| std::fs::read_to_string(path).ok())
@@ -272,6 +276,7 @@ impl ChannelHost<'_> {
 pub fn start_turn(mut session: Box<Session>, prompt: wick_wire::Message, sender: Sender<Message>) {
     std::thread::spawn(move || {
         let session_ref = &mut *session;
+        session_ref.redo = None;
         crate::media::offer_tools(&mut session_ref.agent, &session_ref.tools.media);
         crate::mcp::offer_tools(&mut session_ref.agent, &session_ref.servers);
         session_ref
@@ -308,6 +313,7 @@ pub fn start_shell(session: Box<Session>, command: String, sender: Sender<Messag
 /// Asks the model for a summary on a new thread and sends the session back.
 pub fn start_compact(mut session: Box<Session>, keep_tokens: u64, sender: Sender<Message>) {
     std::thread::spawn(move || {
+        session.redo = None;
         let result = session.agent.compact(keep_tokens);
         if result.is_ok() {
             session.checkpoints.clear();

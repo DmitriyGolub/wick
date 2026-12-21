@@ -43,6 +43,15 @@ pub struct Plan {
     pub saved: bool,
 }
 
+/// What `/redo` needs to put back turns `/undo` took: their marks, the files before the undo,
+/// and the files right after it, to tell whether anything changed since.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Undone {
+    marks: Vec<Mark>,
+    before: Option<String>,
+    after: Option<String>,
+}
+
 pub struct Checkpoints {
     git_dir: PathBuf,
     root: PathBuf,
@@ -152,6 +161,42 @@ impl Checkpoints {
         Some(plan)
     }
 
+    /// Like `undo`, and keeps what `redo` needs to put the turns back.
+    pub fn undo_keeping(&mut self, turns: usize) -> Option<(Plan, Undone)> {
+        let plan = self.plan(turns)?;
+        let before = if plan.saved { self.snapshot() } else { None };
+        self.restore_files(plan.turns)?;
+        let marks = self.marks.split_off(self.marks.len() - plan.turns);
+        let after = before.as_ref().and_then(|_| self.snapshot());
+        Some((
+            plan,
+            Undone {
+                marks,
+                before,
+                after,
+            },
+        ))
+    }
+
+    /// Puts back the files and turns of `undone` and returns the files that changed; an error
+    /// says why not, such as files changed since the undo.
+    pub fn redo(&mut self, undone: &Undone) -> Result<Vec<(char, String)>, String> {
+        let mut files = Vec::new();
+        if let (Some(before), Some(after)) = (&undone.before, &undone.after) {
+            let now = self.snapshot().ok_or("cannot read the project files")?;
+            if &now != after {
+                return Err("files changed since /undo".into());
+            }
+            files = self
+                .changes(before)
+                .ok_or("cannot compare the project files")?;
+            self.put_back(before, &files)
+                .ok_or("cannot write the project files")?;
+        }
+        self.marks.extend(undone.marks.iter().cloned());
+        Ok(files)
+    }
+
     /// Puts the files back as they were before the last `turns` turns; the turns stay, so the
     /// conversation can still go back later.
     pub fn restore_files(&mut self, turns: usize) -> Option<Plan> {
@@ -161,23 +206,28 @@ impl Checkpoints {
             .iter()
             .find_map(|mark| mark.tree.clone());
         if let Some(tree) = tree {
-            let restored: Vec<&str> = plan
-                .files
-                .iter()
-                .filter(|(status, _)| *status != 'A')
-                .map(|(_, path)| path.as_str())
-                .collect();
-            if !restored.is_empty() {
-                let mut arguments = vec!["checkout", tree.as_str(), "--"];
-                arguments.extend(restored);
-                self.git(&arguments)?;
-            }
-            for (_, path) in plan.files.iter().filter(|(status, _)| *status == 'A') {
-                let _ = std::fs::remove_file(self.root.join(path));
-            }
-            self.git(&["add", "-A"]);
+            self.put_back(&tree, &plan.files)?;
         }
         Some(plan)
+    }
+
+    /// Makes `files`, as `changes` listed them against `tree`, as they are in `tree`.
+    fn put_back(&self, tree: &str, files: &[(char, String)]) -> Option<()> {
+        let restored: Vec<&str> = files
+            .iter()
+            .filter(|(status, _)| *status != 'A')
+            .map(|(_, path)| path.as_str())
+            .collect();
+        if !restored.is_empty() {
+            let mut arguments = vec!["checkout", tree, "--"];
+            arguments.extend(restored);
+            self.git(&arguments)?;
+        }
+        for (_, path) in files.iter().filter(|(status, _)| *status == 'A') {
+            let _ = std::fs::remove_file(self.root.join(path));
+        }
+        self.git(&["add", "-A"]);
+        Some(())
     }
 
     /// Forgets the last `turns` turns without touching the files, for a conversation that
@@ -336,132 +386,4 @@ fn run_git(arguments: &[&str], folder: &Path) -> Option<String> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn undoing_two_turns_goes_back_to_before_the_first() {
-        let base = std::env::temp_dir().join(format!("wick-undo-two-{}", std::process::id()));
-        let root = base.join("project");
-        std::fs::create_dir_all(&root).unwrap();
-        std::fs::write(root.join("a.txt"), "one").unwrap();
-        let mut checkpoints = Checkpoints::new(base.join("shadow"), root.clone());
-        for (keep, text) in [(0, "two"), (2, "three")] {
-            checkpoints.begin_turn(keep);
-            checkpoints.before_change();
-            std::fs::write(root.join("a.txt"), text).unwrap();
-        }
-        let patch = checkpoints.session_diff().unwrap();
-        assert!(patch.contains("-one\n") && patch.contains("+three"));
-        let plan = checkpoints.undo(5).unwrap();
-        assert_eq!((plan.turns, plan.keep), (2, 0));
-        assert_eq!(checkpoints.session_diff(), None);
-        assert_eq!(std::fs::read_to_string(root.join("a.txt")).unwrap(), "one");
-        std::fs::remove_dir_all(base).unwrap();
-    }
-
-    #[test]
-    fn marks_saved_as_json_undo_after_a_restart() {
-        let base = std::env::temp_dir().join(format!("wick-undo-json-{}", std::process::id()));
-        let root = base.join("project");
-        std::fs::create_dir_all(&root).unwrap();
-        std::fs::write(root.join("a.txt"), "one").unwrap();
-        let mut checkpoints = Checkpoints::new(base.join("shadow"), root.clone());
-        checkpoints.begin_turn(2);
-        checkpoints.before_change();
-        std::fs::write(root.join("a.txt"), "two").unwrap();
-        let saved = checkpoints.to_json();
-        let mut restarted = Checkpoints::new(base.join("shadow"), root.clone());
-        restarted.restore(&saved, 1);
-        assert!(restarted.plan(1).is_none());
-        restarted.restore(&saved, 4);
-        assert_eq!(restarted.undo(1).unwrap().keep, 2);
-        assert_eq!(std::fs::read_to_string(root.join("a.txt")).unwrap(), "one");
-        std::fs::remove_dir_all(base).unwrap();
-    }
-
-    #[test]
-    fn files_over_the_size_limit_stay_out_of_snapshots() {
-        let base = std::env::temp_dir().join(format!("wick-undo-large-{}", std::process::id()));
-        let root = base.join("project");
-        std::fs::create_dir_all(&root).unwrap();
-        std::fs::write(root.join("small.txt"), "a").unwrap();
-        std::fs::write(root.join("big.bin"), vec![0_u8; 6 * 1024 * 1024]).unwrap();
-        let mut checkpoints = Checkpoints::new(base.join("shadow"), root.clone());
-        checkpoints.begin_turn(0);
-        checkpoints.before_change();
-        assert_eq!(checkpoints.large_files(), 1);
-        std::fs::write(root.join("small.txt"), "b").unwrap();
-        std::fs::write(root.join("big.bin"), "changed").unwrap();
-        let plan = checkpoints.plan(1).unwrap();
-        assert_eq!(plan.files, [('M', "small.txt".to_owned())]);
-        std::fs::remove_dir_all(base).unwrap();
-    }
-
-    #[test]
-    fn undo_brings_back_changed_and_deleted_files_and_removes_new_ones() {
-        let base = std::env::temp_dir().join(format!("wick-undo-{}", std::process::id()));
-        let root = base.join("project");
-        std::fs::create_dir_all(&root).unwrap();
-        std::fs::write(root.join("kept.txt"), "before").unwrap();
-        std::fs::write(root.join("gone.txt"), "here").unwrap();
-        let mut checkpoints = Checkpoints::new(base.join("shadow"), root.clone());
-        checkpoints.begin_turn(3);
-        checkpoints.before_change();
-        std::fs::write(root.join("kept.txt"), "after").unwrap();
-        std::fs::remove_file(root.join("gone.txt")).unwrap();
-        std::fs::write(root.join("new.txt"), "fresh").unwrap();
-        let plan = checkpoints.plan(1).unwrap();
-        assert_eq!(plan.keep, 3);
-        assert_eq!(
-            plan.files,
-            [
-                ('D', "gone.txt".to_owned()),
-                ('M', "kept.txt".to_owned()),
-                ('A', "new.txt".to_owned())
-            ]
-        );
-        checkpoints.undo(1).unwrap();
-        assert_eq!(
-            std::fs::read_to_string(root.join("kept.txt")).unwrap(),
-            "before"
-        );
-        assert_eq!(
-            std::fs::read_to_string(root.join("gone.txt")).unwrap(),
-            "here"
-        );
-        assert!(!root.join("new.txt").exists());
-        assert!(checkpoints.plan(1).is_none());
-        std::fs::remove_dir_all(base).unwrap();
-    }
-
-    #[test]
-    fn turns_list_newest_first_and_files_can_go_back_alone() {
-        let base = std::env::temp_dir().join(format!("wick-undo-turns-{}", std::process::id()));
-        let root = base.join("project");
-        std::fs::create_dir_all(&root).unwrap();
-        std::fs::write(root.join("a.txt"), "one").unwrap();
-        let mut checkpoints = Checkpoints::new(base.join("shadow"), root.clone());
-        checkpoints.begin_turn(0);
-        checkpoints.before_change();
-        std::fs::write(root.join("a.txt"), "two").unwrap();
-        checkpoints.begin_turn(2);
-        checkpoints.before_change();
-        std::fs::write(root.join("b.txt"), "new").unwrap();
-        let turns = checkpoints.turns();
-        let summary: Vec<(usize, usize, Option<usize>)> = turns
-            .iter()
-            .map(|turn| (turn.turns, turn.keep, turn.files))
-            .collect();
-        assert_eq!(summary, [(1, 2, Some(1)), (2, 0, Some(2))]);
-        assert!(turns.iter().all(|turn| turn.started.is_some()));
-        let plan = checkpoints.restore_files(2).unwrap();
-        assert_eq!(plan.files.len(), 2);
-        assert_eq!(std::fs::read_to_string(root.join("a.txt")).unwrap(), "one");
-        assert!(!root.join("b.txt").exists());
-        assert_eq!(checkpoints.turns().len(), 2);
-        checkpoints.forget(1);
-        assert_eq!(checkpoints.turns().len(), 1);
-        std::fs::remove_dir_all(base).unwrap();
-    }
-}
+mod tests;
