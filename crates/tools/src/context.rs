@@ -52,6 +52,7 @@ impl Stamp {
     }
 }
 
+#[derive(Clone)]
 pub struct ToolContext {
     pub root: PathBuf,
     pub limits: Limits,
@@ -74,9 +75,9 @@ pub struct ToolContext {
     pub jobs: Arc<crate::jobs::Jobs>,
     /// The steps the model listed with `plan`, for the interface to show.
     pub plan: Arc<Mutex<Vec<crate::plan::Item>>>,
-    reads: Mutex<HashMap<PathBuf, Stamp>>,
+    reads: Arc<Mutex<HashMap<PathBuf, Stamp>>>,
     /// Folders added with `/add-dir`, writable inside the sandbox like the project.
-    added: Mutex<Vec<PathBuf>>,
+    added: Arc<Mutex<Vec<PathBuf>>>,
 }
 
 impl ToolContext {
@@ -94,8 +95,8 @@ impl ToolContext {
             web: Arc::new(Web::default()),
             jobs: Arc::default(),
             plan: Arc::default(),
-            reads: Mutex::new(HashMap::new()),
-            added: Mutex::default(),
+            reads: Arc::default(),
+            added: Arc::default(),
         }
     }
 
@@ -103,6 +104,12 @@ impl ToolContext {
     pub fn with_cancel(mut self, cancel: Arc<AtomicBool>) -> Self {
         self.cancel = cancel;
         self
+    }
+
+    /// The same tools and file stamps, stopped by `cancel` instead: a subagent's own flag.
+    #[must_use]
+    pub fn stopped_by(&self, cancel: &Arc<AtomicBool>) -> Self {
+        self.clone().with_cancel(Arc::clone(cancel))
     }
 
     #[must_use]

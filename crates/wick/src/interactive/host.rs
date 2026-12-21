@@ -1,5 +1,6 @@
 //! The agent runs a turn on its own thread and talks to the interface through one channel.
 
+use std::sync::atomic::AtomicBool;
 use std::sync::mpsc::{Sender, channel};
 use std::sync::{Arc, Mutex};
 
@@ -207,19 +208,17 @@ impl Host for ChannelHost<'_> {
     }
 
     fn run_tool(&mut self, name: &str, arguments: &Value) -> ToolReply {
-        let is_mcp = name.starts_with(PREFIX);
-        if CHANGING_TOOLS.contains(&name) || is_mcp {
-            self.checkpoints.before_change();
-        }
-        let change = matches!(name, "edit" | "write")
-            .then(|| super::preview::change(name, arguments, self.tools))
-            .flatten();
-        let reply = crate::reader::run_tool(name, arguments, self.tools, self.servers);
-        let _ = self.sender.send(Message::ToolDone(ToolResult {
-            change: change.filter(|_| !reply.is_error),
-            ..ToolResult::of(name, None, &reply)
-        }));
-        reply
+        let tools = self.tools;
+        self.run_with(name, arguments, tools)
+    }
+
+    fn run_tool_stopped_by(
+        &mut self,
+        name: &str,
+        arguments: &Value,
+        stop: &Arc<AtomicBool>,
+    ) -> ToolReply {
+        self.run_with(name, arguments, &self.tools.stopped_by(stop))
     }
 
     fn reader(&self) -> Option<Arc<dyn ToolRunner>> {
@@ -238,6 +237,23 @@ impl Host for ChannelHost<'_> {
 }
 
 impl ChannelHost<'_> {
+    /// Runs a tool with `tools`, keeping a checkpoint before it changes files.
+    fn run_with(&mut self, name: &str, arguments: &Value, tools: &ToolContext) -> ToolReply {
+        let is_mcp = name.starts_with(PREFIX);
+        if CHANGING_TOOLS.contains(&name) || is_mcp {
+            self.checkpoints.before_change();
+        }
+        let change = matches!(name, "edit" | "write")
+            .then(|| super::preview::change(name, arguments, tools))
+            .flatten();
+        let reply = crate::reader::run_tool(name, arguments, tools, self.servers);
+        let _ = self.sender.send(Message::ToolDone(ToolResult {
+            change: change.filter(|_| !reply.is_error),
+            ..ToolResult::of(name, None, &reply)
+        }));
+        reply
+    }
+
     /// "Always in this project": the rule goes to the user config, and a line says where.
     fn save_grant(&self, tool: &str, arguments: &Value) {
         let root = &self.tools.root;

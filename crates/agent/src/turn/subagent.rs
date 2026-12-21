@@ -91,7 +91,12 @@ impl Agent {
                 stop: Stopper::new(Arc::clone(&child.cancel)),
             },
         });
-        let end = self.run_child(&mut child, task, &mut Relay { parent: host, id });
+        let mut relay = Relay {
+            parent: host,
+            id,
+            stop: Arc::clone(&child.cancel),
+        };
+        let end = self.run_child(&mut child, task, &mut relay);
         self.hooks.runner = child.hooks.runner.take();
         self.cache.shared_with_subagent();
         self.usage.add(child.usage);
@@ -204,6 +209,8 @@ impl Agent {
 struct Relay<'parent> {
     parent: &'parent mut dyn Host,
     id: u64,
+    /// The subagent's own stop flag, which also ends the tool it runs.
+    stop: Arc<AtomicBool>,
 }
 
 impl Host for Relay<'_> {
@@ -231,7 +238,7 @@ impl Host for Relay<'_> {
     }
 
     fn run_tool(&mut self, name: &str, arguments: &Value) -> ToolReply {
-        self.parent.run_tool(name, arguments)
+        self.parent.run_tool_stopped_by(name, arguments, &self.stop)
     }
 
     fn subagent_done(&mut self, summary: &str, reply: &ToolReply) {

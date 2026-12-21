@@ -1,3 +1,6 @@
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+
 use serde_json::Value;
 
 use super::{agent, fake_model, text_reply, tool_call_reply};
@@ -13,6 +16,7 @@ struct WatchingHost {
     endings: Vec<SubagentEnding>,
     stop: Option<Stopper>,
     stop_at_tool: bool,
+    stopped_tools: Vec<bool>,
 }
 
 impl Host for WatchingHost {
@@ -43,6 +47,19 @@ impl Host for WatchingHost {
     }
 
     fn run_tool(&mut self, name: &str, _arguments: &Value) -> ToolReply {
+        ToolReply::text(format!("{name} ran"), false)
+    }
+
+    fn run_tool_stopped_by(
+        &mut self,
+        name: &str,
+        _arguments: &Value,
+        stop: &Arc<AtomicBool>,
+    ) -> ToolReply {
+        if let Some(stopper) = &self.stop {
+            stopper.stop();
+        }
+        self.stopped_tools.push(stop.load(Ordering::Relaxed));
         ToolReply::text(format!("{name} ran"), false)
     }
 }
@@ -113,4 +130,19 @@ fn a_subagent_without_a_name_is_named_by_its_first_words() {
     assert_eq!(name(Some("  "), "one"), "one");
     assert_eq!(name(Some("explore"), "anything"), "explore");
     assert!(name(Some(&"x".repeat(50)), "").ends_with('…'));
+}
+
+#[test]
+fn a_tool_of_a_subagent_runs_under_the_subagents_own_stop_flag() {
+    let (address, _server) = fake_model(vec![
+        tool_call_reply("agent", "{\"task\":\"look around\"}"),
+        tool_call_reply("bash", "{\"command\":\"sleep 60\"}"),
+        text_reply("Carried on."),
+    ]);
+    let mut agent = agent(address, Mode::Yolo);
+    agent.tools = vec![super::super::subagent::spec()];
+    let mut host = WatchingHost::default();
+    agent.run_turn("explain", &mut host);
+    assert_eq!(host.stopped_tools, [true]);
+    assert_eq!(host.endings, [SubagentEnding::Stopped]);
 }

@@ -38,6 +38,17 @@ pub trait Host {
     fn approve(&mut self, tool: &str, arguments: &Value, summary: &str) -> Answer;
     fn run_tool(&mut self, name: &str, arguments: &Value) -> ToolReply;
 
+    /// Runs a subagent's tool, which `stop` ends without stopping the parent; a host that
+    /// cannot stop one tool apart runs it as any other.
+    fn run_tool_stopped_by(
+        &mut self,
+        name: &str,
+        arguments: &Value,
+        _stop: &Arc<AtomicBool>,
+    ) -> ToolReply {
+        self.run_tool(name, arguments)
+    }
+
     /// A subagent finished; `run_tool` is not called for it, so a host that shows tool results
     /// shows this one here.
     fn subagent_done(&mut self, _summary: &str, _reply: &ToolReply) {}
