@@ -351,7 +351,7 @@ fn input_rows(interface: &Interface, most_rows: usize) -> (Vec<String>, usize, u
         return (vec![shown], 0, column);
     }
     if interface.editor.text().is_empty() && !interface.queued.is_empty() {
-        let placeholder = "Press ↑ to edit queued messages";
+        let placeholder = "↑ edits the queued messages";
         return (vec![interface.painter.paint(Color::Dim, placeholder)], 0, 0);
     }
     let characters: Vec<char> = interface.editor.text().chars().collect();

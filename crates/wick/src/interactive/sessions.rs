@@ -95,7 +95,11 @@ pub fn open_list(interface: &mut Interface) {
             let when = session.modified.map_or_else(String::new, crate::clock::ago);
             Choice {
                 name: (index + 1).to_string(),
-                hint: format!("{when} · {} · {} messages", session.title, session.messages),
+                hint: format!(
+                    "{when} · {} · {}",
+                    session.title,
+                    crate::text::counted(session.messages, "message")
+                ),
             }
         })
         .collect();
@@ -126,8 +130,9 @@ pub fn propose_delete(interface: &mut Interface, wanted: &str) {
         return;
     }
     interface.say(&format!(
-        "delete “{}”, {} messages?",
-        saved.title, saved.messages
+        "delete “{}”, {}?",
+        saved.title,
+        crate::text::counted(saved.messages, "message")
     ));
     interface.confirm = Some(super::undo::Confirm::Delete(saved));
 }
@@ -216,10 +221,10 @@ pub fn list_sessions(interface: &mut Interface) {
     for (index, session) in saved.iter().take(LISTED).enumerate() {
         let when = session.modified.map_or_else(String::new, crate::clock::ago);
         interface.say(&format!(
-            "{:>2}  {when:<12}{}  · {} messages",
+            "{:>2}  {when:<12}{}  · {}",
             index + 1,
             session.title,
-            session.messages
+            crate::text::counted(session.messages, "message")
         ));
     }
     interface.say("/resume N continues one");
