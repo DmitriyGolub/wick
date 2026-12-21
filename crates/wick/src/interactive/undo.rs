@@ -59,6 +59,18 @@ fn session_large_files(interface: &Interface) -> usize {
         .map_or(0, |session| session.checkpoints.large_files())
 }
 
+/// The question `/undo` from the phone asks: the turn's prompt and the files that go back.
+pub fn phone_question(interface: &Interface) -> Option<String> {
+    let plan = interface.session.as_ref()?.checkpoints.plan(1)?;
+    let prompt = interface.prompt_at(plan.keep).unwrap_or_default();
+    let mut lines = vec![format!(
+        "take back the turn “{}”?",
+        crate::text::first_line(&prompt, PROMPT_WIDTH)
+    )];
+    lines.extend(plan.files.iter().map(|(_, path)| format!("  {path}")));
+    Some(lines.join("\n"))
+}
+
 /// Answers a pending confirmation: `true` does it.
 pub fn confirm(interface: &mut Interface, accepted: bool) {
     let Some(Confirm::Undo(turns)) = interface.confirm.take() else {

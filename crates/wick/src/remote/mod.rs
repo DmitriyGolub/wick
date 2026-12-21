@@ -2,6 +2,9 @@
 //! another writes to it, and the interface talks to both through channels, so the frame loop
 //! never waits for the network.
 
+mod buttons;
+mod html;
+mod live;
 mod outbox;
 mod poll;
 mod telegram;
@@ -15,16 +18,34 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use wick_agent::bus::Answer;
 
-use outbox::Outgoing;
+use buttons::{approval_buttons, pick_buttons, question_html};
+use outbox::{APPROVAL, Outgoing};
 pub use poll::PAIRING_TIME;
 use poll::Poller;
 pub use telegram::API;
 use telegram::Telegram;
+pub use text::{call_line, cut, escape};
 
 /// How long one `getUpdates` waits for news before asking again.
 pub const POLL_SECONDS: u64 = 25;
 const FAREWELL_WAIT: Duration = Duration::from_secs(2);
-const OUTPUT_CHARS: usize = 3000;
+const OUTPUT_CHARS: usize = 1500;
+const OUTPUT_LINES: usize = 20;
+const REMEMBERED_PROMPTS: usize = 20;
+/// The reaction on a prompt that waits for the running turn.
+const QUEUED: &str = "🫡";
+
+/// The commands Telegram lists in the chat's menu.
+pub const COMMANDS: &[(&str, &str)] = &[
+    ("status", "model, mode, context and what runs now"),
+    ("stop", "stop the running turn, like Esc"),
+    ("mode", "show or switch the permission mode"),
+    ("model", "pick the model"),
+    ("new", "start a new conversation"),
+    ("undo", "take back the last turn"),
+    ("unpair", "forget this chat; wick asks for a new code"),
+    ("help", "what this chat can do"),
+];
 
 /// A button under a question.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -32,6 +53,20 @@ pub enum Choice {
     Yes,
     Always,
     No,
+}
+
+/// What a pressed button asks for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Press {
+    Approval {
+        approval: u64,
+        choice: Choice,
+    },
+    /// A value picked from a list wick sent, such as a model or a mode.
+    Pick {
+        list: String,
+        value: String,
+    },
 }
 
 /// What comes from the chat, or about it.
@@ -46,14 +81,17 @@ pub enum Incoming {
         chat: i64,
     },
     PairingClosed(String),
-    Prompt(String),
+    Prompt {
+        text: String,
+        message: i64,
+    },
     Command {
         name: String,
         argument: String,
+        message: i64,
     },
     Button {
-        approval: u64,
-        choice: Choice,
+        press: Press,
         query: String,
     },
 }
@@ -67,6 +105,16 @@ pub struct Settings {
     pub wait_seconds: u64,
 }
 
+/// A question to the phone: what would run and a preview of it.
+pub struct Question {
+    pub title: String,
+    pub call: String,
+    /// A diff or a whole command, shown cut, with the rest in a file.
+    pub preview: Option<String>,
+    pub file_name: String,
+    pub always: bool,
+}
+
 /// The interface's side of a running remote: what is on, and the way to the chat.
 pub struct Remote {
     pub bot: Option<String>,
@@ -75,10 +123,18 @@ pub struct Remote {
     full_output: bool,
     outbox: Sender<Outgoing>,
     stop: Arc<AtomicBool>,
-    answer: String,
     asked: u64,
-    /// The question waiting on the phone's buttons.
+    /// The question waiting on the phone's buttons, and its text.
     pub pending: Option<u64>,
+    question: String,
+    /// Prompts from the phone not started yet, with their messages.
+    prompts: Vec<(String, i64)>,
+    /// What the session had cost when the turn started, for the turn's own cost.
+    pub spent_before: f64,
+    /// The models the last `/model` list showed, by their buttons' numbers.
+    pub models: Vec<String>,
+    /// `/model` was sent from the phone and waits for the providers.
+    pub wants_models: bool,
 }
 
 impl Remote {
@@ -108,18 +164,22 @@ impl Remote {
             full_output: settings.full_output,
             outbox: sender,
             stop,
-            answer: String::new(),
             asked: 0,
             pending: None,
+            question: String::new(),
+            prompts: Vec::new(),
+            spent_before: 0.0,
+            models: Vec::new(),
+            wants_models: false,
         }
     }
 
-    /// Says goodbye in the chat and waits a little for it to go out, for when wick quits.
-    /// Dropping the remote also sends what is queued, without waiting.
+    /// Ends a running turn with `farewell`, or says it, and waits a little for it to go out,
+    /// for when wick quits. Dropping the remote also sends what is queued, without waiting.
     pub fn close(self, farewell: &str) {
-        self.say(farewell);
         let (done, finished) = channel();
-        if self.outbox.send(Outgoing::Close(done)).is_ok() {
+        let farewell = farewell.to_owned();
+        if self.send(Outgoing::Close { farewell, done }) {
             let _ = finished.recv_timeout(FAREWELL_WAIT);
         }
     }
@@ -129,39 +189,114 @@ impl Remote {
         self.code = None;
     }
 
+    fn send(&self, item: Outgoing) -> bool {
+        self.outbox.send(item).is_ok()
+    }
+
+    /// Plain text, or markdown, as one or more messages.
     pub fn say(&self, text: &str) {
-        let _ = self.outbox.send(Outgoing::Text(text.to_owned()));
+        self.send(Outgoing::Text(text.to_owned()));
+    }
+
+    /// Preformatted text, such as a table, in one message.
+    pub fn say_preformatted(&self, text: &str) {
+        self.send(Outgoing::Html(format!("<pre>{}</pre>", text::escape(text))));
+    }
+
+    pub fn react(&self, message: i64, emoji: &'static str) {
+        self.send(Outgoing::React { message, emoji });
     }
 
     pub fn answer_button(&self, query: String, text: &str) {
         let text = text.to_owned();
-        let _ = self.outbox.send(Outgoing::Button { query, text });
+        self.send(Outgoing::Button { query, text });
     }
 
-    /// Text the model streams; only what follows the last tool call is the answer.
-    pub fn text(&mut self, delta: &str) {
-        self.answer.push_str(delta);
-    }
-
-    pub fn tool_started(&mut self) {
-        self.answer.clear();
-    }
-
-    pub fn tool_done(&self, name: &str, summary: &str, output: &str, is_error: bool) {
-        let line = text::tool_line(name, summary, is_error);
-        let _ = self.outbox.send(Outgoing::Tool(line));
-        if self.full_output && !output.trim().is_empty() {
-            let shown: String = output.chars().take(OUTPUT_CHARS).collect();
-            let _ = self.outbox.send(Outgoing::Output(shown));
+    /// A prompt from the phone; `queued` says it waits for the running turn.
+    pub fn prompt_received(&mut self, text: &str, message: i64, queued: bool) {
+        self.prompts.push((text.to_owned(), message));
+        if self.prompts.len() > REMEMBERED_PROMPTS {
+            self.prompts.remove(0);
+        }
+        if queued {
+            self.react(message, QUEUED);
         }
     }
 
-    pub fn ask(&mut self, tool: &str, summary: &str) {
+    /// A turn starts; a prompt typed in the terminal shows on top of its status.
+    pub fn turn_started(&mut self, prompt: &str) {
+        let from_phone = self.prompts.iter().position(|(text, _)| text == prompt);
+        let (prompt_message, echo) = match from_phone {
+            Some(index) => (Some(self.prompts.remove(index).1), None),
+            None => (None, Some(prompt.to_owned())),
+        };
+        self.send(Outgoing::TurnStart {
+            prompt_message,
+            echo,
+        });
+    }
+
+    /// Text the model streams; only what follows the last tool call is the answer.
+    pub fn text(&self, delta: &str) {
+        self.send(Outgoing::Answer(delta.to_owned()));
+    }
+
+    pub fn tool_started(&self, name: &str, summary: &str) {
+        self.send(Outgoing::AnswerReset);
+        self.send(Outgoing::Phase(text::phase(name, summary)));
+    }
+
+    pub fn tool_done(&self, name: &str, summary: &str, output: &str, is_error: bool) {
+        let line = text::call_line(name, summary);
+        self.send(Outgoing::Step(live::Step {
+            line,
+            failed: is_error,
+        }));
+        if self.full_output && !output.trim().is_empty() {
+            self.output(name, output);
+        }
+    }
+
+    /// Tool output: short output in a message, longer in a file.
+    fn output(&self, name: &str, output: &str) {
+        if output.lines().count() <= OUTPUT_LINES && output.chars().count() <= OUTPUT_CHARS {
+            self.say_preformatted(output);
+            return;
+        }
+        self.send(Outgoing::Document {
+            name: format!("{name}-output.txt"),
+            contents: output.to_owned(),
+            caption: format!("{name} output"),
+        });
+    }
+
+    pub fn usage(&self, tokens: u64, context: String, cost: Option<String>) {
+        self.send(Outgoing::Usage(live::Usage {
+            tokens,
+            context,
+            cost,
+        }));
+    }
+
+    pub fn ask(&mut self, question: &Question) {
         self.asked += 1;
         self.pending = Some(self.asked);
-        let question = format!("run this?\n{}", text::call_line(tool, summary));
-        let approval = self.asked;
-        let _ = self.outbox.send(Outgoing::Ask { approval, question });
+        let (html, rest) = question_html(question);
+        self.question.clone_from(&html);
+        let keyboard = approval_buttons(self.asked, question.always);
+        let key = format!("{APPROVAL}{}", self.asked);
+        self.send(Outgoing::Buttons {
+            key,
+            html,
+            keyboard,
+        });
+        if let (Some(rest), Some(preview)) = (rest, &question.preview) {
+            self.send(Outgoing::Document {
+                name: question.file_name.clone(),
+                contents: preview.clone(),
+                caption: rest,
+            });
+        }
     }
 
     /// Tells the chat how the waiting question was answered; `button` is the phone's press.
@@ -180,32 +315,42 @@ impl Remote {
             "in the terminal"
         };
         let outcome = format!("{word}, {place}");
-        let _ = self.outbox.send(Outgoing::Settled {
-            approval,
-            outcome,
-            button,
+        self.settle_question(approval, &outcome, button);
+    }
+
+    fn settle_question(&mut self, approval: u64, outcome: &str, button: Option<String>) {
+        let html = format!("{}\n<i>{}</i>", self.question, text::escape(outcome));
+        let button = button.map(|query| (query, outcome.to_owned()));
+        let key = format!("{APPROVAL}{approval}");
+        self.send(Outgoing::Settled { key, html, button });
+    }
+
+    /// A message with buttons to pick one of `values`, each shown as its label.
+    pub fn picker(&self, list: &str, html: String, values: &[(String, String)]) {
+        let keyboard = pick_buttons(list, values);
+        let key = list.to_owned();
+        self.send(Outgoing::Buttons {
+            key,
+            html,
+            keyboard,
         });
     }
 
-    /// Sends the answer of the turn, or what went wrong, and closes a question left open.
+    /// Puts what was picked in place of the list; `query` is the press to answer.
+    pub fn picked(&self, list: &str, text: &str, query: Option<String>) {
+        let button = query.map(|query| (query, text.to_owned()));
+        let html = text::escape(text);
+        let key = list.to_owned();
+        self.send(Outgoing::Settled { key, html, button });
+    }
+
+    /// Ends the turn: the status folds into a summary, the answer goes out whole, and the
+    /// question left open says the turn ended.
     pub fn turn_end(&mut self, problem: Option<&str>) {
         if let Some(approval) = self.pending.take() {
-            let outcome = "the turn ended".to_owned();
-            let _ = self.outbox.send(Outgoing::Settled {
-                approval,
-                outcome,
-                button: None,
-            });
+            self.settle_question(approval, "the turn ended", None);
         }
-        let answer = std::mem::take(&mut self.answer);
-        let answer = answer.trim();
-        let text = match problem {
-            Some(problem) if answer.is_empty() => format!("✗ {problem}"),
-            Some(problem) => format!("{answer}\n\n✗ {problem}"),
-            None if answer.is_empty() => "✓ done".to_owned(),
-            None => answer.to_owned(),
-        };
-        self.say(&text);
+        self.send(Outgoing::TurnEnd(problem.map(str::to_owned)));
     }
 }
 
@@ -226,4 +371,8 @@ fn pairing_code() -> String {
 }
 
 #[cfg(test)]
+mod fake_telegram;
+#[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod turn_tests;

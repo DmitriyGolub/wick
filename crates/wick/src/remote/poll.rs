@@ -8,9 +8,10 @@ use std::time::{Duration, Instant};
 
 use serde_json::Value;
 
+use super::buttons::press;
 use super::outbox::Outgoing;
 use super::telegram::{Telegram, TelegramError};
-use super::{Choice, Incoming};
+use super::{COMMANDS, Incoming};
 
 /// A pairing code works this long and for this many wrong tries.
 pub const PAIRING_TIME: Duration = Duration::from_secs(600);
@@ -38,6 +39,7 @@ enum Update {
     Text {
         chat: i64,
         text: String,
+        message: i64,
     },
     Button {
         chat: i64,
@@ -58,7 +60,10 @@ impl Poller {
 
     fn run(mut self) {
         match self.telegram.bot_name() {
-            Ok(bot) => self.hand(Incoming::Started { bot }),
+            Ok(bot) => {
+                let _ = self.telegram.set_commands(COMMANDS);
+                self.hand(Incoming::Started { bot });
+            }
             Err(error) => {
                 self.hand(Incoming::Failed(error.message));
                 return;
@@ -127,27 +132,31 @@ impl Poller {
         };
         match (self.chat, update) {
             (Some(allowed), update) if allowed == chat => self.dispatch(update),
-            (None, Update::Text { chat, text }) => self.pair(chat, &text, pairing),
+            (None, Update::Text { chat, text, .. }) => self.pair(chat, &text, pairing),
             _ => {}
         }
     }
 
     fn dispatch(&self, update: Update) {
         match update {
-            Update::Text { chat, text } => match command(&text) {
+            Update::Text {
+                chat,
+                text,
+                message,
+            } => match command(&text) {
                 Some((name, _)) if name == "/pair" => {
                     self.tell(chat, "this chat is already paired");
                 }
-                Some((name, argument)) => self.hand(Incoming::Command { name, argument }),
-                None => self.hand(Incoming::Prompt(text)),
+                Some((name, argument)) => self.hand(Incoming::Command {
+                    name,
+                    argument,
+                    message,
+                }),
+                None => self.hand(Incoming::Prompt { text, message }),
             },
             Update::Button { query, data, .. } => {
-                if let Some((approval, choice)) = button(&data) {
-                    self.hand(Incoming::Button {
-                        approval,
-                        choice,
-                        query,
-                    });
+                if let Some(press) = press(&data) {
+                    self.hand(Incoming::Button { press, query });
                 } else {
                     let text = "this button is not wick's".to_owned();
                     let _ = self.outbox.send(Outgoing::Button { query, text });
@@ -232,6 +241,7 @@ fn parse(update: &Value) -> Option<Update> {
     private(chat).then(|| Update::Text {
         chat: chat["id"].as_i64().unwrap_or_default(),
         text: text.to_owned(),
+        message: message["message_id"].as_i64().unwrap_or_default(),
     })
 }
 
@@ -246,38 +256,19 @@ fn command(text: &str) -> Option<(String, String)> {
     Some((name, rest.trim().to_owned()))
 }
 
-/// `a:7:y` as question 7 and its choice.
-fn button(data: &str) -> Option<(u64, Choice)> {
-    let mut parts = data.split(':');
-    if parts.next() != Some("a") {
-        return None;
-    }
-    let approval = parts.next()?.parse().ok()?;
-    let choice = match parts.next()? {
-        "y" => Choice::Yes,
-        "a" => Choice::Always,
-        "n" => Choice::No,
-        _ => return None,
-    };
-    Some((approval, choice))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::json;
 
     #[test]
-    fn reads_commands_and_buttons() {
+    fn reads_commands() {
         assert_eq!(
             command("/mode@wick_bot  plan"),
             Some(("/mode".into(), "plan".into()))
         );
         assert_eq!(command("/STOP"), Some(("/stop".into(), String::new())));
         assert_eq!(command("fix the tests"), None);
-        assert_eq!(button("a:7:y"), Some((7, Choice::Yes)));
-        assert_eq!(button("a:7:x"), None);
-        assert_eq!(button("other"), None);
     }
 
     #[test]
@@ -285,12 +276,13 @@ mod tests {
         let group =
             json!({"update_id": 1, "message": {"chat": {"id": -5, "type": "group"}, "text": "hi"}});
         assert_eq!(parse(&group), None);
-        let private = json!({"update_id": 2, "message": {"chat": {"id": 5, "type": "private"}, "text": "hi"}});
+        let private = json!({"update_id": 2, "message": {"message_id": 3, "chat": {"id": 5, "type": "private"}, "text": "hi"}});
         assert_eq!(
             parse(&private),
             Some(Update::Text {
                 chat: 5,
-                text: "hi".into()
+                text: "hi".into(),
+                message: 3
             })
         );
     }

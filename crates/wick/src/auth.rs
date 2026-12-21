@@ -34,6 +34,15 @@ pub fn save(name: &str, value: &str) -> Result<(), String> {
     store(&keys)
 }
 
+/// Forgets one saved value, such as the paired Telegram chat.
+pub fn forget(name: &str) -> Result<(), String> {
+    let mut keys = load();
+    if keys.remove(name).is_none() {
+        return Ok(());
+    }
+    store(&keys)
+}
+
 /// The Telegram bot token, and the chat paired with it, as saved by `wick login telegram`.
 pub const TELEGRAM: &str = "telegram";
 pub const TELEGRAM_CHAT: &str = "telegram-chat";

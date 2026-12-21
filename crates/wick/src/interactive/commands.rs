@@ -170,8 +170,8 @@ pub const COMMANDS: &[Command] = &[
     ),
     any_time(
         "/remote",
-        "[off]",
-        "drive this session from Telegram; off stops it",
+        "[off|unpair]",
+        "drive this session from Telegram; off stops it, unpair forgets the chat",
         |interface, arguments| remote::command(interface, arguments.first),
     ),
     any_time("/help", "", "keys and commands", |interface, _| {
