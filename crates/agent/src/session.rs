@@ -9,7 +9,7 @@ use crate::Agent;
 use crate::redact;
 
 const TITLE_CHARS: usize = 60;
-/// How many sessions a list shows, and how far a number can pick.
+/// How many sessions a printed list shows.
 pub const LISTED: usize = 10;
 
 /// A saved conversation as a list shows it.
@@ -19,6 +19,8 @@ pub struct Saved {
     pub id: String,
     pub title: String,
     pub messages: usize,
+    /// Every prompt typed in it, one per line, for a search to find it by.
+    pub prompts: String,
     /// When the conversation last changed.
     pub modified: Option<std::time::SystemTime>,
 }
@@ -221,18 +223,23 @@ fn describe(path: &Path) -> Option<Saved> {
     if messages.is_empty() {
         return None;
     }
+    let prompts: Vec<&str> = messages
+        .iter()
+        .filter(|message| message.role == Role::User)
+        .flat_map(|message| &message.content)
+        .filter_map(|block| match block {
+            ContentBlock::Text { text } if !crate::permissions::is_wick_note(text) => {
+                Some(text.as_str())
+            }
+            _ => None,
+        })
+        .collect();
     let first_prompt = || {
-        messages
-            .iter()
-            .filter(|message| message.role == Role::User)
-            .flat_map(|message| &message.content)
-            .find_map(|block| match block {
-                ContentBlock::Text { text } if !crate::permissions::is_wick_note(text) => {
-                    Some(text.lines().next().unwrap_or_default().to_owned())
-                }
-                _ => None,
-            })
+        prompts
+            .first()
+            .and_then(|text| text.lines().next())
             .unwrap_or_default()
+            .to_owned()
     };
     let title = read_name(path).unwrap_or_else(first_prompt);
     Some(Saved {
@@ -240,10 +247,45 @@ fn describe(path: &Path) -> Option<Saved> {
         path: path.to_owned(),
         title: title.chars().take(TITLE_CHARS).collect(),
         messages: messages.len(),
+        prompts: prompts.join("\n"),
         modified: std::fs::metadata(path)
             .and_then(|metadata| metadata.modified())
             .ok(),
     })
+}
+
+/// Copies the conversation at `path` into a new session `id` in the same folder, named `name`.
+/// The copy keeps every entry, so it continues where the original stands now.
+pub fn fork(path: &Path, id: &str, name: &str) -> std::io::Result<PathBuf> {
+    let text = std::fs::read_to_string(path)?;
+    let directory = path.parent().unwrap_or_else(|| Path::new("."));
+    let copy = directory.join(format!("{id}.jsonl"));
+    let mut lines = text.lines();
+    let mut header: Value = lines
+        .next()
+        .and_then(|line| serde_json::from_str(line).ok())
+        .unwrap_or_else(|| json!({"type": "session", "schema": 1}));
+    header["forked_from"] = header["id"].clone();
+    header["id"] = json!(id);
+    let mut file = OpenOptions::new()
+        .create_new(true)
+        .write(true)
+        .open(&copy)?;
+    file.write_all(format!("{header}\n").as_bytes())?;
+    for line in lines {
+        file.write_all(line.as_bytes())?;
+        file.write_all(b"\n")?;
+    }
+    file.sync_data()?;
+    SessionLog::open(&copy)?.rename(name)?;
+    Ok(copy)
+}
+
+/// Removes a saved conversation and the file of turns `/undo` keeps next to it.
+pub fn delete(path: &Path) -> std::io::Result<()> {
+    std::fs::remove_file(path)?;
+    let _ = std::fs::remove_file(path.with_extension("undo.json"));
+    Ok(())
 }
 
 /// Characters of an id that pick a session; shorter starts match too many.
@@ -256,7 +298,7 @@ pub fn find(directory: &Path, wanted: &str) -> Option<Saved> {
     if wanted.len() < ID_PREFIX_MIN
         && let Ok(number) = wanted.parse::<usize>()
     {
-        return (1..=saved.len().min(LISTED))
+        return (1..=saved.len())
             .contains(&number)
             .then(|| saved.into_iter().nth(number - 1))
             .flatten();
@@ -320,6 +362,35 @@ mod tests {
         assert_eq!(id("3"), None);
         assert_eq!(id("2026"), None);
         assert_eq!(id("20261220").as_deref(), Some("20261220-101010-aa"));
+        std::fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn a_fork_continues_from_the_same_messages_under_a_new_name() {
+        let directory = std::env::temp_dir().join(format!("wick-fork-{}", std::process::id()));
+        let mut log = SessionLog::create(&directory, "s4", json!({"cwd": "/work"})).unwrap();
+        log.message(&Message::user_text("fix auth"), None, None)
+            .unwrap();
+        log.message(&Message::user_text("and the tests"), None, None)
+            .unwrap();
+        let copy = fork(&log.path, "s5", "fork of fix auth").unwrap();
+        let described = describe(&copy).unwrap();
+        assert_eq!(described.id, "s5");
+        assert_eq!(described.title, "fork of fix auth");
+        assert_eq!(described.prompts, "fix auth\nand the tests");
+        assert_eq!(read_messages(&copy).unwrap().len(), 2);
+        let header = std::fs::read_to_string(&copy).unwrap();
+        assert!(
+            header
+                .lines()
+                .next()
+                .unwrap()
+                .contains("\"forked_from\":\"s4\"")
+        );
+        assert_eq!(describe(&log.path).unwrap().title, "fix auth");
+        assert!(fork(&log.path, "s5", "again").is_err());
+        delete(&copy).unwrap();
+        assert_eq!(list(&directory).len(), 1);
         std::fs::remove_dir_all(directory).unwrap();
     }
 
