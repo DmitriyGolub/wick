@@ -43,10 +43,13 @@ pub fn working_lines(interface: &Interface, now: Option<String>) -> Option<Strin
     let turn =
         interface.turn.count + usize::try_from(elapsed.as_secs() / WORD_SECONDS).unwrap_or(0);
     let word = WORDS[turn % WORDS.len()];
+    let tokens = tokens(interface);
+    let speed = rate(tokens, interface.turn.streaming)
+        .map_or_else(String::new, |rate| format!(" · {rate}"));
     let detail = format!(
-        "({} · ↓ {} tokens · esc to stop)",
+        "({} · ↓ {} tokens{speed} · esc to stop)",
         duration(elapsed),
-        render::thousands(tokens(interface))
+        render::thousands(tokens)
     );
     let under = now.unwrap_or_else(|| {
         let tip = TIPS[interface.turn.count % TIPS.len()];
@@ -59,6 +62,33 @@ pub fn working_lines(interface: &Interface, now: Option<String>) -> Option<Strin
         painter.paint(Color::Dim, &detail),
         painter.paint(Color::Stem, BRANCH),
     ))
+}
+
+/// A gap longer than this between two pieces of the stream is waiting, not streaming.
+const STREAM_GAP: Duration = Duration::from_secs(2);
+/// Streaming shorter than this gives no rate worth showing.
+const SHORTEST_RATE: Duration = Duration::from_secs(1);
+
+impl Interface {
+    /// Counts the time since the last piece of the stream as streaming, unless it was a wait.
+    pub(super) fn streamed(&mut self) {
+        let now = std::time::Instant::now();
+        if let Some(last) = self.turn.last_delta {
+            let gap = now.duration_since(last);
+            if gap < STREAM_GAP {
+                self.turn.streaming += gap;
+            }
+        }
+        self.turn.last_delta = Some(now);
+    }
+}
+
+/// How fast the model writes: `42 tok/s`, once it has streamed long enough to tell.
+pub fn rate(tokens: u64, streaming: Duration) -> Option<String> {
+    (streaming >= SHORTEST_RATE).then(|| {
+        let per_second = tokens as f64 / streaming.as_secs_f64();
+        format!("{per_second:.0} tok/s")
+    })
 }
 
 /// Tokens the turn produced: what the server counted, and an estimate of what streamed since.
@@ -92,6 +122,15 @@ pub fn duration(elapsed: Duration) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_rate_needs_a_second_of_streaming() {
+        assert_eq!(rate(500, Duration::from_millis(500)), None);
+        assert_eq!(
+            rate(500, Duration::from_secs(10)).as_deref(),
+            Some("50 tok/s")
+        );
+    }
 
     #[test]
     fn minutes_appear_after_a_minute() {

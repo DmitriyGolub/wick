@@ -63,6 +63,9 @@ pub struct Turn {
     pub running_tool: Option<(String, String)>,
     /// When the running call began, for the time it shows.
     pub tool_started: Option<Instant>,
+    /// Time the model spent streaming this turn, gaps left out, for tokens per second.
+    pub streaming: std::time::Duration,
+    pub last_delta: Option<Instant>,
     pub compacting: bool,
     /// The history's length before the turn, to tell whether it added anything.
     pub history_before: usize,

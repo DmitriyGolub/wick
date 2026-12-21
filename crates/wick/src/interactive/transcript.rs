@@ -23,14 +23,17 @@ impl Interface {
         super::agents_panel::observe(self, &event);
         match event {
             AgentEvent::Stream(StreamEvent::TextDelta(text)) => {
+                self.streamed();
                 self.turn.streamed_characters += text.chars().count();
                 self.tell_phone(|remote| remote.text(&text));
                 self.answer_text(&text);
             }
             AgentEvent::Stream(StreamEvent::ToolCallDelta { arguments, .. }) => {
+                self.streamed();
                 self.turn.streamed_characters += arguments.chars().count();
             }
             AgentEvent::Stream(StreamEvent::ThinkingDelta(text)) => {
+                self.streamed();
                 self.turn.streamed_characters += text.chars().count();
                 self.think(&text);
             }
@@ -62,8 +65,11 @@ impl Interface {
                 self.end_answer();
                 self.flush_explored();
                 self.separate(Block::Work);
-                self.finished
-                    .push(render::finish_line(self.painter, usage, elapsed_ms));
+                let mut line = render::finish_line(self.painter, usage, elapsed_ms);
+                if let Some(rate) = super::working::rate(usage.output, self.turn.streaming) {
+                    line.push_str(&self.painter.paint(Color::Dim, &format!(" · {rate}")));
+                }
+                self.finished.push(line);
                 self.finished.push(String::new());
                 self.stream.previous = None;
             }
