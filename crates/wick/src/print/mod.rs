@@ -2,7 +2,7 @@
 
 mod host;
 
-use std::io::{IsTerminal, Read};
+use std::io::{IsTerminal, Read, Write};
 use std::process::ExitCode;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -43,14 +43,29 @@ const PRINT_HINTS: [(&str, &str); 5] = [
 /// `--json`, one line on stderr otherwise.
 pub fn fail(json: bool, code: u8, message: &str) -> std::process::ExitCode {
     if json {
-        println!(
-            "{}",
-            serde_json::json!({"answer": "", "error": message, "exit": code})
-        );
+        out_line(&serde_json::json!({"answer": "", "error": message, "exit": code}).to_string());
     } else {
         eprintln!("wick: {message}");
     }
     std::process::ExitCode::from(code)
+}
+
+/// Writes a line to stdout; a reader that went away, as `| head` does, ends wick quietly.
+pub fn out_line(text: &str) {
+    let mut stdout = std::io::stdout().lock();
+    let result = writeln!(stdout, "{text}").and_then(|()| stdout.flush());
+    leave_if_unread(&result);
+}
+
+/// Ends wick with success when stdout's reader is gone: nobody reads the rest of the answer.
+pub fn leave_if_unread(result: &std::io::Result<()>) {
+    let gone = result
+        .as_ref()
+        .is_err_and(|error| error.kind() == std::io::ErrorKind::BrokenPipe);
+    if gone {
+        wick_tools::stop_all();
+        std::process::exit(0);
+    }
 }
 
 /// A hint written for the interface, with its commands replaced by command line flags.
@@ -179,7 +194,12 @@ fn list_for_print(json: bool) -> ExitCode {
         );
     }
     for (index, session) in saved.iter().take(sessions::LISTED).enumerate() {
-        println!("{:>2}  {}  {}", index + 1, session.id, session.title);
+        out_line(&format!(
+            "{:>2}  {}  {}",
+            index + 1,
+            session.id,
+            session.title
+        ));
     }
     eprintln!("wick -r N -p \"…\" continues one");
     ExitCode::from(EXIT_USAGE)
@@ -236,9 +256,9 @@ fn report(end: &TurnEnd, agent: &Agent, json: bool, spend: Spend) -> ExitCode {
         .map(|log| log.path.display().to_string());
     if json {
         let usage = agent.usage;
-        println!(
-            "{}",
-            json!({"answer": answer, "error": error, "exit": code, "usage": usage, "cost_usd": spend.known(), "session": session})
+        out_line(
+            &json!({"answer": answer, "error": error, "exit": code, "usage": usage, "cost_usd": spend.known(), "session": session})
+                .to_string(),
         );
     } else if let Some(error) = &error {
         eprintln!("wick: {error}");

@@ -56,19 +56,21 @@ impl PrintHost {
         }
         self.in_answer = true;
         if !body.is_empty() {
-            let _ = stdout.write_all("\n".repeat(self.held_newlines).as_bytes());
-            let _ = stdout.write_all(body.as_bytes());
+            let result = stdout
+                .write_all("\n".repeat(self.held_newlines).as_bytes())
+                .and_then(|()| stdout.write_all(body.as_bytes()));
+            super::leave_if_unread(&result);
             self.held_newlines = 0;
             self.at_line_start = false;
         }
         self.held_newlines += trailing;
-        let _ = stdout.flush();
+        super::leave_if_unread(&stdout.flush());
     }
 
     fn end_answer(&mut self) {
         self.held_newlines = 0;
         if !self.at_line_start {
-            println!();
+            super::out_line("");
             self.at_line_start = true;
         }
         self.in_answer = false;
