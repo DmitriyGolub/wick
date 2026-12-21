@@ -129,6 +129,19 @@ In the conversation, type `/` for the list of every command and skill; it narrow
 | `/remote` | drive this session from Telegram |
 | `/config` | theme, notifications, the mode and effort wick starts with, when to free the context, footer items. Enter takes the next value and saves it in your config, keeping its comments |
 | `/theme [NAME]` | `dark`, `light`, `ansi` (the terminal's own 16 colors), `dark-colorblind`, `light-colorblind` with blue and orange diffs, or `auto`, which reads `COLORFGBG` |
+| `/security-review [BRANCH]` | like `/review`, but looks only for vulnerabilities; on a clean tree it compares with the remote's default branch |
+| `/pr-comments [PR]` | fetches the review comments of the branch's pull request with `gh`; they go to the model with your next message |
+| `/workflows [NAME [TEXT]]` | lists the workflows and runs the one you pick; its steps run as subagents, see [Workflows](#workflows) |
+| `/btw QUESTION` | a side question: the model answers from the conversation, the answer is dimmed and stays out of the history |
+| `/add-dir [PATH]` | lets the model read and change one more folder for this session, sandbox included |
+| `/output-style [STYLE]` | `concise`, `explanatory` or `learning` answers; wick keeps the choice |
+| `/vim` | vim keys in the input: Esc for normal mode, `hjkl w b e 0 $ x dd dw cw i a A I o` |
+| `/terminal-setup [TERMINAL]` | makes Shift+Enter a new line: writes the binding for VS Code, Cursor and Alacritty, prints the steps for iTerm2, WezTerm and Terminal.app |
+| `/agents`, `/hooks` | the subagent the model can start and the agent files found; the hooks that run and where they come from |
+| `/doctor` | checks the config, keys, the model's server, the sandbox, the terminal, git and the version |
+| `/release-notes`, `/upgrade [run]` | the notes of this version; how to update, and `run` updates |
+| `/feedback [TEXT]` or `/bug` | opens a new GitHub issue with the version and system filled in, never the conversation |
+| `/privacy` | what wick sends where, and what stays on this machine |
 
 ## Keys
 
@@ -223,6 +236,32 @@ The older `[images]` section still works.
 A turn in the chat is your message, one status message and the answer. The bot puts 👀 on your message when the turn starts, 👍 when it ends and 👎 when it fails or is stopped. The status message is edited in place at most once a second: what runs now, time, tokens, context and the last five steps. At the end it folds into one line such as `✓ 6 steps · 1m 12s · $0.03`. The answer streams as a draft, arrives as one message with code blocks and formatting, and is split only past Telegram's 4096 characters; a very long one also comes as a file.
 
 Permission questions come with the command or the diff and Yes, Always and No buttons. After a choice the buttons go away and the message says who answered; the terminal keeps working, and whichever side answers first wins. A long diff is cut in the message and attached whole as a file. The chat menu has `/status`, `/stop`, `/mode`, `/model`, `/new`, `/undo`, `/unpair` and `/help`; `/mode`, `/model` and `/undo` answer with buttons. Tool output stays in the terminal unless you set `[remote] full_output = true`; then short output comes as a message and long output as a file. Telegram's servers see these messages.
+
+## Workflows
+
+A workflow runs several subagents from one Markdown file. Put `NAME.md` in `.wick/workflows` or `.claude/workflows` of the project (a trusted one, as for skills) or in `~/.config/wick/workflows`, and run it with `/workflows NAME text`:
+
+```markdown
+---
+description: Review the change from two sides
+---
+
+# Review
+Read `git diff HEAD` first.
+
+## Security
+Look for injection in $ARGUMENTS.
+
+## Tests
+Check that the tests cover $ARGUMENTS.
+
+# Report
+Merge the findings above into one list, most important first.
+```
+
+`#` stages run one after another, the `##` steps inside a stage run at the same time. A stage without steps is one step. Text under a stage before its first step goes to every step of it, `$ARGUMENTS` is the text after the name, and each step gets the answers of the earlier stages. Steps have the session's model, tools, permissions and hooks; their questions come one at a time. While they run, the list under the conversation shows each step and what it does, and Esc stops them all. When the last stage is done its answers are shown, and all answers join the conversation, so you can ask about them. `/undo` takes back the files the workflow changed.
+
+Claude Code workflows (`.js` in `.claude/workflows` and `~/.claude/workflows`) are listed too. wick cannot run the script itself, so the model carries it out with its `agent` tool.
 
 ## Hooks
 

@@ -129,6 +129,19 @@ wick --json -p "…"                            # 以 JSON 输出回答、token�
 | `/remote` | 用 Telegram 操作这个会话 |
 | `/config` | 主题、通知、启动时的模式和 effort、何时释放上下文、底栏项目。按 Enter 换到下一个值并写入你的配置，注释保持不变 |
 | `/theme [NAME]` | `dark`、`light`、`ansi`（终端自己的 16 色）、`dark-colorblind`、`light-colorblind`（diff 用蓝色和橙色），或 `auto`，按 `COLORFGBG` 选择 |
+| `/security-review [BRANCH]` | 和 `/review` 一样只读，但只找安全漏洞；工作区干净时与远端默认分支比较 |
+| `/pr-comments [PR]` | 用 `gh` 取当前分支 pull request 的评审意见，随你的下一条消息交给模型 |
+| `/workflows [NAME [TEXT]]` | 列出工作流并运行选中的一个，每一步作为子代理运行，见[工作流](#工作流) |
+| `/btw QUESTION` | 旁问：模型根据当前对话回答，答案以灰色显示，不进入历史 |
+| `/add-dir [PATH]` | 本次会话中让模型读写另一个文件夹，沙箱内也可写 |
+| `/output-style [STYLE]` | 回答风格 `concise`、`explanatory` 或 `learning`，选择会保存 |
+| `/vim` | 输入框里的 vim 按键：Esc 进入 normal，`hjkl w b e 0 $ x dd dw cw i a A I o` |
+| `/terminal-setup [TERMINAL]` | 让 Shift+Enter 换行：为 VS Code、Cursor 和 Alacritty 写入按键绑定，为 iTerm2、WezTerm 和 Terminal.app 打印步骤 |
+| `/agents`, `/hooks` | 模型能启动的子代理和找到的代理文件；正在运行的钩子及其来源 |
+| `/doctor` | 检查配置、密钥、模型服务器、沙箱、终端、git 和版本 |
+| `/release-notes`, `/upgrade [run]` | 这个版本的更新说明；如何更新，`run` 直接更新 |
+| `/feedback [TEXT]` 或 `/bug` | 打开一个预填版本和系统信息的 GitHub issue，从不包含对话 |
+| `/privacy` | wick 把什么发到哪里，什么留在本机 |
 
 ## 按键
 
@@ -223,6 +236,32 @@ video = "openrouter/google/veo-3.1"   # 不设置则不生成视频
 每一轮在聊天里是三样东西：你的消息、一条状态消息和回答。轮次开始时机器人在你的消息上加 👀，结束时加 👍，失败或被停止时加 👎。状态消息原地编辑，每秒最多一次：正在做什么、用时、token、上下文占用和最近五步。结束时它收成一行，例如 `✓ 6 steps · 1m 12s · $0.03`。回答先以草稿流式显示，最后作为一条带代码块和格式的消息发出，超过 Telegram 的 4096 字符才拆分；特别长的回答还会附上文件。
 
 权限询问会带上命令或 diff，以及 Yes、Always、No 按钮。选择后按钮消失，消息里写明是谁回答的；终端照常可用，先到的回答生效。长 diff 在消息里截断，完整内容作为文件附上。聊天菜单里有 `/status`、`/stop`、`/mode`、`/model`、`/new`、`/undo`、`/unpair` 和 `/help`；`/mode`、`/model` 和 `/undo` 用按钮回答。工具输出默认只留在终端，设置 `[remote] full_output = true` 后，短输出作为消息发送，长输出作为文件发送。Telegram 的服务器能看到这些消息。
+
+## 工作流
+
+工作流用一个 Markdown 文件运行多个子代理。把 `NAME.md` 放进项目的 `.wick/workflows` 或 `.claude/workflows`（项目需受信任，和技能一样），或放进 `~/.config/wick/workflows`，然后运行 `/workflows NAME 文本`：
+
+```markdown
+---
+description: Review the change from two sides
+---
+
+# Review
+Read `git diff HEAD` first.
+
+## Security
+Look for injection in $ARGUMENTS.
+
+## Tests
+Check that the tests cover $ARGUMENTS.
+
+# Report
+Merge the findings above into one list, most important first.
+```
+
+`#` 阶段依次运行，同一阶段内的 `##` 步骤同时运行。没有步骤的阶段本身就是一个步骤。阶段中第一个步骤之前的文字会给到该阶段的每个步骤，`$ARGUMENTS` 是名字后面的文本，每个步骤都能看到之前阶段的回答。步骤使用会话的模型、工具、权限和钩子，确认问题逐个出现。运行时，对话下方列出每个步骤及其正在做的事，Esc 停止全部步骤。结束后显示最后一个阶段的回答，所有回答都进入对话，可以继续追问。`/undo` 可以撤销工作流改动的文件。
+
+Claude Code 的工作流（`.claude/workflows` 和 `~/.claude/workflows` 中的 `.js`）也会列出。wick 不能直接运行脚本，由模型用 `agent` 工具执行。
 
 ## 钩子
 
