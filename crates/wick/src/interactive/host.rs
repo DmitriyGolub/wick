@@ -241,16 +241,14 @@ impl ChannelHost<'_> {
     /// "Always in this project": the rule goes to the user config, and a line says where.
     fn save_grant(&self, tool: &str, arguments: &Value) {
         let root = &self.tools.root;
-        let Some(rule) = wick_agent::permissions::always_rule(tool, arguments, root) else {
-            return;
-        };
         let file = crate::paths::Paths::detect().config_file();
         let project = crate::trust::project_folder(root);
-        let text = match crate::config::grants::save(&file, &project, &rule) {
-            Ok(()) => format!("saved {rule} for this project in {}", file.display()),
-            Err(error) => format!("{rule} holds for this session only: {error}"),
-        };
-        let _ = self.sender.send(Message::Agent(AgentEvent::Notice(text)));
+        for rule in wick_agent::permissions::always_rules(tool, arguments, root) {
+            if let Err(error) = crate::config::grants::save(&file, &project, &rule) {
+                let text = format!("{rule} holds for this session only: {error}");
+                let _ = self.sender.send(Message::Agent(AgentEvent::Notice(text)));
+            }
+        }
     }
 }
 

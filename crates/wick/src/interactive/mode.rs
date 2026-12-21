@@ -8,7 +8,7 @@ use wick_wire::{ContentBlock, Message, Role};
 use super::Interface;
 use crate::style::Color;
 
-const CYCLE: [&str; 3] = ["ask", "auto-edit", "plan"];
+const CYCLE: [&str; 4] = ["ask", "auto-edit", "plan", "yolo"];
 const CARRY_OUT: &str = "Carry out the plan.";
 const CARRY_OUT_EDITED: &str = "Carry out this plan:";
 /// The ways on after a plan, and the mode each carries it out in; `None` keeps planning.
@@ -160,7 +160,7 @@ impl Interface {
         Some(text.join("\n")).filter(|text| !text.trim().is_empty())
     }
 
-    /// Shift+Tab: ask → auto-edit → plan → ask.
+    /// Shift+Tab: ask → auto-edit → plan → yolo → ask.
     pub(super) fn cycle_mode(&mut self) {
         let position = CYCLE.iter().position(|mode| *mode == self.modes.current);
         let next = position.map_or(CYCLE[0], |index| CYCLE[(index + 1) % CYCLE.len()]);

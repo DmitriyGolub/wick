@@ -20,6 +20,7 @@ const BLOCKED_SIGNS: &[&str] = &[
     "could not resolve host",
     "temporary failure in name resolution",
     "nodename nor servname",
+    "abort trap",
 ];
 
 /// Paths inside the project that stay closed even when the project is open for writing: a

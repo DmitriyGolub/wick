@@ -9,7 +9,7 @@ wick decides for every tool call whether to run it, ask you first, or refuse. Th
 | `plan` | `read`, `grep`, `glob` | nothing | edits, writes, commands |
 | `ask` (default) | the above and read-only commands | edits, writes, other commands | nothing |
 | `auto-edit` | the above and edits inside the project | commands that can change something | nothing |
-| `yolo` | everything | writes outside the project | `deny` rules |
+| `yolo` | everything, commands without the sandbox | nothing | `deny` rules |
 
 MCP tools have no mode of their own: they ask in `ask` and `auto-edit` and run in `yolo`. In `plan` they are refused, except tools the server marks with `readOnlyHint`; those ask, because the hint comes from the server and wick can't check it.
 
@@ -56,7 +56,7 @@ Order:
 ## Always on
 
 - `read` of `.env*`, `*.pem`, `*.key` and `id_*` files is refused. Your own `deny` rules are added on top.
-- Writing outside the project always asks, `yolo` included.
+- Writing outside the project asks in every mode but `yolo`.
 - Variables ending in `_API_KEY`, `_TOKEN` or `_SECRET` are not passed to shell commands.
 - Shell commands run in a sandbox: see below.
 
@@ -131,7 +131,7 @@ How it works on each system:
 - **Linux**: `bwrap` (bubblewrap) with `/` mounted read-only, the project and temp folders writable, a fresh `/dev` and `/proc`, and `--unshare-net` when the network is off. Without `bwrap`, or when the kernel forbids user namespaces, commands run without a sandbox and the first command's output says so. Landlock would need `unsafe` code between `fork` and `exec` or a helper process, so it waits.
 - **Windows**: no sandbox yet. Commands run with your rights, only the permission questions protect you.
 
-When a sandboxed command fails with "Operation not permitted", "Read-only file system" or a network error, the output tells the model the sandbox may have blocked it. The model can call `bash` again with `"unsandboxed": true`. Such a call always asks you, in `yolo` too, and `allow` rules and "always" answers don't skip the question; `plan` refuses it and `deny` rules still apply. The question shows the command with `(without sandbox)`.
+When a sandboxed command fails with "Operation not permitted", "Read-only file system" or a network error, the output tells the model the sandbox may have blocked it. The model can call `bash` again with `"unsandboxed": true`. Such a call asks you even when `allow` rules or "always" answers match; only `yolo` runs it without asking; `plan` refuses it and `deny` rules still apply. The question shows the command with `(without sandbox)`.
 
 The sandbox doesn't change which commands ask. Codex runs any command without asking in its auto mode once it is sandboxed; wick keeps asking in `auto-edit`, because the sandbox still lets a command delete or rewrite files in the project, and on Linux without `bwrap` and on Windows there is no sandbox at all.
 
@@ -141,7 +141,7 @@ The sandbox doesn't change which commands ask. Codex runs any command without as
 wick --no-ask -p "upgrade all dependencies and fix the build"
 ```
 
-The same as `--mode yolo`. Every call runs without a question, except writes outside the project and your `deny` rules.
+The same as `--mode yolo`, like Claude Code's bypass mode and Codex's `--yolo`: every call runs without a question and commands run without the sandbox. Only your `deny` rules and the built-in rules for secrets still hold. Shift+Tab reaches `yolo` after `plan`; for safety stay in `ask` or `auto-edit`, where the sandbox applies.
 
 Use it in a container, a throwaway checkout or CI, where a wrong command costs nothing. On your own machine the model can still delete files inside the project or push with your git credentials. Add `deny` rules for what must never happen:
 

@@ -6,6 +6,7 @@ use std::path::Path;
 const HARMLESS_REDIRECTS: &[&str] = &["2>/dev/null", "2>&1"];
 
 const READ_ONLY_COMMANDS: &[&str] = &[
+    "cd",
     "ls",
     "cat",
     "head",

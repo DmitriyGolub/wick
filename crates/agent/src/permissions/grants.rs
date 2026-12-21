@@ -4,7 +4,8 @@ use std::path::Path;
 
 use serde_json::Value;
 
-use super::rule::{Rule, always_pattern, parse, show, writes_outside};
+use super::command::{is_read_only, split_command};
+use super::rule::{Rule, always_pattern, command_prefix, parse, show, writes_outside};
 use super::{DEFAULT_DENY, Kind, Permissions};
 
 /// Where a rule came from.
@@ -40,10 +41,41 @@ pub struct Listed {
     pub source: Source,
 }
 
-/// The rule "always" would add for this call, as `tool(pattern)`, or `None` when no rule can
-/// spare the question: a command outside the sandbox, a write outside the project, a blank
-/// command.
+/// The rules "always" would add for this call, one per line, or `None` when no rule can spare
+/// the question: a command outside the sandbox, a write outside the project, a blank command.
 pub fn always_rule(tool: &str, arguments: &Value, root: &Path) -> Option<String> {
+    let rules = always_rules(tool, arguments, root);
+    (!rules.is_empty()).then(|| rules.join("\n"))
+}
+
+/// Every rule "always" adds: a command `a && b` is judged part by part, so each part that would
+/// still ask gets its own `bash(prefix *)`; `cd` and read-only parts need none.
+pub fn always_rules(tool: &str, arguments: &Value, root: &Path) -> Vec<String> {
+    let Some(first) = single_rule(tool, arguments, root) else {
+        return Vec::new();
+    };
+    let command = arguments["command"].as_str().unwrap_or_default();
+    let Some(parts) = (tool == "bash").then(|| split_command(command)).flatten() else {
+        return vec![first];
+    };
+    let mut rules: Vec<String> = Vec::new();
+    for part in parts.iter().filter(|part| needs_a_rule(part)) {
+        let rule = format!("bash({} *)", command_prefix(part));
+        if !rules.contains(&rule) {
+            rules.push(rule);
+        }
+    }
+    if rules.is_empty() {
+        rules.push(first);
+    }
+    rules
+}
+
+fn needs_a_rule(part: &str) -> bool {
+    part != "cd" && !part.starts_with("cd ") && !is_read_only(part)
+}
+
+fn single_rule(tool: &str, arguments: &Value, root: &Path) -> Option<String> {
     if tool == "bash"
         && (arguments["unsandboxed"].as_bool() == Some(true)
             || arguments["command"]
@@ -71,8 +103,10 @@ impl Permissions {
         root: &Path,
         source: Source,
     ) {
-        if let Some(rule) = always_rule(tool, arguments, root).and_then(|rule| parse(&rule)) {
-            self.ordered.push((Kind::Allow, rule, source));
+        for rule in always_rules(tool, arguments, root) {
+            if let Some(rule) = parse(&rule) {
+                self.ordered.push((Kind::Allow, rule, source));
+            }
         }
     }
 
@@ -162,6 +196,23 @@ mod tests {
         assert_eq!(rule("bash", unsandboxed), None);
         assert_eq!(rule("bash", json!({"command": "  "})), None);
         assert_eq!(rule("write", json!({"path": "/etc/hosts"})), None);
+    }
+
+    #[test]
+    fn always_on_a_compound_command_covers_each_part() {
+        let command = json!({"command": "cd ~/app && python3 assets/build.py && ls -la"});
+        assert_eq!(
+            always_rule("bash", &command, root()),
+            Some("bash(python3 *)".into())
+        );
+        let mut permissions = Permissions::new(Mode::Ask, &[], &[], &[]);
+        permissions.allow_always("bash", &command, root(), Source::Session);
+        assert_eq!(
+            permissions.decide("bash", &command, root()),
+            Decision::Allow
+        );
+        let other = json!({"command": "cd ~/app && rm -rf build"});
+        assert_eq!(permissions.decide("bash", &other, root()), Decision::Ask);
     }
 
     #[test]

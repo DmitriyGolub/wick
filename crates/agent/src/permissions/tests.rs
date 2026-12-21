@@ -77,17 +77,23 @@ fn modes_set_defaults_for_edits() {
 }
 
 #[test]
-fn writing_outside_the_project_always_asks() {
+fn writing_outside_the_project_asks_unless_yolo() {
     let mut permissions = ask_mode();
-    permissions.mode = Mode::Yolo;
     assert_eq!(
         decide(&permissions, "write", &json!({"path": "/etc/hosts"})),
         Decision::Ask
     );
+    permissions.mode = Mode::Yolo;
+    assert_eq!(
+        decide(&permissions, "write", &json!({"path": "/etc/hosts"})),
+        Decision::Allow
+    );
+    permissions.mode = Mode::Ask;
     assert_eq!(
         decide(&permissions, "edit", &json!({"path": "../other/x"})),
         Decision::Ask
     );
+    permissions.mode = Mode::AutoEdit;
     assert_eq!(
         decide(&permissions, "write", &json!({"path": "/work/app/x"})),
         Decision::Allow
@@ -176,7 +182,7 @@ fn reading_commands_that_write_run_or_touch_secrets_are_asked() {
 }
 
 #[test]
-fn leaving_the_sandbox_always_asks_and_plan_refuses_it() {
+fn leaving_the_sandbox_asks_unless_yolo_and_plan_refuses_it() {
     let mut permissions = ask_mode();
     let command = |permissions: &Permissions, text: &str| {
         decide(
@@ -188,7 +194,7 @@ fn leaving_the_sandbox_always_asks_and_plan_refuses_it() {
     assert_eq!(command(&permissions, "ls"), Decision::Ask);
     assert_eq!(command(&permissions, "cargo test"), Decision::Ask);
     permissions.mode = Mode::Yolo;
-    assert_eq!(command(&permissions, "curl example.com"), Decision::Ask);
+    assert_eq!(command(&permissions, "curl example.com"), Decision::Allow);
     permissions.mode = Mode::Plan;
     assert!(matches!(command(&permissions, "ls"), Decision::Deny(_)));
     let mut denying = Permissions::new(Mode::Yolo, &[], &[], &rules(&["bash(git push*)"]));
@@ -199,6 +205,8 @@ fn leaving_the_sandbox_always_asks_and_plan_refuses_it() {
         Path::new(ROOT),
         Source::Session,
     );
+    assert_eq!(command(&denying, "git pull"), Decision::Allow);
+    denying.mode = Mode::Ask;
     assert_eq!(command(&denying, "git pull"), Decision::Ask);
 }
 

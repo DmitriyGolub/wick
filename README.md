@@ -150,7 +150,7 @@ In the conversation, type `/` for the list of every command and skill; it narrow
 | Enter / Shift+Enter, Alt+Enter, Ctrl+J, `\` Enter | send / new line |
 | Esc | stop the turn |
 | `?` on an empty input | show the keys |
-| Shift+Tab | ask → auto-edit → plan; the prompt mark and the mode in the footer change colour |
+| Shift+Tab | ask → auto-edit → plan → yolo (no questions, no sandbox); the prompt mark and the mode in the footer change colour |
 | `/` and `@` | command list and project files, narrowing as you type |
 | `!command` | run it in the shell; the output goes to the model with your next message |
 | Up / Down, Ctrl+P / Ctrl+N, Ctrl+R | earlier prompts of this project, kept between sessions |

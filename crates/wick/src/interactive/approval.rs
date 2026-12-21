@@ -62,7 +62,15 @@ pub fn label(choice: Choice, preview: &Preview) -> String {
 
 /// What a rule covers in words: `bash(npm run *)` as `` `npm run *` ``, `edit(src/a.rs)` as
 /// "edits to src/a.rs", `web_fetch(domain:docs.rs)` as "docs.rs".
-fn scope_of(rule: &str) -> String {
+fn scope_of(rules: &str) -> String {
+    rules
+        .lines()
+        .map(scope_of_one)
+        .collect::<Vec<_>>()
+        .join(" and ")
+}
+
+fn scope_of_one(rule: &str) -> String {
     let (tool, pattern) = rule
         .split_once('(')
         .map_or((rule, None), |(tool, rest)| (tool, rest.strip_suffix(')')));

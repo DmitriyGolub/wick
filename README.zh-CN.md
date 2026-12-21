@@ -150,7 +150,7 @@ wick --json -p "…"                            # 以 JSON 输出回答、token�
 | Enter / Shift+Enter、Alt+Enter、Ctrl+J、`\` Enter | 发送 / 换行 |
 | Esc | 停止当前一轮 |
 | 输入框为空时按 `?` | 显示按键 |
-| Shift+Tab | ask → auto-edit → plan；输入提示符和底栏里的模式会变色 |
+| Shift+Tab | ask → auto-edit → plan → yolo（不再询问，也不用沙箱）；输入提示符和底栏里的模式会变色 |
 | `/` 和 `@` | 命令列表和项目文件，边输入边筛选 |
 | `!命令` | 在 shell 中运行；输出会随下一条消息交给模型 |
 | 上 / 下、Ctrl+P / Ctrl+N、Ctrl+R | 本项目以前的输入，跨会话保存 |

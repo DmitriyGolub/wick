@@ -14,7 +14,7 @@ use serde_json::Value;
 
 pub(crate) use command::is_secret_path;
 use command::{is_read_only, split_command};
-pub use grants::{Listed, Source, always_rule};
+pub use grants::{Listed, Source, always_rule, always_rules};
 use rule::{Rule, matches, parse, show, target, writes_outside};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -183,7 +183,10 @@ impl Permissions {
         if let Some(rule) = self.deny.iter().find(|rule| matches(rule, tool, &target)) {
             return Decision::Deny(format!("blocked by rule {}", show(rule)));
         }
-        if writes_outside(tool, arguments, root) && !self.writes_inside_added(arguments) {
+        if writes_outside(tool, arguments, root)
+            && !self.writes_inside_added(arguments)
+            && self.mode != Mode::Yolo
+        {
             return Decision::Ask;
         }
         if tool == "bash" {
@@ -244,12 +247,13 @@ impl Permissions {
         result
     }
 
-    /// A command that leaves the sandbox always asks, `yolo` and `allow` rules included, like a
-    /// write outside the project.
+    /// A command that leaves the sandbox asks even when `allow` rules match, like a write outside
+    /// the project; only `yolo` runs it without a question.
     fn without_sandbox(&self, decision: Decision) -> Decision {
         match decision {
             Decision::Deny(reason) => Decision::Deny(reason),
             _ if self.mode == Mode::Plan => Decision::Deny(PLAN_SANDBOX.into()),
+            _ if self.mode == Mode::Yolo => Decision::Allow,
             _ => Decision::Ask,
         }
     }

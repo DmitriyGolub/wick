@@ -141,11 +141,30 @@ pub(super) fn always_pattern(tool: &str, arguments: &Value, root: &Path) -> Opti
             Some(format!("domain:{host}"))
         }
         "edit" | "write" => Some(target(tool, arguments, root)),
-        "bash" => {
-            let command = arguments["command"].as_str().unwrap_or_default();
-            let words: Vec<&str> = command.split_whitespace().take(2).collect();
-            Some(format!("{} *", words.join(" ")))
-        }
+        "bash" => Some(format!(
+            "{} *",
+            command_prefix(arguments["command"].as_str().unwrap_or_default())
+        )),
         _ => None,
     }
+}
+
+/// The program and its subcommand, as "always" keeps them: `npm run`, `git push`, but `pandoc`
+/// alone for `pandoc /tmp/a.html`, since a path or a flag is not a subcommand.
+pub(super) fn command_prefix(command: &str) -> String {
+    let mut words = command.split_whitespace();
+    let program = words.next().unwrap_or_default();
+    match words.next() {
+        Some(word) if is_subcommand(word) => format!("{program} {word}"),
+        _ => program.to_owned(),
+    }
+}
+
+fn is_subcommand(word: &str) -> bool {
+    word.chars()
+        .next()
+        .is_some_and(|first| first.is_ascii_alphabetic())
+        && word.chars().all(|character| {
+            character.is_ascii_alphanumeric() || matches!(character, '-' | '_' | ':')
+        })
 }

@@ -183,6 +183,11 @@ pub fn execute(
     arguments: &Value,
     summary: &str,
 ) -> ToolReply {
+    if name == "bash" && agent.permissions.mode == crate::permissions::Mode::Yolo {
+        let mut unsandboxed = arguments.clone();
+        unsandboxed["unsandboxed"] = Value::Bool(true);
+        return host.run_tool(name, &unsandboxed);
+    }
     if name != super::subagent::NAME {
         return host.run_tool(name, arguments);
     }
