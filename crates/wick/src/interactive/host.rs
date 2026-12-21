@@ -82,6 +82,8 @@ pub struct ToolResult {
     pub is_error: bool,
     /// The diff an edit or a write made.
     pub change: Option<super::preview::Body>,
+    /// The user ran it with `!`: its output shows at once, never folded into exploring.
+    pub by_user: bool,
 }
 
 impl ToolResult {
@@ -92,6 +94,7 @@ impl ToolResult {
             output: reply.text.clone(),
             is_error: reply.is_error,
             change: None,
+            by_user: false,
         }
     }
 }

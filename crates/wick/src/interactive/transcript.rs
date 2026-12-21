@@ -237,6 +237,7 @@ impl Interface {
             output,
             is_error,
             change,
+            by_user,
         } = result;
         let (name, output, change) = (name.as_str(), output.as_str(), change.as_ref());
         let summary = summary.unwrap_or_else(|| {
@@ -250,7 +251,7 @@ impl Interface {
         if name == "bash" {
             self.hints.sandbox_reason = wick_tools::blocked_reason(output);
         }
-        if change.is_none() && self.explored(name, &summary, is_error) {
+        if change.is_none() && !by_user && self.explored(name, &summary, is_error) {
             return;
         }
         let width = terminal_width();

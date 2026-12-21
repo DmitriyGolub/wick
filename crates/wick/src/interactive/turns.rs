@@ -140,12 +140,15 @@ impl Interface {
     ) {
         self.session = Some(session);
         self.turn.started = None;
+        self.flush_explored();
+        self.stream.step_shown = false;
         self.tool_done(host::ToolResult {
             summary: Some(command.to_owned()),
             name: "bash".into(),
             output: output.to_owned(),
             is_error,
             change: None,
+            by_user: true,
         });
         self.turn.running_tool = None;
         self.finished.push(String::new());
