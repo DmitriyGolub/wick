@@ -266,3 +266,20 @@ fn the_chat_key_picks_an_image_model_but_never_a_video_model() {
     assert!(media.video.is_none());
     assert_eq!(media.notes, Vec::<String>::new());
 }
+
+#[test]
+fn offering_the_same_generation_tools_again_keeps_the_order() {
+    let spec = |name: &str| wick_wire::ToolSpec {
+        name: name.into(),
+        description: String::new(),
+        parameters: json!({}),
+    };
+    let mut tools = vec![spec("read")];
+    merge_tools(&mut tools, vec![spec(wick_tools::IMAGE_TOOL)]);
+    tools.push(spec("mcp__docs__find"));
+    merge_tools(&mut tools, vec![spec(wick_tools::IMAGE_TOOL)]);
+    let names: Vec<&str> = tools.iter().map(|tool| tool.name.as_str()).collect();
+    assert_eq!(names, ["read", wick_tools::IMAGE_TOOL, "mcp__docs__find"]);
+    merge_tools(&mut tools, Vec::new());
+    assert_eq!(tools.len(), 2);
+}

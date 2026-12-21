@@ -64,11 +64,20 @@ pub fn wait_chosen(media: &OnceLock<Media>) {
 /// Puts the generation tools after the agent's own, once the choice is in. The list changes
 /// only then, so the start of the prompt stays cached otherwise.
 pub fn offer_tools(agent: &mut Agent, media: &OnceLock<Media>) {
-    let Some(media) = media.get() else {
+    if let Some(media) = media.get() {
+        merge_tools(&mut agent.tools, media.specs());
+    }
+}
+
+/// Adds `offered` at the end unless the list already has exactly these generation tools; MCP
+/// tools added after them then keep their place.
+fn merge_tools(tools: &mut Vec<wick_wire::ToolSpec>, offered: Vec<wick_wire::ToolSpec>) {
+    let current = tools.iter().filter(|tool| is_media_tool(&tool.name));
+    if current.eq(offered.iter()) {
         return;
-    };
-    agent.tools.retain(|tool| !is_media_tool(&tool.name));
-    agent.tools.extend(media.specs());
+    }
+    tools.retain(|tool| !is_media_tool(&tool.name));
+    tools.extend(offered);
 }
 
 /// The `/status` lines: what makes images and videos, or why nothing does.
