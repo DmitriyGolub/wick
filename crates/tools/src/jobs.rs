@@ -82,10 +82,13 @@ impl Job {
         self.ending.clone().unwrap_or_else(|| "running".to_owned())
     }
 
+    /// Stops it, or what it left running in its group when it has already ended.
     fn stop(&mut self) {
         if self.state() == "running" {
-            crate::kill_group(&mut self.child);
+            crate::process::stop_group(&mut self.child);
             self.ending = Some("stopped".to_owned());
+        } else {
+            crate::process::stop_leftovers(&self.child);
         }
     }
 }
@@ -107,10 +110,7 @@ impl Jobs {
             .stdin(Stdio::null())
             .stdout(Stdio::from(file))
             .stderr(Stdio::from(errors));
-        #[cfg(unix)]
-        std::os::unix::process::CommandExt::process_group(&mut shell, 0);
-        let child = shell
-            .spawn()
+        let child = crate::process::spawn_group(&mut shell)
             .map_err(|error| format!("cannot start shell: {error}"))?;
         self.keep(&id, command, child, log);
         Ok(id)
@@ -152,7 +152,7 @@ impl Jobs {
                 Ok(id)
             }
             Err(error) => {
-                crate::kill_group(&mut child);
+                crate::process::stop_group(&mut child);
                 Err(error)
             }
         }
@@ -213,9 +213,26 @@ impl Jobs {
     }
 
     /// Stops every job still running; wick calls it on the way out.
+    /// They all get SIGTERM at once and share one grace period.
     pub fn kill_all(&self) {
-        if let Ok(mut jobs) = self.entries.lock() {
-            jobs.iter_mut().for_each(Job::stop);
+        let Ok(mut jobs) = self.entries.lock() else {
+            return;
+        };
+        let groups: Vec<u32> = jobs.iter().map(|job| job.child.id()).collect();
+        let running: Vec<bool> = jobs
+            .iter_mut()
+            .map(|job| job.state() == "running")
+            .collect();
+        crate::process::stop_groups(&groups, || {
+            for job in jobs.iter_mut() {
+                let _ = job.child.try_wait();
+            }
+        });
+        for (job, was_running) in jobs.iter_mut().zip(running) {
+            job.stop();
+            if was_running {
+                job.ending = Some("stopped".to_owned());
+            }
         }
     }
 
@@ -412,5 +429,27 @@ mod tests {
         let id = jobs.start("sleep 30", shell, directory.path()).unwrap();
         jobs.kill_all();
         assert!(jobs.output(&id).unwrap().contains(&format!("{id} stopped")));
+    }
+
+    #[test]
+    fn what_a_finished_job_left_running_stops_when_wick_leaves() {
+        let directory = tempfile::tempdir().unwrap();
+        let beats = directory.path().join("beats");
+        let jobs = Jobs::default();
+        let script = format!(
+            "(while :; do echo beat >> {}; sleep 0.05; done) & echo started",
+            beats.display()
+        );
+        let mut shell = Command::new("sh");
+        shell.args(["-c", &script]);
+        let id = jobs.start("leftover", shell, directory.path()).unwrap();
+        wait_for(&jobs, &id, "exited with 0");
+        jobs.kill_all();
+        let size = || std::fs::metadata(&beats).map_or(0, |metadata| metadata.len());
+        let before = size();
+        std::thread::sleep(Duration::from_millis(300));
+        assert!(before > 0);
+        assert_eq!(size(), before);
+        assert!(jobs.output(&id).unwrap().contains("exited with 0"));
     }
 }

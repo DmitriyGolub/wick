@@ -80,6 +80,7 @@ pub fn print_mode(options: &Options) -> ExitCode {
         Err(message) => return fail(options.json, EXIT_USAGE, &message),
     };
     watch_ctrl_c(Arc::clone(&agent.cancel), options.json);
+    watch_termination(options.json);
     let price = price_in_background(&agent);
     let message = match first_message(&mut agent, &tools.skills, prompt, piped) {
         Ok(message) => message,
@@ -93,6 +94,7 @@ pub fn print_mode(options: &Options) -> ExitCode {
     let end = agent.run_turn_with(message, &mut host);
     mcp.servers.shutdown();
     host.tools.jobs.kill_all();
+    wick_tools::stop_all();
     let mut spend = Spend::default();
     spend.add(&agent.usage, price.join().ok().flatten());
     report(&end, &agent, options.json, spend)
@@ -189,12 +191,34 @@ fn watch_ctrl_c(cancel: Arc<AtomicBool>, json: bool) {
     let _ = ctrlc::set_handler(move || {
         cancel.store(true, Ordering::Relaxed);
         if presses.fetch_add(1, Ordering::Relaxed) > 0 {
+            wick_tools::stop_all();
             let _ = fail(json, EXIT_CANCELLED, "cancelled");
             std::process::exit(i32::from(EXIT_CANCELLED));
         }
         eprintln!("\n  cancelling… press Ctrl+C again to quit");
     });
 }
+
+/// SIGTERM or SIGHUP, from a parent that gives up on wick or a terminal that closes: the
+/// commands wick started stop with it instead of running on in their own process groups.
+#[cfg(unix)]
+fn watch_termination(json: bool) {
+    use signal_hook::consts::{SIGHUP, SIGTERM};
+    let Ok(mut signals) = signal_hook::iterator::Signals::new([SIGTERM, SIGHUP]) else {
+        return;
+    };
+    std::thread::spawn(move || {
+        if let Some(signal) = signals.forever().next() {
+            wick_tools::stop_all();
+            let code = u8::try_from(128 + signal).unwrap_or(EXIT_ERROR);
+            let _ = fail(json, code, "stopped by a signal");
+            std::process::exit(i32::from(code));
+        }
+    });
+}
+
+#[cfg(not(unix))]
+fn watch_termination(_json: bool) {}
 
 fn report(end: &TurnEnd, agent: &Agent, json: bool, spend: Spend) -> ExitCode {
     let (code, answer, error) = match end {

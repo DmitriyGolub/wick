@@ -162,6 +162,7 @@ pub fn run(options: &Options) -> ExitCode {
     terminal::leave();
     interface.services.mcp.servers.shutdown();
     interface.services.jobs.kill_all();
+    wick_tools::stop_all();
     interface.goodbye();
     ExitCode::from(interface.exit_status)
 }

@@ -71,7 +71,8 @@ pub fn suspend() {
 pub fn suspend() {}
 
 /// SIGTERM and SIGHUP call `on_signal`, which ends the interface the usual way; if it has not
-/// finished after a grace period, the terminal is restored here and the process exits.
+/// finished after a grace period, the commands wick started are stopped, the terminal is
+/// restored here and the process exits.
 #[cfg(unix)]
 pub fn watch_signals(on_signal: impl Fn(i32) + Send + 'static) {
     use signal_hook::consts::{SIGHUP, SIGTERM};
@@ -82,6 +83,7 @@ pub fn watch_signals(on_signal: impl Fn(i32) + Send + 'static) {
         if let Some(signal) = signals.forever().next() {
             on_signal(signal);
             std::thread::sleep(SIGNAL_GRACE);
+            wick_tools::stop_all();
             leave();
             std::process::exit(128 + signal);
         }

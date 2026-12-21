@@ -44,7 +44,7 @@ pub fn run(arguments: &Value, context: &ToolContext) -> ToolOutput {
         return output;
     }
     context.jobs.take_background_ask();
-    let mut child = match shell(launch.command).current_dir(&cwd).spawn() {
+    let mut child = match start(launch.command, &cwd) {
         Ok(child) => child,
         Err(error) => return ToolOutput::error(format!("cannot start shell: {error}")),
     };
@@ -63,7 +63,8 @@ pub fn run(arguments: &Value, context: &ToolContext) -> ToolOutput {
     if matches!(ending, Ending::Backgrounded) {
         return to_background(command, child, &output, context);
     }
-    let left_running = matches!(ending, Ending::Exited(_)) && stop_leftovers(&child);
+    let left_running =
+        matches!(ending, Ending::Exited(_)) && crate::process::stop_leftovers(&child);
     for reader in readers.into_iter().flatten() {
         let _ = reader.join();
     }
@@ -126,15 +127,14 @@ moved to background as {id}"
     }
 }
 
-fn shell(mut shell: Command) -> Command {
+fn start(mut shell: Command, cwd: &std::path::Path) -> std::io::Result<Child> {
     crate::process::remove_secrets(&mut shell);
     shell
+        .current_dir(cwd)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-    #[cfg(unix)]
-    std::os::unix::process::CommandExt::process_group(&mut shell, 0);
-    shell
+    crate::process::spawn_group(&mut shell)
 }
 
 fn collect(
@@ -183,7 +183,7 @@ fn wait(
             std::thread::sleep(POLL);
             continue;
         };
-        crate::kill_group(child);
+        crate::process::stop_group(child);
         return ending;
     }
 }
@@ -228,29 +228,6 @@ fn plain(line: &str) -> String {
         }
     }
     text.chars().take(LIVE_CHARACTERS).collect()
-}
-
-/// A shell that exits while programs it started with `&` still run would leave them holding
-/// the output open and running after the call; they are stopped. True when there were any.
-fn stop_leftovers(child: &Child) -> bool {
-    #[cfg(unix)]
-    {
-        let group = format!("-{}", child.id());
-        let alive = Command::new("kill")
-            .args(["-0", "--", &group])
-            .stderr(Stdio::null())
-            .status()
-            .is_ok_and(|status| status.success());
-        if alive {
-            let _ = Command::new("kill").args(["-KILL", "--", &group]).status();
-        }
-        alive
-    }
-    #[cfg(not(unix))]
-    {
-        let _ = child;
-        false
-    }
 }
 
 fn report(output: &str, ending: &Ending, context: &ToolContext) -> ToolOutput {
