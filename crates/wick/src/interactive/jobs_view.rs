@@ -8,6 +8,8 @@ use super::completion::Choice;
 use crate::style::Color;
 
 const TAIL_LINES: usize = 40;
+const NO_JOBS: &str = "no background commands; the model starts them with run_in_background, \
+and a long command goes on as one";
 const COMMAND_WIDTH: usize = 40;
 const LAST_LINE_WIDTH: usize = 50;
 
@@ -15,6 +17,7 @@ const LAST_LINE_WIDTH: usize = 50;
 pub fn command(interface: &mut Interface, rest: Option<&str>) {
     let words: Vec<&str> = rest.unwrap_or_default().split_whitespace().collect();
     match words.as_slice() {
+        [] if interface.services.jobs.list().is_empty() => interface.say(NO_JOBS),
         [] => {
             interface.editor.insert("/jobs ");
             open_list(interface);
@@ -29,9 +32,7 @@ pub fn command(interface: &mut Interface, rest: Option<&str>) {
 pub fn open_list(interface: &mut Interface) {
     let jobs = interface.services.jobs.list();
     let choices = if jobs.is_empty() {
-        vec![Choice::note(
-            "no background commands; the model starts them with run_in_background",
-        )]
+        vec![Choice::note(NO_JOBS)]
     } else {
         jobs.iter().rev().map(choice).collect()
     };

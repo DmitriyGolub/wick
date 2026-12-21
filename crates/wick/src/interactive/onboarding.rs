@@ -99,9 +99,15 @@ pub fn open_list(interface: &mut Interface) {
     interface.open_choices("/login", choices);
 }
 
+const NO_KEYS: &str = "no saved keys; keys in the environment stay until you unset them";
+
 /// `/logout NAME` forgets a saved key; `/logout` lists them.
 pub fn logout(interface: &mut Interface, wanted: Option<&str>) {
     let Some(name) = wanted else {
+        if crate::auth::saved_names().is_empty() {
+            interface.say(NO_KEYS);
+            return;
+        }
         interface.editor.insert("/logout ");
         open_logout_list(interface);
         return;
@@ -122,7 +128,7 @@ pub fn open_logout_list(interface: &mut Interface) {
         })
         .collect();
     if choices.is_empty() {
-        choices.push(Choice::note("no saved keys"));
+        choices.push(Choice::note(NO_KEYS));
     }
     interface.open_choices("/logout", choices);
 }
