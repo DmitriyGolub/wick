@@ -19,6 +19,18 @@ const ALWAYS_SKIPPED: &str =
 struct Mark {
     keep: usize,
     tree: Option<String>,
+    /// Seconds since 1970 when the turn began; unknown for marks saved by older versions.
+    started: Option<u64>,
+}
+
+/// One turn as the rewind list shows it: where it began, when, and how many files changed
+/// since then, when the files were saved.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TurnMark {
+    pub turns: usize,
+    pub keep: usize,
+    pub started: Option<std::time::SystemTime>,
+    pub files: Option<usize>,
 }
 
 /// What `/undo` would do to the files: `A` created by the turn (deleted on undo), `M` changed and
@@ -52,7 +64,15 @@ impl Checkpoints {
     }
 
     pub fn begin_turn(&mut self, keep: usize) {
-        self.marks.push(Mark { keep, tree: None });
+        let started = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .ok()
+            .map(|since| since.as_secs());
+        self.marks.push(Mark {
+            keep,
+            tree: None,
+            started,
+        });
     }
 
     /// Saves the files once per turn, before the first edit, write or command.
@@ -80,7 +100,9 @@ impl Checkpoints {
     pub fn to_json(&self) -> serde_json::Value {
         self.marks
             .iter()
-            .map(|mark| serde_json::json!({"keep": mark.keep, "tree": mark.tree}))
+            .map(|mark| {
+                serde_json::json!({"keep": mark.keep, "tree": mark.tree, "started": mark.started})
+            })
             .collect()
     }
 
@@ -94,6 +116,7 @@ impl Checkpoints {
                 Some(Mark {
                     keep: usize::try_from(mark["keep"].as_u64()?).ok()?,
                     tree: mark["tree"].as_str().map(str::to_owned),
+                    started: mark["started"].as_u64(),
                 })
             })
             .filter(|mark| mark.keep <= messages)
@@ -124,12 +147,19 @@ impl Checkpoints {
 
     /// Puts the files back as they were before the last `turns` turns and forgets those turns.
     pub fn undo(&mut self, turns: usize) -> Option<Plan> {
+        let plan = self.restore_files(turns)?;
+        self.forget(plan.turns);
+        Some(plan)
+    }
+
+    /// Puts the files back as they were before the last `turns` turns; the turns stay, so the
+    /// conversation can still go back later.
+    pub fn restore_files(&mut self, turns: usize) -> Option<Plan> {
         let plan = self.plan(turns)?;
         let first = self.marks.len() - plan.turns;
         let tree = self.marks[first..]
             .iter()
             .find_map(|mark| mark.tree.clone());
-        self.marks.truncate(first);
         if let Some(tree) = tree {
             let restored: Vec<&str> = plan
                 .files
@@ -148,6 +178,41 @@ impl Checkpoints {
             self.git(&["add", "-A"]);
         }
         Some(plan)
+    }
+
+    /// Forgets the last `turns` turns without touching the files, for a conversation that
+    /// went back while the files stay.
+    pub fn forget(&mut self, turns: usize) {
+        let first = self.marks.len().saturating_sub(turns);
+        self.marks.truncate(first);
+    }
+
+    /// Every turn that can be taken back, newest first, with the files changed since it began.
+    pub fn turns(&self) -> Vec<TurnMark> {
+        let staged =
+            self.marks.iter().any(|mark| mark.tree.is_some()) && self.git(&["add", "-A"]).is_some();
+        let count = self.marks.len();
+        (0..count)
+            .rev()
+            .map(|first| {
+                let tree = self.marks[first..]
+                    .iter()
+                    .find_map(|mark| mark.tree.as_ref());
+                let files = tree.filter(|_| staged).and_then(|tree| {
+                    let listing =
+                        self.git(&["diff", "--cached", "--name-only", "--no-renames", tree])?;
+                    Some(listing.lines().count())
+                });
+                TurnMark {
+                    turns: count - first,
+                    keep: self.marks[first].keep,
+                    started: self.marks[first].started.map(|seconds| {
+                        std::time::UNIX_EPOCH + std::time::Duration::from_secs(seconds)
+                    }),
+                    files,
+                }
+            })
+            .collect()
     }
 
     /// A folder with more files than this is not saved, so a turn never stalls on copying it.
@@ -367,6 +432,36 @@ mod tests {
         );
         assert!(!root.join("new.txt").exists());
         assert!(checkpoints.plan(1).is_none());
+        std::fs::remove_dir_all(base).unwrap();
+    }
+
+    #[test]
+    fn turns_list_newest_first_and_files_can_go_back_alone() {
+        let base = std::env::temp_dir().join(format!("wick-undo-turns-{}", std::process::id()));
+        let root = base.join("project");
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(root.join("a.txt"), "one").unwrap();
+        let mut checkpoints = Checkpoints::new(base.join("shadow"), root.clone());
+        checkpoints.begin_turn(0);
+        checkpoints.before_change();
+        std::fs::write(root.join("a.txt"), "two").unwrap();
+        checkpoints.begin_turn(2);
+        checkpoints.before_change();
+        std::fs::write(root.join("b.txt"), "new").unwrap();
+        let turns = checkpoints.turns();
+        let summary: Vec<(usize, usize, Option<usize>)> = turns
+            .iter()
+            .map(|turn| (turn.turns, turn.keep, turn.files))
+            .collect();
+        assert_eq!(summary, [(1, 2, Some(1)), (2, 0, Some(2))]);
+        assert!(turns.iter().all(|turn| turn.started.is_some()));
+        let plan = checkpoints.restore_files(2).unwrap();
+        assert_eq!(plan.files.len(), 2);
+        assert_eq!(std::fs::read_to_string(root.join("a.txt")).unwrap(), "one");
+        assert!(!root.join("b.txt").exists());
+        assert_eq!(checkpoints.turns().len(), 2);
+        checkpoints.forget(1);
+        assert_eq!(checkpoints.turns().len(), 1);
         std::fs::remove_dir_all(base).unwrap();
     }
 }

@@ -31,7 +31,7 @@ pub use process::{kill_group, shell};
 pub use sandbox::{Sandbox, SandboxMode, blocked_reason};
 pub use skills::{Kind as SkillKind, Scope, Skill, Skills};
 pub use spec::specs;
-pub use undo::Checkpoints;
+pub use undo::{Checkpoints, TurnMark};
 pub use video::NAME as VIDEO_TOOL;
 pub use web::{Backend, SearchSettings, Web, WebSettings};
 
