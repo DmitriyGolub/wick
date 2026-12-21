@@ -1,4 +1,4 @@
-//! What the page wrote to its console: errors, warnings and uncaught exceptions, collected by a
+//! What the page wrote to its console: logs, errors, warnings and uncaught exceptions, collected by a
 //! script that runs before the page's own, and shown under the next reply. A canvas app has no
 //! text to snapshot, so its console is often the only sign of what went wrong.
 
@@ -24,7 +24,7 @@ const CAPTURE: &str = r"(() => {
     kept.push(kind + ': ' + text);
     if (kept.length > 40) kept.shift();
   };
-  for (const kind of ['error', 'warn']) {
+  for (const kind of ['error', 'warn', 'log', 'info']) {
     const original = console[kind].bind(console);
     console[kind] = (...parts) => { keep(kind, parts); original(...parts); };
   }
