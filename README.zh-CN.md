@@ -113,7 +113,7 @@ wick --json -p "…"                            # 以 JSON 输出回答、token�
 | `/compact` | 折叠较早的轮次；接近上下文上限时 wick 会自动做 |
 | `/status` | 模型、服务商和主机、已用上下文、费用、缓存、沙箱和 MCP 服务器 |
 | `/context` | 上下文窗口的占用条和各部分：系统提示词、每个规则文件、技能列表、工具说明、MCP 工具说明、消息、工具输出、剩余空间。按字符数 / 4 估算，标 `~`。MCP 工具或工具输出占到四分之一以上时，会多一行建议 |
-| `/usage`、`/cost`、`/stats` | token、缓存、费用、轮数、分钟数，以及本次对话改动的行数 |
+| `/usage`、`/cost`、`/stats` | token、缓存、费用、轮数、分钟数，以及本次对话改动的行数；然后按模型和类别（主对话、子代理、workflow、`/btw`、媒体）列出费用，再从花费账本给出今天、最近 7 天和 30 天的合计。没有价格的回复单独计数，本地模型显示 `local · free` |
 | `/jobs`（`/bashes`、`/tasks`、`/ps`） | 模型用 `run_in_background` 留在后台的命令列表：命令、状态、运行时长、最后一行。Enter 打印最后 40 行，`x` 再按 `y` 停止。有命令在跑时，底栏显示 `jobs 2` |
 | `/mcp [NAME]` | MCP 服务器的状态和工具数；`/mcp NAME` 列出它的工具，`/mcp restart NAME` 重启它 |
 | `/memory [N]` | 提示词里的规则文件（含引入的文件）及其 token 数；`/memory N` 在 `$EDITOR` 中打开并重新读取规则 |
@@ -124,7 +124,7 @@ wick --json -p "…"                            # 以 JSON 输出回答、token�
 | `/copy` | 复制最后一条回答；SSH 下通过终端（OSC 52） |
 | `/export [FILE]` | 把对话保存为 Markdown，默认是项目里的 `wick-ID.md` |
 | `/rename NAME` | 给对话命名；`/resume` 和 `wick -r` 会显示这个名字 |
-| `/statusline [项目]` | 打开底栏项目列表：模型、上下文、token、缓存、费用、时间、模式、分支、目录。按 Enter 显示或隐藏一项，并保存到 `[statusline] items` |
+| `/statusline [项目]` | 打开底栏项目列表：模型、上下文、token、缓存、费用、今日费用、时间、模式、分支、目录。按 Enter 显示或隐藏一项，并保存到 `[statusline] items` |
 | `/statusline [内容\|命令\|claude\|off]` | 自定义底栏，一到四行：描述想显示什么，模型会写好脚本，或直接给命令；`claude` 沿用 Claude Code 的状态栏，它收到同样的 JSON，无需修改 |
 | `/remote` | 用 Telegram 操作这个会话 |
 | `/config` | 主题、通知、启动时的模式和 effort、何时释放上下文、底栏项目。按 Enter 换到下一个值并写入你的配置，注释保持不变 |
@@ -159,6 +159,9 @@ wick --json -p "…"                            # 以 JSON 输出回答、token�
 | Ctrl+_、Alt+Z | 撤销输入框里最后一个词或一次剪切 |
 | Ctrl+V，或粘贴、拖入图片路径 | 附加图片；在 `@` 列表里选中图片也一样 |
 | Ctrl+G、Ctrl+X Ctrl+E | 在 `$EDITOR` 中编写输入 |
+| 输入为空时按 Down | 进入代理面板，见下文 |
+| Ctrl+X Ctrl+K | 停止所有子代理和 workflow 步骤；后台命令继续运行 |
+| 命令运行时按 Ctrl+B | 命令转为 `/jobs` 里的一项继续运行，模型收到 `moved to background as job1`。运行两秒后会出现提示 |
 | Ctrl+T | 以待办列表显示模型的计划：`☒` 完成、`◼` 进行中、`☐` 未做。一轮进行时，输入框上方一行显示当前步骤。`[tools] plan = false` 为最小的模型去掉这个工具 |
 | 单独一行 `# 文字` | 按 `y` 后把 `- 文字` 追加到最近的 `AGENTS.md`（或 `CLAUDE.md`） |
 | Ctrl+O | 在 `$PAGER`（默认 `less`）中查看整个对话：完整的工具输出和思考过程。打开时定位到最后一个被截成 `… +N lines · ctrl+o` 的输出 |
@@ -166,6 +169,8 @@ wick --json -p "…"                            # 以 JSON 输出回答、token�
 | Ctrl+A/E/K/U/W/Y、Alt+B/F/D | readline 式编辑 |
 | Ctrl+Z | 挂起；`fg` 恢复 |
 | 按两次 Ctrl+C 或 Ctrl+D | 退出；wick 会打印 `wick -r ID` 以便继续 |
+
+会话中只要运行过子代理、workflow 步骤或后台命令，底栏下方就会出现一个面板：第一行是 `◼ main`，下面是其余各项。每行有状态标记（运行中转圈，`✓` 完成，`✗` 失败，`◼` 已停止，`!` 等待批准）、名称、当前在做什么（`Running cargo test`）、耗时、token 和费用。子代理的名称取自模型传给 `agent` 工具的 `name`，没有时取任务的前几个词；workflow 步骤用它的 `##` 标题。输入为空时按 Down 选中一行，Up 和 Down 移动，Enter 在输入框上方显示该代理自己的记录（`viewing explore · esc back to main`），`x` 只停止这一个，Esc 返回。子代理结束时，主记录里会多一行，例如 `✓ explore finished · 1m 12s · 57.1k tokens`。已结束的行在 15 分钟后、下一轮开始时移除。
 
 长段粘贴显示为 `[Pasted 43 lines]`，模型会收到完整内容。`cat log | wick -p "解释"` 会把管道里的文本附加到输入中。
 
@@ -179,7 +184,7 @@ wick --json -p "…"                            # 以 JSON 输出回答、token�
 
 `wick login` 保存的密钥在 `~/.config/wick/auth.json`，只有你能读。模型读不到这个文件，wick 的密钥也不会传给 shell 命令和 MCP 服务器。
 
-服务商返回费用或价格已知时，底栏会显示本次会话的花费；可以在 `[prices."provider/model"]` 里自己设置价格。通过代理或 OpenRouter 使用的 Claude 模型会带上提示缓存标记。上下文大小由 wick 向服务器查询；不准确时可设置 `[models."provider/model"] context = 32768`。知道大小后，底栏显示剩余量 `ctx 34% left`，用量超过 80% 变黄，超过 90% 变红；到 80% 时 wick 会提示一次何时折叠旧的轮次。服务器不返回用量时，wick 按文本估算，并标上 `~`。
+服务商返回费用或价格已知时，底栏会显示本次会话的花费；可以在 `[prices."provider/model"]` 里自己设置价格。每次回复还会在 wick 状态目录的 `spend.jsonl` 里记一行（时间、会话、模型、类别、token、美元或 null），启动时删除 90 天前的记录。底栏项 `today` 和状态栏 JSON 里的 `cost.today_usd` 从这里读取今天的合计，按 UTC 计日。通过代理或 OpenRouter 使用的 Claude 模型会带上提示缓存标记。上下文大小由 wick 向服务器查询；不准确时可设置 `[models."provider/model"] context = 32768`。知道大小后，底栏显示剩余量 `ctx 34% left`，用量超过 80% 变黄，超过 90% 变红；到 80% 时 wick 会提示一次何时折叠旧的轮次。服务器不返回用量时，wick 按文本估算，并标上 `~`。
 
 窗口标题为 `wick · 项目 · working`，等待回答问题时为 `! wick · 项目 · approval`。一轮超过 30 秒结束或出现问题时，如果窗口不在焦点上，wick 会发出带回答开头的桌面通知。方式由 `[interface] notify` 决定：`auto`（iTerm2、Ghostty、WezTerm、kitty 和 Windows Terminal 用 OSC 9，其他终端响铃）、`osc9`、`osc777`、`bel` 或 `off`。
 

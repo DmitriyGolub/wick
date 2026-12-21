@@ -113,7 +113,7 @@ In the conversation, type `/` for the list of every command and skill; it narrow
 | `/compact` | folds older turns; wick also does it by itself near the context limit |
 | `/status` | model, provider and host, context used, cost, cache, sandbox and MCP servers |
 | `/context` | a bar of the context window and what fills it: system prompt, each rule file, skills list, tool specs, MCP tool specs, messages, tool outputs, what is free. Counted as characters / 4, marked `~`. When MCP tools or tool outputs take a quarter or more, one line says what to do |
-| `/usage`, `/cost`, `/stats` | tokens, cache, cost, turns, minutes and the lines this conversation changed |
+| `/usage`, `/cost`, `/stats` | tokens, cache, cost, turns, minutes and the lines this conversation changed; then the cost by model and by kind (main, subagents, workflows, `/btw`, media), and today, the last 7 and the last 30 days from the spend ledger. Replies without a price are counted apart, local models show `local · free` |
 | `/jobs` (`/bashes`, `/tasks`, `/ps`) | commands the model left running with `run_in_background`, in a list: command, state, age, last line. Enter prints its last 40 lines, `x` stops it after `y`. The footer shows `jobs 2` while any run |
 | `/mcp [NAME]` | MCP servers with their state and tool count; `/mcp NAME` lists its tools, `/mcp restart NAME` starts it again |
 | `/memory [N]` | the rule files in the prompt, imports included, with their size in tokens; `/memory N` opens one in `$EDITOR` and reloads the rules |
@@ -124,7 +124,7 @@ In the conversation, type `/` for the list of every command and skill; it narrow
 | `/copy` | copies the last answer; over SSH through the terminal (OSC 52) |
 | `/export [FILE]` | saves the conversation as Markdown, `wick-ID.md` in the project by default |
 | `/rename NAME` | names the conversation; `/resume` and `wick -r` show the name |
-| `/statusline [ITEM]` | opens the list of footer items: model, context, tokens, cache, cost, time, mode, branch, folder. Enter shows or hides one and saves it in `[statusline] items` |
+| `/statusline [ITEM]` | opens the list of footer items: model, context, tokens, cache, cost, today's cost, time, mode, branch, folder. Enter shows or hides one and saves it in `[statusline] items` |
 | `/statusline [WHAT\|COMMAND\|claude\|off]` | your own footer, one to four lines: describe it and the model writes the script, or give a command; `claude` takes your Claude Code status line, which gets the same JSON and runs unchanged |
 | `/remote` | drive this session from Telegram |
 | `/config` | theme, notifications, the mode and effort wick starts with, when to free the context, footer items. Enter takes the next value and saves it in your config, keeping its comments |
@@ -159,6 +159,9 @@ In the conversation, type `/` for the list of every command and skill; it narrow
 | Ctrl+_, Alt+Z | undo the last word or cut in the input |
 | Ctrl+V, or paste or drag a picture's path | attach an image; so does picking a picture from the `@` list |
 | Ctrl+G, Ctrl+X Ctrl+E | write the prompt in `$EDITOR` |
+| Down on an empty input | moves into the agents panel; see below |
+| Ctrl+X Ctrl+K | stop every subagent and workflow step; background commands keep running |
+| Ctrl+B under a running command | the command goes on as a `/jobs` entry and the model hears `moved to background as job1`. The hint shows after two seconds |
 | Ctrl+T | the model's plan as a todo list: `☒` done, `◼` running, `☐` left. While a turn runs, one row above the input shows the running step. `[tools] plan = false` leaves the tool out for the smallest models |
 | `# text` on its own line | adds `- text` to the nearest `AGENTS.md` (or `CLAUDE.md`) after a `y` |
 | Ctrl+O | the whole conversation in `$PAGER` (`less` by default): full tool output and thoughts. Opens at the last output cut to `… +N lines · ctrl+o` |
@@ -166,6 +169,8 @@ In the conversation, type `/` for the list of every command and skill; it narrow
 | Ctrl+A/E/K/U/W/Y, Alt+B/F/D | readline editing |
 | Ctrl+Z | suspend; `fg` brings wick back |
 | Ctrl+C twice, Ctrl+D twice | quit; wick prints `wick -r ID` to continue |
+
+Once a subagent, a workflow step or a background command has run, a panel under the footer lists them below `◼ main`: a mark (spinner while it runs, `✓` done, `✗` failed, `◼` stopped, `!` waiting for approval), its name, what it does now (`Running cargo test`), time, tokens and cost. A subagent is named by the `name` the model gives the `agent` tool, else by the first words of its task; a step by its `##` title. Down on an empty input selects a row, Up and Down move, Enter shows that agent's own transcript above the input (`viewing explore · esc back to main`), `x` stops only that one, Esc goes back. When a subagent ends, main's transcript gets one line such as `✓ explore finished · 1m 12s · 57.1k tokens`. Finished rows leave 15 minutes later, when the next turn starts.
 
 A long paste shows as `[Pasted 43 lines]`; the model gets all of it. `cat log | wick -p "explain"` adds the piped text to the prompt.
 
@@ -179,7 +184,7 @@ A long paste shows as `[Pasted 43 lines]`; the model gets all of it. `cat log | 
 
 Keys saved by `wick login` live in `~/.config/wick/auth.json`, readable only by you. The model can't read that file, and wick's keys don't reach shell commands or MCP servers.
 
-The footer shows the session cost when the provider reports it or the price is known; set your own in `[prices."provider/model"]`. Claude models behind a proxy or OpenRouter get prompt-cache marks. wick asks the server for the context size; when it is wrong, set `[models."provider/model"] context = 32768`. Once the size is known, the footer shows what is left, `ctx 34% left`, amber past 80% used and red past 90%; at 80% wick says once when it will fold older turns. A server that reports no usage gets an estimate from the text, marked `~`.
+The footer shows the session cost when the provider reports it or the price is known; set your own in `[prices."provider/model"]`. Each reply also goes as one line to `spend.jsonl` in wick's state folder (time, session, model, kind, tokens, dollars or null), lines older than 90 days are dropped at start. The `today` footer item and `cost.today_usd` in the status line JSON read today's total from it; the day is UTC. Claude models behind a proxy or OpenRouter get prompt-cache marks. wick asks the server for the context size; when it is wrong, set `[models."provider/model"] context = 32768`. Once the size is known, the footer shows what is left, `ctx 34% left`, amber past 80% used and red past 90%; at 80% wick says once when it will fold older turns. A server that reports no usage gets an estimate from the text, marked `~`.
 
 The window title reads `wick · project · working`, and `! wick · project · approval` while a question waits. After a turn of 30 seconds or more, and on a question, wick sends a desktop notification with the start of the answer, unless the window has focus. `[interface] notify` picks how: `auto` (OSC 9 in iTerm2, Ghostty, WezTerm, kitty and Windows Terminal, a bell elsewhere), `osc9`, `osc777`, `bel` or `off`.
 
