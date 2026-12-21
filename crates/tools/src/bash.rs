@@ -218,6 +218,7 @@ moved to background as {id}"
 
 fn start(mut shell: Command, cwd: &std::path::Path) -> std::io::Result<Child> {
     crate::process::remove_secrets(&mut shell);
+    crate::process::without_prompts(&mut shell);
     crate::login_path::use_login_path(&mut shell);
     shell
         .current_dir(cwd)
@@ -360,6 +361,16 @@ mod tests {
 
     fn test_context(directory: &std::path::Path) -> ToolContext {
         ToolContext::new(directory.to_path_buf(), directory.join("spill"))
+    }
+
+    #[test]
+    fn git_does_not_wait_for_a_password() {
+        let directory = tempfile::tempdir().unwrap();
+        let output = run(
+            &json!({"command": "echo prompt=$GIT_TERMINAL_PROMPT"}),
+            &test_context(directory.path()),
+        );
+        assert!(output.text.starts_with("prompt=0"), "{}", output.text);
     }
 
     #[test]

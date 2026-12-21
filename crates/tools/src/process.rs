@@ -26,6 +26,12 @@ pub fn shell(script: &str) -> Command {
     }
 }
 
+/// Commands run without a terminal to type in, so git fails at once instead of waiting for a
+/// password nobody can enter.
+pub fn without_prompts(command: &mut Command) {
+    command.env("GIT_TERMINAL_PROMPT", "0");
+}
+
 const SECRET_SUFFIXES: &[&str] = &[
     "_API_KEY",
     "_ACCESS_KEY",
