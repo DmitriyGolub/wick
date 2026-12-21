@@ -5,6 +5,7 @@ use serde_json::Value;
 use wick_tools::ToolContext;
 
 use crate::diff::{self, Row};
+use crate::highlight::{self, Language};
 use crate::style::Painter;
 
 /// Diff lines the transcript keeps after an edit.
@@ -28,7 +29,8 @@ pub struct Preview {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Body {
     Nothing,
-    Diff(Vec<Row>),
+    /// The rows, and the language of the file for colors.
+    Diff(Vec<Row>, Option<&'static Language>),
     /// Shown whole when the call's line cuts it or it has several lines.
     Whole(String),
     /// Always shown, dim.
@@ -90,7 +92,9 @@ fn title(tool: &str, arguments: &Value, tools: &ToolContext) -> String {
 
 /// The diff an `edit` or a `write` would make to the file as it is now.
 pub fn change(tool: &str, arguments: &Value, tools: &ToolContext) -> Option<Body> {
-    let path = tools.resolve(arguments["path"].as_str()?);
+    let name = arguments["path"].as_str()?;
+    let language = highlight::language_of_path(name);
+    let path = tools.resolve(name);
     let current = std::fs::read_to_string(path)
         .ok()
         .map(|text| text.replace("\r\n", "\n"));
@@ -113,13 +117,13 @@ pub fn change(tool: &str, arguments: &Value, tools: &ToolContext) -> Option<Body
             None => diff::between(&old, &new, diff::CONTEXT),
         }
     };
-    Some(Body::Diff(rows))
+    Some(Body::Diff(rows, language))
 }
 
 /// The diff an applied edit leaves in the transcript.
 pub fn transcript_lines(painter: Painter, body: &Body) -> Vec<String> {
     match body {
-        Body::Diff(rows) => diff::render(painter, rows, TRANSCRIPT_LINES),
+        Body::Diff(rows, language) => diff::render(painter, rows, TRANSCRIPT_LINES, *language),
         _ => Vec::new(),
     }
 }

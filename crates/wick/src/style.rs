@@ -124,6 +124,17 @@ impl Painter {
         self.wrap(&code, text)
     }
 
+    /// Italic in the terminal's own color, for emphasis and quotes.
+    pub fn slanted(self, text: &str) -> String {
+        self.wrap("3", text)
+    }
+
+    /// Bold and underlined in a color, for first-level headings.
+    pub fn underlined(self, color: Color, text: &str) -> String {
+        let code = format!("1;4;{}", self.foreground(color));
+        self.wrap(&code, text)
+    }
+
     /// Struck through in a color, for finished steps of the plan.
     pub fn struck(self, color: Color, text: &str) -> String {
         let code = format!("9;{}", self.foreground(color));
@@ -139,6 +150,43 @@ impl Painter {
             }
             Depth::Palette256 => format!("48;5;{}", theme::background_256(self.theme, color)),
         };
+        self.wrap(&code, text)
+    }
+
+    /// Text over a diff line's background, in a color or the terminal's own; `strong` is the
+    /// brighter background of the words that changed, bold where only sixteen colors exist.
+    pub fn over(
+        self,
+        foreground: Option<Color>,
+        background: Color,
+        strong: bool,
+        text: &str,
+    ) -> String {
+        let back = match self.colors() {
+            Depth::Plain => return text.to_owned(),
+            Depth::Ansi16 => String::from(if strong { "1" } else { "" }),
+            Depth::TrueColor => {
+                let (red, green, blue) = if strong {
+                    theme::strong_background_rgb(self.theme, background)
+                } else {
+                    theme::background_rgb(self.theme, background)
+                };
+                format!("48;2;{red};{green};{blue}")
+            }
+            Depth::Palette256 if strong => {
+                format!(
+                    "48;5;{}",
+                    theme::strong_background_256(self.theme, background)
+                )
+            }
+            Depth::Palette256 => format!("48;5;{}", theme::background_256(self.theme, background)),
+        };
+        let front = self.foreground(foreground.unwrap_or(background));
+        let code = [back, front]
+            .into_iter()
+            .filter(|part| !part.is_empty())
+            .collect::<Vec<_>>()
+            .join(";");
         self.wrap(&code, text)
     }
 

@@ -1,5 +1,8 @@
 //! Line diffs for approvals and the transcript: the changed lines with a few around them.
 
+use std::ops::Range;
+
+use crate::highlight::{self, Highlighter, Language};
 use crate::style::{Color, Painter};
 
 /// Unchanged lines shown around a change.
@@ -159,14 +162,54 @@ fn middle(before: &[&str], after: &[&str], offset: usize) -> Vec<Step> {
     steps
 }
 
-/// The rows as colored lines under a stem, at most `most` of them and a count of the rest.
-pub fn render(painter: Painter, rows: &[Row], most: usize) -> Vec<String> {
+/// The rows as colored lines under a stem, at most `most` of them and a count of the rest. The
+/// code is colored when its language is known, and in a line changed in place the words that
+/// changed stand out.
+pub fn render(
+    painter: Painter,
+    rows: &[Row],
+    most: usize,
+    language: Option<&'static Language>,
+) -> Vec<String> {
     let stem = |text: String| format!("{}{text}", painter.paint(Color::Stem, STEM));
-    let mut lines: Vec<String> = rows
-        .iter()
-        .take(most)
-        .map(|row| stem(render_row(painter, row)))
-        .collect();
+    let texts: Vec<String> = rows.iter().map(shown_text).collect();
+    let changed = changed_words(rows, &texts);
+    let mut old_code = language.map(Highlighter::new);
+    let mut new_code = language.map(Highlighter::new);
+    let mut lines: Vec<String> = Vec::new();
+    for ((row, text), changed) in rows.iter().zip(&texts).zip(changed).take(most) {
+        let Row::Line { kind, number, .. } = row else {
+            lines.push(stem(painter.paint(Color::Dim, "   ⋮")));
+            continue;
+        };
+        let line = match kind {
+            Kind::Context => {
+                if let Some(highlighter) = new_code.as_mut() {
+                    highlighter.tokens(text);
+                }
+                let code = highlight::paint(painter, old_code.as_mut(), text, Color::Dim);
+                format!(
+                    "{}{code}",
+                    painter.paint(Color::Dim, &format!("{number:>4}  "))
+                )
+            }
+            Kind::Removed => changed_row(
+                painter,
+                (*number, '-', text),
+                Color::Removed,
+                old_code.as_mut(),
+                changed,
+            ),
+            Kind::Added => changed_row(
+                painter,
+                (*number, '+', text),
+                Color::Added,
+                new_code.as_mut(),
+                changed,
+            ),
+        };
+        lines.push(stem(line));
+    }
     let hidden = rows.len().saturating_sub(most);
     if hidden > 0 {
         let text = format!("… {hidden} more lines");
@@ -175,24 +218,65 @@ pub fn render(painter: Painter, rows: &[Row], most: usize) -> Vec<String> {
     lines
 }
 
-fn render_row(painter: Painter, row: &Row) -> String {
-    let Row::Line { kind, number, text } = row else {
-        return painter.paint(Color::Dim, "   ⋮");
+/// A row's text as it is shown: tabs as spaces, no carriage returns.
+fn shown_text(row: &Row) -> String {
+    match row {
+        Row::Line { text, .. } => text.replace('\t', TAB).replace('\r', ""),
+        Row::Gap => String::new(),
+    }
+}
+
+/// For each row, the bytes that changed when a removed line is followed by its new version.
+fn changed_words(rows: &[Row], texts: &[String]) -> Vec<Option<Range<usize>>> {
+    let kind = |index: usize| match rows.get(index) {
+        Some(Row::Line { kind, .. }) => Some(*kind),
+        _ => None,
     };
-    let text = text.replace('\t', TAB).replace('\r', "");
-    let (sign, color) = match kind {
-        Kind::Context => (' ', None),
-        Kind::Removed => ('-', Some(Color::Removed)),
-        Kind::Added => ('+', Some(Color::Added)),
-    };
-    let line = format!("{number:>4} {sign}{text}");
-    match color {
-        None => painter.paint(Color::Dim, &line),
-        Some(color) => {
-            let padded = format!("{line:<LINE_WIDTH$}");
-            painter.on(color, &painter.paint(color, &padded))
+    let mut changed = vec![None; rows.len()];
+    let mut index = 0;
+    while index < rows.len() {
+        let removed_start = index;
+        while kind(index) == Some(Kind::Removed) {
+            index += 1;
+        }
+        let added_start = index;
+        while removed_start < added_start && kind(index) == Some(Kind::Added) {
+            index += 1;
+        }
+        let pairs = (added_start - removed_start).min(index - added_start);
+        for offset in 0..pairs {
+            let (old, new) = (removed_start + offset, added_start + offset);
+            if let Some((old_range, new_range)) =
+                highlight::changed_ranges(&texts[old], &texts[new])
+            {
+                changed[old] = Some(old_range);
+                changed[new] = Some(new_range);
+            }
+        }
+        if index == removed_start {
+            index += 1;
         }
     }
+    changed
+}
+
+/// A removed or added line over its background, filled to the width of the diff.
+fn changed_row(
+    painter: Painter,
+    (number, sign, text): (usize, char, &str),
+    color: Color,
+    highlighter: Option<&mut Highlighter>,
+    changed: Option<Range<usize>>,
+) -> String {
+    let lead = format!("{number:>4} {sign}");
+    let used = lead.chars().count() + unicode_width::UnicodeWidthStr::width(text);
+    let fill = " ".repeat(LINE_WIDTH.saturating_sub(used));
+    format!(
+        "{}{}{}",
+        painter.over(None, color, false, &lead),
+        highlight::paint_over(painter, highlighter, text, color, changed),
+        painter.over(None, color, false, &fill)
+    )
 }
 
 #[cfg(test)]
@@ -239,9 +323,20 @@ mod tests {
     #[test]
     fn long_diffs_end_with_a_count() {
         let rows = created("1\n2\n3\n4\n");
-        let lines = render(Painter::plain(), &rows, 2);
+        let lines = render(Painter::plain(), &rows, 2, None);
         assert_eq!(lines.len(), 3);
         assert_eq!(lines[2], "│ … 2 more lines");
         assert!(lines[0].starts_with("│    1 +1"));
+    }
+
+    #[test]
+    fn a_line_changed_in_place_marks_the_changed_words() {
+        let rows = between("let x = 1;\nkeep\n", "let x = 22;\nkeep\nnew\n", 1);
+        let texts: Vec<String> = rows.iter().map(shown_text).collect();
+        let changed = changed_words(&rows, &texts);
+        assert_eq!(changed[0], Some(8..9));
+        assert_eq!(changed[1], Some(8..10));
+        assert_eq!(changed[2], None);
+        assert_eq!(changed[3], None);
     }
 }

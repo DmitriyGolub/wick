@@ -102,3 +102,56 @@ fn list_items_hang_under_their_bullet() {
 fn unmatched_markers_stay_as_text() {
     assert_eq!(plain(&["2 * 3 and a ` tick"], 80), ["2 * 3 and a ` tick"]);
 }
+
+#[test]
+fn hides_italic_and_strike_markers_but_not_lone_stars() {
+    assert_eq!(
+        plain(&["an *aside*, ~~old~~ and 2 * 3 * 4"], 80),
+        ["an aside, old and 2 * 3 * 4"]
+    );
+    let runs = spans_with("*a* **b** ~~c~~", Look::Plain, false);
+    let looks: Vec<Look> = runs.iter().map(|(_, look)| *look).collect();
+    assert_eq!(
+        looks,
+        [
+            Look::Italic,
+            Look::Plain,
+            Look::Bold,
+            Look::Plain,
+            Look::Struck
+        ]
+    );
+}
+
+#[test]
+fn quotes_rules_and_tasks_have_their_own_marks() {
+    let shown = plain(&["> said so", "---", "- [ ] open", "- [x] done"], 20);
+    assert_eq!(shown, ["▎ said so", &"─".repeat(20), "☐ open", "☑ done"]);
+}
+
+#[test]
+fn heading_levels_differ() {
+    let runs = |line: &str| {
+        let (level, title) = heading(line).unwrap();
+        (level, title.to_owned())
+    };
+    assert_eq!(runs("# One"), (1, "One".to_owned()));
+    assert_eq!(runs("### Three"), (3, "Three".to_owned()));
+    assert!(heading("#hashtag").is_none());
+}
+
+#[test]
+fn a_fence_tag_picks_the_highlighter() {
+    let painter = Painter::plain();
+    let mut markdown = Markdown::default();
+    markdown.line(painter, "```python", 80);
+    assert!(markdown.code.is_some());
+    assert_eq!(
+        markdown.line(painter, "x = 1  # one", 80),
+        ["▏ x = 1  # one"]
+    );
+    markdown.line(painter, "```", 80);
+    assert!(markdown.code.is_none());
+    markdown.line(painter, "```", 80);
+    assert!(markdown.code.is_none());
+}

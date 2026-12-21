@@ -210,6 +210,37 @@ pub fn background_rgb(theme: Theme, color: Color) -> (u8, u8, u8) {
     }
 }
 
+/// The background of the changed words in a diff line: the line's background a third of the
+/// way toward the text color.
+pub fn strong_background_rgb(theme: Theme, color: Color) -> (u8, u8, u8) {
+    let (red, green, blue) = background_rgb(theme, color);
+    let (text_red, text_green, text_blue) = rgb(theme, color);
+    let blend = |from: u8, to: u8| {
+        let from = i32::from(from);
+        let mixed = from + (i32::from(to) - from) / 3;
+        u8::try_from(mixed).unwrap_or(u8::MAX)
+    };
+    (
+        blend(red, text_red),
+        blend(green, text_green),
+        blend(blue, text_blue),
+    )
+}
+
+pub fn strong_background_256(theme: Theme, color: Color) -> u8 {
+    match (theme.is_color_blind(), theme.is_light(), color) {
+        (true, false, Color::Added) => 18,
+        (true, false, Color::Removed) => 94,
+        (true, true, Color::Added) => 153,
+        (true, true, Color::Removed) => 222,
+        (_, false, Color::Added) => 29,
+        (_, false, Color::Removed) => 88,
+        (_, true, Color::Added) => 157,
+        (_, true, Color::Removed) => 217,
+        _ => background_256(theme, color),
+    }
+}
+
 pub fn background_256(theme: Theme, color: Color) -> u8 {
     match (theme.is_color_blind(), theme.is_light(), color) {
         (true, false, Color::Added) => 17,

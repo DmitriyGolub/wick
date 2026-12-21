@@ -129,14 +129,14 @@ fn call_lines(interface: &Interface, approval: &Approval, inner: usize) -> Vec<S
     let mut lines = Vec::new();
     match &approval.preview.body {
         Body::Whole(text) => lines.extend(wrapped(text)),
-        Body::Diff(rows) => {
+        Body::Diff(rows, language) => {
             lines.push(painter.bold(None, &approval.summary));
             let room = terminal_height()
                 .saturating_sub(ROWS_AROUND)
                 .clamp(3, MOST_DIFF_LINES);
             let stem = painter.paint(Color::Stem, DIFF_STEM);
             lines.extend(
-                crate::diff::render(painter, rows, room)
+                crate::diff::render(painter, rows, room, *language)
                     .into_iter()
                     .map(|line| {
                         line.strip_prefix(&stem)

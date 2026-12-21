@@ -167,12 +167,12 @@ pub fn folder(interface: &Interface) -> String {
 pub fn question(tool: &str, summary: &str, preview: &Preview) -> Question {
     let call = crate::remote::call_line(tool, summary);
     let text = match &preview.body {
-        Body::Diff(rows) => Some(diff_text(rows)),
+        Body::Diff(rows, _) => Some(diff_text(rows)),
         Body::Whole(text) if !call.contains(text.as_str()) => Some(text.clone()),
         Body::Note(text) => Some(text.clone()),
         Body::Nothing | Body::Whole(_) => None,
     };
-    let file_name = if matches!(preview.body, Body::Diff(_)) {
+    let file_name = if matches!(preview.body, Body::Diff(..)) {
         format!("{tool}.diff")
     } else {
         format!("{tool}.txt")

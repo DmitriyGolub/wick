@@ -8,6 +8,7 @@ mod cli;
 mod clock;
 mod config;
 mod diff;
+mod highlight;
 mod interactive;
 mod markdown;
 mod mcp;
