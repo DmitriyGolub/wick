@@ -69,6 +69,9 @@ fn rewrite(text: &str, key: &str, rules: &[String]) -> String {
     let allow = format!("allow = [{}]", shown.join(", "));
     let mut lines: Vec<String> = text.lines().map(str::to_owned).collect();
     let Some(start) = lines.iter().position(|line| line.trim() == header) else {
+        if rules.is_empty() {
+            return text.to_owned();
+        }
         let mut updated = text.to_owned();
         if !updated.is_empty() {
             if !updated.ends_with('\n') {
@@ -87,13 +90,43 @@ fn rewrite(text: &str, key: &str, rules: &[String]) -> String {
             let last = array_end(&lines, first)
                 .min(end.saturating_sub(1))
                 .max(first);
-            lines.splice(first..=last, [allow]);
+            if rules.is_empty() {
+                lines.drain(first..=last);
+            } else {
+                lines.splice(first..=last, [allow]);
+            }
         }
+        None if rules.is_empty() => {}
         None => lines.insert(start + 1, allow),
+    }
+    if rules.is_empty() {
+        drop_empty_table(&mut lines, start);
     }
     let mut updated = lines.join("\n");
     updated.push('\n');
     updated
+}
+
+/// Removes the table whose header is on line `start` when nothing but blank lines is left in
+/// it; a table at the end takes the blank line before it along.
+fn drop_empty_table(lines: &mut Vec<String>, start: usize) {
+    let end = lines[start + 1..]
+        .iter()
+        .position(|line| line.trim_start().starts_with('['))
+        .map_or(lines.len(), |offset| start + 1 + offset);
+    if lines[start + 1..end]
+        .iter()
+        .any(|line| !line.trim().is_empty())
+    {
+        return;
+    }
+    let last = end == lines.len();
+    let from = if last && start > 0 && lines[start - 1].trim().is_empty() {
+        start - 1
+    } else {
+        start
+    };
+    lines.drain(from..end);
 }
 
 fn is_allow_key(line: &str) -> bool {
@@ -163,6 +196,29 @@ mod tests {
         assert_eq!(saved_in(&file), ["edit(src/main.rs)"]);
         let config = super::super::load(&file).unwrap();
         assert_eq!(config.project_grants(project), ["edit(src/main.rs)"]);
+    }
+
+    #[test]
+    fn forgetting_the_last_rule_removes_the_empty_table() {
+        let folder = tempfile::tempdir().unwrap();
+        let file = folder.path().join("config.toml");
+        let mine = "model = \"local/qwen\"\n";
+        std::fs::write(&file, mine).unwrap();
+        let project = Path::new(PROJECT);
+        save(&file, project, "bash(ls *)").unwrap();
+        forget(&file, project, "bash(ls *)").unwrap();
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), mine);
+        let between = "[projects.\"/work/app\".permissions]\nallow = [\"bash(ls *)\"]\n\n[sandbox]\nnetwork = false\n";
+        assert_eq!(
+            rewrite(between, PROJECT, &[]),
+            "[sandbox]\nnetwork = false\n"
+        );
+        let with_more = "[projects.\"/work/app\".permissions]\nmode = \"ask\"\nallow = [\"x\"]\n";
+        assert_eq!(
+            rewrite(with_more, PROJECT, &[]),
+            "[projects.\"/work/app\".permissions]\nmode = \"ask\"\n"
+        );
+        assert_eq!(rewrite(mine, PROJECT, &[]), mine);
     }
 
     #[test]
