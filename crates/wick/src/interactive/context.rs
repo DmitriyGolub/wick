@@ -277,17 +277,21 @@ pub fn usage(interface: &mut Interface) {
     );
     let lines = [
         format!("tokens   {}", crate::render::in_out(usage)),
-        format!(
-            "cache    {:.0}% of input read from the cache",
-            usage.cache_hit_rate() * 100.0
-        ),
+        if usage.cache_read > 0 {
+            format!(
+                "cache    {:.0}% of input read from the cache",
+                usage.cache_hit_rate() * 100.0
+            )
+        } else {
+            "cache    the server reported no cached tokens".to_owned()
+        },
         format!("cost     {cost}"),
         format!(
             "requests {}",
             interface
                 .meter
                 .requests
-                .summary(usage.cache_hit_rate())
+                .summary((usage.cache_read > 0).then(|| usage.cache_hit_rate()))
                 .unwrap_or_else(|| "none yet".to_owned())
         ),
         format!("turns    {}", interface.turn.count),

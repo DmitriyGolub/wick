@@ -63,9 +63,10 @@ pub fn status(interface: &mut Interface) {
             context_line(interface.meter.context, interface.model.window)
         ),
         format!(
-            "tokens   {} · cache {:.0}%",
+            "tokens   {}{}",
             render::in_out(interface.meter.usage),
-            interface.meter.usage.cache_hit_rate() * 100.0,
+            render::cache_share(interface.meter.usage)
+                .map_or_else(String::new, |share| format!(" · {share}")),
         ),
         format!("cost     {}", cost_line(interface)),
         format!("sandbox  {}", facts.sandbox),

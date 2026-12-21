@@ -240,13 +240,17 @@ pub fn thought_line(painter: Painter, seconds: u64) -> String {
     painter.italic(Color::Dim, &format!("{THOUGHT_MARK} thought {seconds}s"))
 }
 
+/// `cache 75%`: the share of prompt tokens the server read from its cache. Nothing until it
+/// reports a cached token: LM Studio and some other local servers never do, and `cache 0%`
+/// would be false.
+pub fn cache_share(usage: Usage) -> Option<String> {
+    (usage.cache_read > 0).then(|| format!("cache {:.0}%", usage.cache_hit_rate() * 100.0))
+}
+
 pub fn finish_line(painter: Painter, usage: Usage, elapsed_ms: u64) -> String {
     let seconds = Duration::from_millis(elapsed_ms).as_secs();
-    let text = format!(
-        "{} · cache {:.0}% · {seconds}s",
-        in_out(usage),
-        usage.cache_hit_rate() * 100.0
-    );
+    let cache = cache_share(usage).map_or_else(String::new, |share| format!(" · {share}"));
+    let text = format!("{}{cache} · {seconds}s", in_out(usage));
     format!(
         "{} {}",
         painter.paint(Color::Moss, DONE_MARK),
@@ -309,6 +313,26 @@ pub fn thousands(count: u64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_cache_share_shows_only_once_the_server_reports_one() {
+        let silent = Usage {
+            input: 5000,
+            output: 100,
+            ..Usage::default()
+        };
+        assert_eq!(cache_share(silent), None);
+        assert_eq!(
+            finish_line(Painter::plain(), silent, 3000),
+            format!("{DONE_MARK} 5.0k in · 100 out · 3s")
+        );
+        let reported = Usage {
+            input: 1000,
+            cache_read: 3000,
+            ..Usage::default()
+        };
+        assert_eq!(cache_share(reported).as_deref(), Some("cache 75%"));
+    }
 
     #[test]
     fn a_command_gone_on_as_a_job_shows_its_output_without_the_note_for_the_model() {

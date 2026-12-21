@@ -38,13 +38,16 @@ impl Requests {
     }
 
     /// `12 requests · avg prompt 98.0k · cache 11%`, or nothing before the first request.
-    pub fn summary(&self, cache_share: f64) -> Option<String> {
+    /// The cache share is left out when the server never reported one.
+    pub fn summary(&self, cache_share: Option<f64>) -> Option<String> {
         let average = self.prompt_tokens.checked_div(self.count)?;
+        let cache = cache_share.map_or_else(String::new, |share| {
+            format!(" · cache {:.0}%", share * 100.0)
+        });
         Some(format!(
-            "{} · avg prompt {} · cache {:.0}%",
+            "{} · avg prompt {}{cache}",
             crate::text::counted(usize::try_from(self.count).unwrap_or(usize::MAX), "request"),
             crate::render::thousands(average),
-            cache_share * 100.0
         ))
     }
 
@@ -91,10 +94,13 @@ impl Interface {
         }
         let expensive = requests.turn > HINT_REQUESTS || turn_dollars > HINT_DOLLARS;
         if expensive && !std::mem::replace(&mut requests.hinted, true) {
+            let cached = crate::render::cache_share(self.meter.usage).map_or_else(
+                || "the provider reports no cache".to_owned(),
+                |share| format!("the provider says {share}"),
+            );
             let hint = format!(
-                "each step resends the whole context (~{}); the provider cached {:.0}% · /usage shows more · [limits] turn_requests or turn_dollars stops a turn",
+                "each step resends the whole context (~{}); {cached} · /usage shows more · [limits] turn_requests or turn_dollars stops a turn",
                 crate::render::thousands(prompt_tokens),
-                self.meter.usage.cache_hit_rate() * 100.0
             );
             self.end_answer();
             self.say(&hint);
@@ -113,12 +119,16 @@ mod tests {
             most_dollars_per_turn: Some(0.5),
             ..Requests::default()
         };
-        assert_eq!(requests.summary(0.0), None);
+        assert_eq!(requests.summary(Some(0.0)), None);
         requests.count = 4;
         requests.prompt_tokens = 400_000;
         assert_eq!(
-            requests.summary(0.11).as_deref(),
+            requests.summary(Some(0.11)).as_deref(),
             Some("4 requests · avg prompt 100.0k · cache 11%")
+        );
+        assert_eq!(
+            requests.summary(None).as_deref(),
+            Some("4 requests · avg prompt 100.0k")
         );
         requests.turn = 2;
         assert_eq!(requests.reached(0.1), None);

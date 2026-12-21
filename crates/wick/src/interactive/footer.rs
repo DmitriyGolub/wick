@@ -66,9 +66,7 @@ fn piece(interface: &Interface, item: &str) -> Option<(String, Color)> {
             ));
         }
         "tokens" => tokens(meter),
-        "cache" if meter.usage.input + meter.usage.cache_read > 0 => {
-            format!("cache {:.0}%", meter.usage.cache_hit_rate() * 100.0)
-        }
+        "cache" => crate::render::cache_share(meter.usage)?,
         "cost" => meter.spend.label()?,
         "today" => {
             let today = interface.spending.today();
