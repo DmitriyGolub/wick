@@ -66,8 +66,10 @@ pub fn run(arguments: &Value, context: &ToolContext) -> ToolOutput {
     }
     context.remember_read(&path);
     let stale_note = if stale.is_err() { STALE_NOTE } else { "" };
+    let imports = crate::imports::check(&path, &edited.text, &context.root)
+        .map_or_else(String::new, |note| format!("\n{note}"));
     ToolOutput::ok(format!(
-        "edited {}{}{stale_note}\n{}",
+        "edited {}{}{stale_note}\n{}{imports}",
         context.show(&path),
         edited.note,
         diff(&file.text, &edited)

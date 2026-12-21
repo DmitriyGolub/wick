@@ -9,6 +9,7 @@ mod generated;
 mod glob;
 mod grep;
 mod image;
+mod imports;
 mod jobs;
 mod login_path;
 mod media;

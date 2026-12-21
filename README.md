@@ -36,6 +36,7 @@ One file with no Node or Python installs by copying: to a server, a container, a
 - Changes a file only after the model has read it. If the file changed since, an edit still goes in when its old text is there exactly once.
 - Refuses an edit whose text matches in two places.
 - Lets an edit through when the old text differs from the file only in indentation (tabs or spaces), quote and dash styles, or line numbers copied from `read`, and indents the new text like the file. When the old text is not there, the answer shows the closest lines with their numbers.
+- After a write or edit of a JavaScript or TypeScript file, checks that each relative import names a file that exists; when one does not, the answer names the file that does and the path to write, such as `src/config.ts is '../config' from here`.
 - Writes atomically and keeps line endings, BOM, permissions and symlinks.
 - Doesn't read `.env`, `*.pem`, `*.key`. Key-like strings never reach the session log.
 

@@ -48,8 +48,10 @@ pub fn run(arguments: &Value, context: &ToolContext) -> ToolOutput {
     } else {
         "created"
     };
+    let note = crate::imports::check(&path, content, &context.root)
+        .map_or_else(String::new, |note| format!("\n{note}"));
     ToolOutput::ok(format!(
-        "{verb} {} ({} lines)",
+        "{verb} {} ({} lines){note}",
         context.show(&path),
         content.lines().count()
     ))
