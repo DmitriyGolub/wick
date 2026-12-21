@@ -196,7 +196,11 @@ The older `[images]` section still works.
 
 ## From your phone
 
-`/remote` connects the session to your own Telegram bot. Create one with @BotFather, run `wick login telegram` with its token, type `/remote` and send the bot `/pair CODE`. Only that chat is listened to. You can send tasks, `/stop`, and answer permission questions with buttons; the terminal keeps working, and whichever side answers first wins. Only answers and one line per tool call go to Telegram unless you set `[remote] full_output = true`. Telegram's servers see those messages.
+`/remote` connects the session to your own Telegram bot. Create one with @BotFather, run `wick login telegram` with its token, type `/remote` and send the bot `/pair CODE`. Only that chat is listened to. The pairing is saved: `/remote` later, in any project on this computer, connects to the same chat without a code. Only one wick listens at a time, and the newest `/remote` takes the bot over. `/remote off` stops listening and keeps the pairing; `/remote unpair` or `/unpair` in the chat forgets it.
+
+A turn in the chat is your message, one status message and the answer. The bot puts 👀 on your message when the turn starts, 👍 when it ends and 👎 when it fails or is stopped. The status message is edited in place at most once a second: what runs now, time, tokens, context and the last five steps. At the end it folds into one line such as `✓ 6 steps · 1m 12s · $0.03`. The answer streams as a draft, arrives as one message with code blocks and formatting, and is split only past Telegram's 4096 characters; a very long one also comes as a file.
+
+Permission questions come with the command or the diff and Yes, Always and No buttons. After a choice the buttons go away and the message says who answered; the terminal keeps working, and whichever side answers first wins. A long diff is cut in the message and attached whole as a file. The chat menu has `/status`, `/stop`, `/mode`, `/model`, `/new`, `/undo`, `/unpair` and `/help`; `/mode`, `/model` and `/undo` answer with buttons. Tool output stays in the terminal unless you set `[remote] full_output = true`; then short output comes as a message and long output as a file. Telegram's servers see these messages.
 
 ## Hooks
 

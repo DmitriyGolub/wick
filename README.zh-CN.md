@@ -196,7 +196,11 @@ video = "openrouter/google/veo-3.1"   # 不设置则不生成视频
 
 ## 用手机操作
 
-`/remote` 把会话连到你自己的 Telegram 机器人。先在 @BotFather 创建机器人，用它的 token 运行 `wick login telegram`，输入 `/remote`，再给机器人发送 `/pair 验证码`。只监听这一个聊天。可以发送任务、`/stop`，用按钮回答权限询问；终端照常可用，先到的回答生效。默认只把回答和每次工具调用的一行摘要发到 Telegram，设置 `[remote] full_output = true` 才会发送完整输出。Telegram 的服务器能看到这些消息。
+`/remote` 把会话连到你自己的 Telegram 机器人。先在 @BotFather 创建机器人，用它的 token 运行 `wick login telegram`，输入 `/remote`，再给机器人发送 `/pair 验证码`。只监听这一个聊天。配对会保存：之后在这台电脑上任何项目里输入 `/remote`，都会直接连到同一个聊天，不需要验证码。同一时间只有一个 wick 监听，最新的 `/remote` 会接管机器人。`/remote off` 停止监听但保留配对；`/remote unpair` 或在聊天里发 `/unpair` 会忘掉它。
+
+每一轮在聊天里是三样东西：你的消息、一条状态消息和回答。轮次开始时机器人在你的消息上加 👀，结束时加 👍，失败或被停止时加 👎。状态消息原地编辑，每秒最多一次：正在做什么、用时、token、上下文占用和最近五步。结束时它收成一行，例如 `✓ 6 steps · 1m 12s · $0.03`。回答先以草稿流式显示，最后作为一条带代码块和格式的消息发出，超过 Telegram 的 4096 字符才拆分；特别长的回答还会附上文件。
+
+权限询问会带上命令或 diff，以及 Yes、Always、No 按钮。选择后按钮消失，消息里写明是谁回答的；终端照常可用，先到的回答生效。长 diff 在消息里截断，完整内容作为文件附上。聊天菜单里有 `/status`、`/stop`、`/mode`、`/model`、`/new`、`/undo`、`/unpair` 和 `/help`；`/mode`、`/model` 和 `/undo` 用按钮回答。工具输出默认只留在终端，设置 `[remote] full_output = true` 后，短输出作为消息发送，长输出作为文件发送。Telegram 的服务器能看到这些消息。
 
 ## 钩子
 
