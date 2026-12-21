@@ -11,6 +11,8 @@ mod matching;
 use matching::{Located, Replacement, line_of};
 
 const ONE_PAIR: &str = "edit takes one path, old and new; make one call per change";
+const NO_CHANGE: &str =
+    "old and new are the same, so nothing changed; put the corrected text in new";
 const STALE_NOTE: &str = "; the file had changed since you read it, those changes were kept";
 
 /// The file after the edit, where it starts and what the model should hear about it.
@@ -85,6 +87,9 @@ pub fn edited_text(text: &str, arguments: &Value) -> Option<String> {
 }
 
 fn apply(text: &str, old: &str, new: &str, all: bool) -> Result<Edited, String> {
+    if old == new {
+        return Err(NO_CHANGE.into());
+    }
     let mut tries = vec![(old.to_owned(), new.to_owned(), "")];
     if let Some((old, new)) = matching::without_line_numbers(old, new) {
         tries.push((old, new, " (line numbers copied from read were removed)"));
@@ -99,11 +104,12 @@ fn apply(text: &str, old: &str, new: &str, all: bool) -> Result<Edited, String> 
     for (old, new, cleaned) in &tries {
         match matching::locate(text, old, new, all) {
             Located::Found(replacements, matched) => {
-                return Ok(replace(
-                    text,
-                    replacements,
-                    if cleaned.is_empty() { matched } else { cleaned },
-                ));
+                let note = if cleaned.is_empty() { matched } else { cleaned };
+                let edited = replace(text, replacements, note);
+                if edited.text == text {
+                    return Err(NO_CHANGE.into());
+                }
+                return Ok(edited);
             }
             Located::Ambiguous(lines) => {
                 return Err(format!(

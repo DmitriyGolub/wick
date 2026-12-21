@@ -178,3 +178,24 @@ fn several_edits_in_one_call_or_a_missing_file_say_what_to_do() {
     let output = run(&json!({"path": "b.txt", "old": "x", "new": "y"}), &context);
     assert_eq!(output.text, "b.txt does not exist; use write to create it");
 }
+
+#[test]
+fn an_edit_that_changes_nothing_is_an_error() {
+    let (directory, context) = setup("a  \nb\n");
+    context.remember_read(&directory.path().join("a.txt"));
+    let output = run(&json!({"path": "a.txt", "old": "b", "new": "b"}), &context);
+    assert!(
+        output.is_error && output.text.contains("nothing changed"),
+        "{}",
+        output.text
+    );
+    let output = run(
+        &json!({"path": "a.txt", "old": "a\nb", "new": "a  \nb"}),
+        &context,
+    );
+    assert!(
+        output.is_error && output.text.contains("nothing changed"),
+        "{}",
+        output.text
+    );
+}
