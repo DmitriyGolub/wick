@@ -80,10 +80,9 @@ fn show(interface: &mut Interface, id: &str) {
             interface.say(&format!("{id} · {state} · its last lines"));
             for line in text.lines() {
                 let painted = interface.painter.paint(Color::Dim, &format!("│ {line}"));
-                interface.finished.push(format!("  {painted}"));
+                interface.finished.push(format!("    {painted}"));
             }
             interface.say(&format!("/jobs stop {id} stops it"));
-            interface.finished.push(String::new());
         }
         Err(error) => interface.say(&error),
     }
