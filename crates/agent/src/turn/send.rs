@@ -20,6 +20,19 @@ const RETRY_DELAYS: [Duration; 3] = [
 ];
 const LONGEST_RETRY_WAIT: Duration = Duration::from_secs(60);
 
+/// Whether `base_url` is a server on this machine.
+fn is_local(base_url: &str) -> bool {
+    let host = base_url
+        .split("://")
+        .nth(1)
+        .unwrap_or(base_url)
+        .split('/')
+        .next()
+        .unwrap_or_default();
+    let host = host.rsplit_once(':').map_or(host, |(name, _)| name);
+    matches!(host, "localhost" | "127.0.0.1" | "[::1]" | "0.0.0.0")
+}
+
 impl Agent {
     pub(super) fn request(&self, messages: &[Message], tools: &[ToolSpec]) -> Value {
         let cache_key = takes_cache_key(&self.target.endpoint.base_url)
@@ -67,7 +80,9 @@ impl Agent {
             host.event(AgentEvent::CacheMiss(line));
         }
         let draft = self.stream_with_retries(host, body, early)?;
-        if let Some(line) = self.cache.after_reply(draft.usage) {
+        let endpoint = &self.target.endpoint;
+        let remote = (!is_local(&endpoint.base_url)).then_some(endpoint.provider.as_str());
+        if let Some(line) = self.cache.after_reply(draft.usage, remote) {
             host.event(AgentEvent::CacheMiss(line));
         }
         Ok(draft)

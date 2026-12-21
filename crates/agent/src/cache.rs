@@ -26,6 +26,8 @@ pub struct CacheDoctor {
     subagent_runs: usize,
     /// The last request's cache count was low with an unchanged prefix.
     server_missed: bool,
+    /// The remote provider already named for dropping its cache; later misses go to `/status`.
+    blamed: Option<String>,
     pub misses: usize,
     pub last: Option<String>,
     pub prefix_hash: u64,
@@ -55,8 +57,10 @@ impl CacheDoctor {
     }
 
     /// Checks what the server says it reused; returns the line to show when it reused much less
-    /// than the unchanged prefix of the last request.
-    pub(crate) fn after_reply(&mut self, usage: Usage) -> Option<String> {
+    /// than the unchanged prefix of the last request. `remote` names a provider that is not on
+    /// this machine: it is told once that the miss is its own, since a proxy that spreads
+    /// requests over several upstreams misses on and off for the whole session.
+    pub(crate) fn after_reply(&mut self, usage: Usage, remote: Option<&str>) -> Option<String> {
         let prompt = usage.input + usage.cache_read;
         let expected = self.previous_prompt_tokens.min(prompt);
         let shared = std::mem::take(&mut self.subagent_runs) > 0;
@@ -81,6 +85,20 @@ impl CacheDoctor {
         ));
         let repeated = std::mem::replace(&mut self.server_missed, true);
         let large = expected >= SHOWN_PREFIX_TOKENS && missed * 2 > expected;
+        if let Some(provider) = remote.filter(|_| !shared) {
+            let first = large && self.blamed.is_none();
+            if first {
+                self.blamed = Some(provider.to_owned());
+            }
+            return first.then(|| {
+                format!(
+                    "cache miss: {provider} reused {} of {expected} prompt tokens though wick sent \
+                     the same prefix; this is the provider's cache, not wick. Later misses are \
+                     counted in /status",
+                    usage.cache_read
+                )
+            });
+        }
         (!repeated && large).then(|| {
             format!(
                 "cache miss: {missed} of {expected} prompt tokens read again · /status says why"
@@ -154,7 +172,7 @@ mod tests {
             doctor.before_request(&body(&["read", "mcp__docs__find"], 3)),
             Some("cache miss: tool list changed (added mcp__docs__find)".into())
         );
-        assert_eq!(doctor.after_reply(usage(5000, 0)), None);
+        assert_eq!(doctor.after_reply(usage(5000, 0), None), None);
         assert_eq!(doctor.misses, 1);
     }
 
@@ -177,11 +195,11 @@ mod tests {
     fn a_server_that_drops_its_cache_is_reported_once_in_a_row() {
         let mut doctor = CacheDoctor::default();
         doctor.before_request(&body(&[], 1));
-        assert_eq!(doctor.after_reply(usage(4000, 0)), None);
+        assert_eq!(doctor.after_reply(usage(4000, 0), None), None);
         doctor.before_request(&body(&[], 2));
-        assert_eq!(doctor.after_reply(usage(5000, 3900)), None);
+        assert_eq!(doctor.after_reply(usage(5000, 3900), None), None);
         doctor.before_request(&body(&[], 3));
-        let line = doctor.after_reply(usage(6000, 100));
+        let line = doctor.after_reply(usage(6000, 100), None);
         assert!(line.is_some_and(|line| line.contains("4900 of 5000")));
         assert!(
             doctor
@@ -190,7 +208,7 @@ mod tests {
                 .is_some_and(|last| last.contains("reused 100 of 5000"))
         );
         doctor.before_request(&body(&[], 4));
-        assert_eq!(doctor.after_reply(usage(7000, 0)), None);
+        assert_eq!(doctor.after_reply(usage(7000, 0), None), None);
         assert_eq!(doctor.misses, 2);
     }
 
@@ -198,9 +216,9 @@ mod tests {
     fn a_server_that_never_reports_is_not_blamed() {
         let mut doctor = CacheDoctor::default();
         doctor.before_request(&body(&[], 1));
-        doctor.after_reply(usage(4000, 0));
+        doctor.after_reply(usage(4000, 0), None);
         doctor.before_request(&body(&[], 2));
-        assert_eq!(doctor.after_reply(usage(5000, 0)), None);
+        assert_eq!(doctor.after_reply(usage(5000, 0), None), None);
         assert!(doctor.status(Usage::default())[0].contains("does not report"));
     }
 
@@ -208,12 +226,31 @@ mod tests {
     fn a_small_or_partial_server_miss_stays_in_status() {
         let mut doctor = CacheDoctor::default();
         doctor.before_request(&body(&[], 1));
-        doctor.after_reply(usage(3000, 0));
+        doctor.after_reply(usage(3000, 0), None);
         doctor.before_request(&body(&[], 2));
-        doctor.after_reply(usage(3630, 2900));
+        doctor.after_reply(usage(3630, 2900), None);
         doctor.before_request(&body(&[], 3));
-        assert_eq!(doctor.after_reply(usage(4000, 1604)), None);
+        assert_eq!(doctor.after_reply(usage(4000, 1604), None), None);
         assert_eq!(doctor.misses, 1);
         assert!(doctor.last.is_some());
+    }
+
+    #[test]
+    fn a_remote_provider_is_named_once_for_its_own_misses() {
+        let mut doctor = CacheDoctor::default();
+        doctor.before_request(&body(&[], 1));
+        doctor.after_reply(usage(60000, 0), Some("claudehub"));
+        doctor.before_request(&body(&[], 2));
+        doctor.after_reply(usage(61000, 60000), Some("claudehub"));
+        doctor.before_request(&body(&[], 3));
+        let line = doctor.after_reply(usage(63770, 0), Some("claudehub"));
+        assert!(line.is_some_and(
+            |line| line.contains("claudehub reused 0 of 61000") && line.contains("not wick")
+        ));
+        doctor.before_request(&body(&[], 4));
+        doctor.after_reply(usage(64000, 63770), Some("claudehub"));
+        doctor.before_request(&body(&[], 5));
+        assert_eq!(doctor.after_reply(usage(65000, 0), Some("claudehub")), None);
+        assert_eq!(doctor.misses, 2);
     }
 }
