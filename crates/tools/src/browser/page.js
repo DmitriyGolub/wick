@@ -1,6 +1,6 @@
 (() => {
-  if (window.__wick && window.__wick.version === 3) return;
-  const wick = { version: 3, ids: new WeakMap(), elements: new Map(), next: 1 };
+  if (window.__wick && window.__wick.version === 4) return;
+  const wick = { version: 4, ids: new WeakMap(), elements: new Map(), next: 1 };
   window.__wick = wick;
   const INLINE = new Set(['A', 'ABBR', 'B', 'BDI', 'BDO', 'CITE', 'CODE', 'DATA', 'DFN', 'EM',
     'FONT', 'I', 'KBD', 'MARK', 'Q', 'S', 'SAMP', 'SMALL', 'SPAN', 'STRONG', 'SUB', 'SUP',
@@ -61,6 +61,13 @@
   };
   const pointer = (element) => getComputedStyle(element).cursor === 'pointer';
 
+  const labelText = (label) => {
+    if (!label.querySelector('select, textarea, input')) return label.innerText;
+    const copy = label.cloneNode(true);
+    copy.querySelectorAll('select, textarea, input').forEach((control) => control.remove());
+    return copy.textContent;
+  };
+
   const nameOf = (element, role) => {
     const label = element.getAttribute('aria-label');
     if (label && label.trim()) return squash(label);
@@ -72,7 +79,7 @@
       if (squash(text)) return squash(text);
     }
     if (element.labels && element.labels.length) {
-      const text = squash(Array.from(element.labels).map((item) => item.innerText).join(' '));
+      const text = squash(Array.from(element.labels).map(labelText).join(' '));
       if (text) return text;
     }
     if (TYPING.has(role) || role === 'file') {
