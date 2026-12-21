@@ -103,21 +103,21 @@ wick --json -p "…"                            # 以 JSON 输出回答、token�
 | 命令 | 作用 |
 |---|---|
 | `/model [TEXT]` | 打开所有可用服务的对话模型列表，显示上下文大小以及哪个本地模型已加载；输入文字可筛选，↑ ↓ 加 Enter 切换。`/model qwen` 只匹配一个时直接切换 |
-| `/resume`、`/clear` | 从同样的列表中选择以前的对话；输入的文字会搜索所有提问，Ctrl+X 删除选中的对话。`/clear` 清空屏幕并重新开始 |
+| `/resume` | 从同样的列表中选择以前的对话；输入的文字会搜索所有提问，Ctrl+X 删除选中的对话 |
+| `/clear`、`/new` | 开始新对话；`/clear` 还会清空屏幕并重新显示启动画面 |
 | `/fork [NAME]` | 在这个对话的副本中继续；原对话仍在 `/resume` 中 |
 | `/effort low\|medium\|high` | 推理模型思考的力度 |
 | `/plan` 或 Shift+Tab | 只做计划、不改文件；计划给出后可选：在 auto-edit 下执行、每次修改前询问地执行，或继续计划。Ctrl+G 先在 `$EDITOR` 里修改计划 |
-| `/mode [ask\|auto-edit\|plan\|yolo]` | 查看或切换模式；Shift+Tab 依次切换 |
-| `/mode [MODE]` | 显示当前模式，或切换到 ask、auto-edit、plan 或 yolo |
-| `/rewind`、Esc Esc | 列出之前的提问，附带时间和改动的文件数；选中一条，再选择回退代码、对话或两者。提问会回到输入框 |
+| `/mode [ask\|auto-edit\|plan\|yolo]` | 显示当前模式，或切换到另一个；Shift+Tab 依次切换，只有底栏变化 |
+| `/rewind`、空输入时 Esc Esc | 列出之前的提问，附带时间和改动的文件数；选中一条，再选择回退代码、对话或两者。提问会回到输入框；在它上面输入 `/` 会换成命令，所以 `/redo` 照样能用 |
 | `/permissions [rm N]` | 显示模式和所有规则及其来源；`rm N` 撤销一条授权 |
-| `/undo [N]` | 撤销最近 N 轮：消息和文件改动；不带数字时打开 `/rewind` |
-| `/redo` | 恢复上一次 `/undo` 撤销的内容，前提是之后对话和文件都没有变化 |
+| `/undo [N]` | 撤销最近 N 轮：消息和文件改动，并把提问放回输入框；不带数字时打开 `/rewind` |
+| `/redo` | 恢复上一次 `/undo` 撤销的内容，前提是之后对话和文件都没有变化；直接在放回的提问上输入即可 |
 | `/compact` | 折叠较早的轮次；接近上下文上限时 wick 会自动做 |
 | `/status` | 模型、服务商和主机、已用上下文、费用、缓存、沙箱和 MCP 服务器 |
 | `/context` | 上下文窗口的占用条和各部分：系统提示词、每个规则文件、技能列表、工具说明、MCP 工具说明、消息、工具输出、剩余空间。按字符数 / 4 估算，标 `~`。MCP 工具或工具输出占到四分之一以上时，会多一行建议 |
-| `/usage`、`/cost`、`/stats` | token、缓存、费用、轮数、分钟数，以及本次对话改动的行数；然后按模型和类别（主对话、子代理、workflow、`/btw`、媒体）列出费用，再从花费账本给出今天、最近 7 天和 30 天的合计。没有价格的回复单独计数，本地模型显示 `local · free` |
-| `/jobs`（`/bashes`、`/tasks`、`/ps`） | 模型用 `run_in_background` 留在后台的命令列表：命令、状态、运行时长、最后一行。Enter 打印最后 40 行，`x` 再按 `y` 停止。有命令在跑时，底栏显示 `jobs 2` |
+| `/usage`、`/cost`、`/stats` | token、缓存、费用、轮数、分钟数，以及本次对话改动的行数；然后按模型和类别（主对话、子代理、workflow、`/btw`、媒体）列出费用，再从花费账本给出今天、最近 7 天和 30 天的合计。还有模型请求次数、平均提示大小和缓存比例，用来解释费用：每一步都会重新发送整个上下文。没有价格的回复单独计数；本地模型在 `[prices]` 没给价格时显示 `local · free` |
+| `/jobs`（`/bashes`、`/tasks`、`/ps`） | 模型用 `run_in_background` 留在后台、或等待时间到后转入后台的命令列表：命令、状态、运行时长、最后一行。Enter 打印最后 40 行，`x` 再按 `y` 停止。有命令在跑时，底栏显示 `jobs 2` |
 | `/mcp [NAME]` | MCP 服务器的状态和工具数；`/mcp NAME` 列出它的工具，`/mcp restart NAME` 重启它 |
 | `/memory [N]` | 提示词里的规则文件（含引入的文件）及其 token 数；`/memory N` 在 `$EDITOR` 中打开并重新读取规则 |
 | `/login [PROVIDER]`、`/logout` | 和首次启动相同的服务商列表：保存密钥后打开 `/model`。`/logout` 删除已保存的密钥 |
@@ -128,17 +128,17 @@ wick --json -p "…"                            # 以 JSON 输出回答、token�
 | `/copy` | 复制最后一条回答；SSH 下通过终端（OSC 52） |
 | `/export [FILE]` | 把对话保存为 Markdown，默认是项目里的 `wick-ID.md` |
 | `/rename NAME` | 给对话命名；`/resume` 和 `wick -r` 会显示这个名字 |
-| `/statusline [项目]` | 打开底栏项目列表：模型、上下文、上一次请求的提示大小（默认不显示，总数见 `/usage`）、缓存、费用、今日费用、时间、模式、分支、目录。按 Enter 显示或隐藏一项，并保存到 `[statusline] items` |
+| `/statusline [项目]` | 不带参数时显示底栏设置；`/statusline ` 加空格打开底栏项目列表：模型、上下文、上一次请求的提示大小（默认不显示，总数见 `/usage`）、缓存、费用、今日费用、时间、模式、分支、目录。按 Enter 显示或隐藏一项，并保存到 `[statusline] items` |
 | `/statusline [内容\|命令\|claude\|off]` | 自定义底栏，一到四行：描述想显示什么，模型会写好脚本，或直接给命令；`claude` 沿用 Claude Code 的状态栏，它收到同样的 JSON，无需修改 |
 | `/remote` | 用 Telegram 操作这个会话 |
-| `/config` | 主题、通知、启动时的模式和 effort、何时释放上下文、底栏项目。按 Enter 换到下一个值并写入你的配置，注释保持不变 |
+| `/config` | 不带参数时显示设置：主题、通知、启动时的模式和 effort、何时释放上下文、底栏项目。`/config ` 加空格以列表打开；按 Enter 换到下一个值并写入你的配置，注释保持不变 |
 | `/theme [NAME]` | `dark`、`light`、`ansi`（终端自己的 16 色）、`dark-colorblind`、`light-colorblind`（diff 用蓝色和橙色），或 `auto`，按 `COLORFGBG` 选择 |
 | `/security-review [BRANCH]` | 和 `/review` 一样只读，但只找安全漏洞；工作区干净时与远端默认分支比较 |
 | `/pr-comments [PR]` | 用 `gh` 取当前分支 pull request 的评审意见，随你的下一条消息交给模型 |
 | `/workflows [NAME [TEXT]]` | 列出工作流并运行选中的一个，每一步作为子代理运行，见[工作流](#工作流) |
 | `/btw QUESTION` | 旁问：模型根据当前对话回答，答案以灰色显示，不进入历史 |
 | `/add-dir [PATH]` | 本次会话中让模型读写另一个文件夹，沙箱内也可写 |
-| `/output-style [STYLE]` | 回答风格 `concise`、`explanatory` 或 `learning`，选择会保存 |
+| `/output-style [STYLE]` | 回答风格 `default`、`concise`、`explanatory` 或 `learning`，选择会保存 |
 | `/vim` | 输入框里的 vim 按键：Esc 进入 normal，`hjkl w b e 0 $ x dd dw cw i a A I o` |
 | `/terminal-setup [TERMINAL]` | 让 Shift+Enter 换行：为 VS Code、Cursor 和 Alacritty 写入按键绑定，为 iTerm2、WezTerm 和 Terminal.app 打印步骤 |
 | `/agents`, `/hooks` | 模型能启动的子代理和找到的代理文件；正在运行的钩子及其来源 |
@@ -146,6 +146,10 @@ wick --json -p "…"                            # 以 JSON 输出回答、token�
 | `/release-notes`, `/upgrade [run]` | 这个版本的更新说明；如何更新，`run` 直接更新 |
 | `/feedback [TEXT]` 或 `/bug` | 打开一个预填版本和系统信息的 GitHub issue，从不包含对话 |
 | `/privacy` | wick 把什么发到哪里，什么留在本机 |
+| `/help`（`/?`） | 按键和所有命令 |
+| `/quit`（`/exit`、`/q`） | 退出；连按两次 Ctrl+D 也一样 |
+
+命令按输入的样子留在对话里，名称为绿色，输出显示在 `⎿` 下面。会打开列表的命令（如 `/model`）在选中一项后才显示；Esc 关闭列表并把命令从输入框清掉。
 
 ## 按键
 
@@ -154,9 +158,9 @@ wick --json -p "…"                            # 以 JSON 输出回答、token�
 | Enter / Shift+Enter、Alt+Enter、Ctrl+J、`\` Enter | 发送 / 换行 |
 | Esc | 停止当前一轮 |
 | 输入框为空时按 `?` | 显示按键 |
-| Shift+Tab | ask → auto-edit → plan → yolo（不再询问，也不用沙箱）；输入提示符和底栏里的模式会变色 |
+| Shift+Tab | ask → auto-edit → plan → yolo（不再询问，也不用沙箱）；输入提示符和底栏里的模式会变色，对话里不写任何内容 |
 | `/` 和 `@` | 命令列表和项目文件，边输入边筛选 |
-| `!命令` | 在 shell 中运行；输出会随下一条消息交给模型 |
+| `!命令` | 在 shell 中运行；输出立即显示，并随下一条消息交给模型 |
 | 上 / 下、Ctrl+P / Ctrl+N、Ctrl+R | 本项目以前的输入，跨会话保存 |
 | 有排队消息时按上 | 把最后一条排队消息取回输入框修改；Enter 重新排队 |
 | Ctrl+C、Esc Esc | 清空输入框；按上可找回 |
@@ -166,9 +170,9 @@ wick --json -p "…"                            # 以 JSON 输出回答、token�
 | 输入为空时按 Down | 进入代理面板，见下文 |
 | Ctrl+X Ctrl+K | 停止所有子代理和 workflow 步骤；后台命令继续运行 |
 | 命令运行时按 Ctrl+B | 命令转为 `/jobs` 里的一项继续运行，模型收到 `moved to background as job1`。运行两秒后会出现提示 |
-| Ctrl+T | 以待办列表显示模型的计划：`☒` 完成、`◼` 进行中、`☐` 未做。一轮进行时，输入框上方一行显示当前步骤。`[tools] plan = false` 为最小的模型去掉这个工具 |
+| Ctrl+T | 在输入框上方显示或隐藏模型维护的待办列表（`plan` 工具）：`☒` 完成、`◼` 进行中、`☐` 未做。一轮进行时，输入框上方一行显示当前步骤。`[tools] plan = false` 为最小的模型去掉这个工具 |
 | 单独一行 `# 文字` | 按 `y` 后把 `- 文字` 追加到最近的 `AGENTS.md`（或 `CLAUDE.md`） |
-| Ctrl+O | 在 `$PAGER`（默认 `less`）中查看整个对话：完整的工具输出和思考过程。打开时定位到最后一个被截成 `… +N lines · ctrl+o` 的输出 |
+| Ctrl+O | 在 `$PAGER`（默认 `less`）中查看整个对话，一轮进行中也可以：完整的工具输出和思考过程。打开时定位到最后一个被截成 `… +N lines · ctrl+o` 的输出；`less` 最后一行写着 `q back to wick` |
 | Alt+T | 本次会话中思考过程完整显示或只显示一行；`[interface] thinking = "full"` 默认完整显示 |
 | Ctrl+A/E/K/U/W/Y、Alt+B/F/D | readline 式编辑 |
 | Ctrl+Z | 挂起；`fg` 恢复 |
@@ -176,17 +180,17 @@ wick --json -p "…"                            # 以 JSON 输出回答、token�
 
 会话中只要运行过子代理、workflow 步骤或后台命令，底栏下方就会出现一个面板：第一行是 `◼ main`，下面是其余各项。每行有状态标记（运行中转圈，`✓` 完成，`✗` 失败，`◼` 已停止，`!` 等待批准）、名称、当前在做什么（`Running cargo test`）、耗时、token 和费用。子代理的名称取自模型传给 `agent` 工具的 `name`，没有时取任务的前几个词；workflow 步骤用它的 `##` 标题。输入为空时按 Down 选中一行，Up 和 Down 移动，Enter 在输入框上方显示该代理自己的记录（`viewing explore · esc back to main`），`x` 只停止这一个，连同它正在运行的命令，Esc 返回。子代理结束时，主记录里会多一行，例如 `✓ explore finished · 1m 12s · 57.1k tokens`。已结束的行在 15 分钟后、下一轮开始时移除。
 
-长段粘贴显示为 `[Pasted 43 lines]`，模型会收到完整内容。`cat log | wick -p "解释"` 会把管道里的文本附加到输入中。
+长段粘贴显示为 `[Pasted 43 lines]`，模型会收到完整内容。`cat log | wick -p "解释"` 会把管道里的文本附加到输入中；已给出提问时，wick 最多等两秒让管道开始输出，没有就继续，所以打开却没有数据的 stdin 不会卡住它。`wick -p -` 从 stdin 读取提问本身。输出接到 `head` 这类程序、读取方提前关闭时，wick 安静退出。
 
 ## 屏幕上显示什么
 
 - 只查看不修改的调用（`read`、`grep`、`glob`，以及 `ls`、`cat`、`rg`、`git status` 这类命令）合并成一个块：`explored 7 calls · ctrl+o`，下面每类动作一行，如 `List ~/Downloads, /Applications`、`Read src/main.rs`、`Load skill my-text`。`echo`、`2>/dev/null` 这类重定向和管道末尾的 `head` 不单独占一行。其他命令显示输出的前两行，失败时显示最后两行。Ctrl+O 查看全部输出。
-- 一轮运行时，状态行每秒更新：时间、已生成的 token 和每秒 token 数，`Rooting… (1m 08s · ↓ 7.7k tokens · 41 tok/s · esc to stop)`。下面一行是正在运行的调用及其时间和输出行数，`bash  cargo test (12s · 340 lines)`，没有调用时显示提示。一轮结束的汇总行也带上速度。
+- 一轮运行时，状态行每秒更新：时间、已生成的输出 token（`↓` 在各处都表示输出）和每秒 token 数，`Rooting… (1m 08s · ↓ 7.7k tokens · 41 tok/s · esc to stop)`。只有回复以许多小块流式到达时才显示速度；成批发送的代理没有速度。下面一行是正在运行的调用及其时间和输出行数，`bash  cargo test (12s · 340 lines)`，没有调用时显示提示。一轮结束的汇总行也带上速度。
 - 运行中输入的消息排在状态行下面，底色和提示相同，标注 `Queued · ↑ edits`。
 - 回答中的标题、粗体、斜体、删除线、引用、任务列表、分隔线和表格都会渲染。代码块和 diff 由内置的小型高亮器着色，支持 Rust、Python、JS/TS、Go、类 C 语言、shell、Ruby、Lua、SQL、JSON、TOML 和 YAML；原地修改的行里，改动的词用更亮的背景标出。链接、裸地址和存在的路径都可以点击。
 - 输入时，已知的 `/命令`、`@路径` 提及和 `[Image #1]` 占位符会着色。
 - 只有当超过 4k token 的提示有一半以上被重新读取时，缓存未命中才显示一行暗色提示；所有未命中都在 `/status` 里。
-- 其他工具的命令名也能用：`/models`、`/sessions`、`/continue`、`/branch`、`/checkpoint`、`/compress`、`/settings`、`/themes`、`/share`（导出 Markdown）、`/rc`、`/about`、`/?` 等。输入 `/redo`、`/cd`、`/todos` 等时，wick 会说明用什么代替。`/editor` 在 `$EDITOR` 中编写消息。
+- 其他工具的命令名也能用：`/models`、`/sessions`、`/continue`、`/branch`、`/checkpoint`、`/compress`、`/settings`、`/themes`、`/share`（导出 Markdown）、`/rc`、`/about`、`/?` 等。输入 `/cd`、`/todos` 等时，wick 会说明用什么代替。`/editor` 在 `$EDITOR` 中编写消息。
 
 ## 模型
 
@@ -198,7 +202,7 @@ wick --json -p "…"                            # 以 JSON 输出回答、token�
 
 `wick login` 保存的密钥在 `~/.config/wick/auth.json`，只有你能读。模型读不到这个文件，wick 的密钥也不会传给 shell 命令和 MCP 服务器。
 
-服务商返回费用或价格已知时，底栏会显示本次会话的花费；可以在 `[prices."provider/model"]` 里自己设置价格。每次回复还会在 wick 状态目录的 `spend.jsonl` 里记一行（时间、会话、模型、类别、token、美元或 null），启动时删除 90 天前的记录。底栏项 `today` 和状态栏 JSON 里的 `cost.today_usd` 从这里读取今天的合计，按本地时间零点计日（Windows 上按 UTC）。通过代理或 OpenRouter 使用的 Claude 模型会带上提示缓存标记。上下文大小由 wick 向服务器查询；不准确时可设置 `[models."provider/model"] context = 32768`。知道大小后，底栏显示剩余量 `ctx 34% left`，用量超过 80% 变黄，超过 90% 变红；到 80% 时 wick 会提示一次何时折叠旧的轮次。服务器不返回用量时，wick 按文本估算，并标上 `~`。
+服务商返回费用或价格已知时，底栏会显示本次会话的花费；可以在 `[prices."provider/model"]` 里自己设置价格。一轮超过 30 次请求或 $0.10 时，wick 每次会话用一行暗色文字说明一次原因：每一步都会重新发送整个上下文。`[limits] turn_requests = 40` 或 `turn_dollars = 0.5` 会在达到时停止这一轮，并说明触发了哪个限制。每次回复还会在 wick 状态目录的 `spend.jsonl` 里记一行（时间、会话、模型、类别、token、美元或 null），启动时删除 90 天前的记录。底栏项 `today` 和状态栏 JSON 里的 `cost.today_usd` 从这里读取今天的合计，按本地时间零点计日（Windows 上按 UTC）。通过代理或 OpenRouter 使用的 Claude 模型会带上提示缓存标记。上下文大小由 wick 向服务器查询；不准确时可设置 `[models."provider/model"] context = 32768`。知道大小后，底栏显示剩余量 `ctx 34% left`，用量超过 80% 变黄，超过 90% 变红；到 80% 时 wick 会提示一次何时折叠旧的轮次。服务器不返回用量时，wick 按文本估算，并标上 `~`。
 
 窗口标题为 `wick · 项目 · working`，等待回答问题时为 `! wick · 项目 · approval`。一轮超过 30 秒结束或出现问题时，如果窗口不在焦点上，wick 会发出带回答开头的桌面通知。方式由 `[interface] notify` 决定：`auto`（iTerm2、Ghostty、WezTerm、kitty 和 Windows Terminal 用 OSC 9，其他终端响铃）、`osc9`、`osc777`、`bel` 或 `off`。
 
@@ -311,7 +315,7 @@ wick 运行 Claude Code 格式的钩子，现有脚本无需修改：`SessionSta
 
 ## 权限
 
-任何可能改动项目的操作，wick 都会先询问，并在提问中显示 diff、新文件内容或完整命令。读取文件以及 `ls`、`git status`、`rg` 这类命令不需要确认。命令在操作系统沙箱中运行，只能写项目内的文件和已知的工具缓存，除 localhost 外无网络：macOS 用 Seatbelt，Linux 用 bubblewrap，Windows 暂无。提问会以边框对话框取代输入框，显示命令或 diff，以及一个列表：是；是，并在本次会话中不再询问（命令按 `npm run *`，修改按文件，抓取按域名）；同样的规则永久保存到本项目；切换到 auto-edit；否并说明原因。用方向键、数字或 `y a p n` 选择。项目授权写进你自己的配置，而不是仓库。长命令运行时会显示最后几行输出；`run_in_background` 可让开发服务器在后台运行；wick 退出、收到 SIGTERM 或失去终端时，会停止它以及它留下的进程。命令先收到 SIGTERM，有一秒清理时间，然后是 SIGKILL。`bash_output` 可以等待 `ready` 这样的行，不必轮询。模式、规则、沙箱和 `--no-ask` 见 [docs/permissions.md](docs/permissions.md)（英文）。
+任何可能改动项目的操作，wick 都会先询问，并在提问中显示 diff、新文件内容或完整命令。读取文件以及 `ls`、`git status`、`rg` 这类命令不需要确认。命令在操作系统沙箱中运行，只能写项目内的文件和已知的工具缓存，除 localhost 外无网络：macOS 用 Seatbelt，Linux 用 bubblewrap，Windows 暂无。提问会以边框对话框取代输入框，显示命令或 diff，以及一个列表：是；是，并在本次会话中不再询问（命令按 `npm run *`，修改按文件，抓取按域名）；同样的规则永久保存到本项目；切换到 auto-edit；否并说明原因。用方向键、数字或 `y a p n` 选择。项目授权写进你自己的配置，而不是仓库。长命令运行时会显示最后几行输出。wick 不会因为运行时间长而杀掉命令：`bash` 调用等待 120 秒（`[tools] bash_yield_secs`，或模型自己的 `wait`），然后返回目前的输出，命令作为 `/jobs` 条目继续运行，模型用 `bash_output` 读取；只有模型设置的 `timeout` 才会杀掉它。对 `~` 或 `/` 递归运行的 `grep`、`rg`、`find` 或 `du` 会收到提示，让模型换个更小的目录。`run_in_background` 可让开发服务器在后台运行；wick 退出、收到 SIGTERM 或失去终端时，会停止它以及它留下的进程。命令先收到 SIGTERM，有一秒清理时间，然后是 SIGKILL。`bash_output` 可以等待 `ready` 这样的行，不必轮询。模式、规则、沙箱和 `--no-ask` 见 [docs/permissions.md](docs/permissions.md)（英文）。
 
 这些判断所依据的列表（只读命令、在沙箱内可联网的命令、需要在沙箱外运行的程序）放在同一个数据文件 [`defaults.toml`](crates/agent/src/permissions/defaults.toml) 中。配置可以追加条目，`/permissions` 会列出每一项及其来源：
 
