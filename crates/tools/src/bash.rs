@@ -6,6 +6,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::Value;
 
+use crate::jobs::Captured;
 use crate::sandbox::{self, Confinement};
 use crate::{ToolContext, ToolOutput};
 
@@ -42,11 +43,12 @@ pub fn run(arguments: &Value, context: &ToolContext) -> ToolOutput {
         output.text.insert_str(0, &notice);
         return output;
     }
+    context.jobs.take_background_ask();
     let mut child = match shell(launch.command).current_dir(&cwd).spawn() {
         Ok(child) => child,
         Err(error) => return ToolOutput::error(format!("cannot start shell: {error}")),
     };
-    let output = Arc::new(Mutex::new(Vec::new()));
+    let output = Arc::new(Mutex::new(Captured::default()));
     let readers = [
         child
             .stdout
@@ -58,6 +60,9 @@ pub fn run(arguments: &Value, context: &ToolContext) -> ToolOutput {
             .map(|pipe| collect(pipe, Arc::clone(&output))),
     ];
     let ending = wait(&mut child, timeout, context, &output);
+    if matches!(ending, Ending::Backgrounded) {
+        return to_background(command, child, &output, context);
+    }
     let left_running = matches!(ending, Ending::Exited(_)) && stop_leftovers(&child);
     for reader in readers.into_iter().flatten() {
         let _ = reader.join();
@@ -65,7 +70,7 @@ pub fn run(arguments: &Value, context: &ToolContext) -> ToolOutput {
     context.report_progress("");
     let bytes = output
         .lock()
-        .map_or_else(|_| Vec::new(), |bytes| bytes.clone());
+        .map_or_else(|_| Vec::new(), |captured| captured.bytes.clone());
     let mut output = report(&String::from_utf8_lossy(&bytes), &ending, context);
     if left_running {
         output.text.push('\n');
@@ -98,6 +103,27 @@ enum Ending {
     Exited(Option<i32>),
     TimedOut(Duration),
     Cancelled,
+    /// The user moved it to the background; it still runs.
+    Backgrounded,
+}
+
+/// Ctrl+B: the command goes on as a job, and the model hears how to reach it.
+fn to_background(
+    command: &str,
+    child: Child,
+    output: &Mutex<Captured>,
+    context: &ToolContext,
+) -> ToolOutput {
+    context.report_progress("");
+    let log_directory = context.spill_dir.join("jobs");
+    match context.jobs.adopt(command, child, output, &log_directory) {
+        Ok(id) => ToolOutput::ok(format!(
+            "the user moved this command to the background; it still runs. bash_output \
+{{\"id\": \"{id}\"}} shows its output so far and what comes next, bash_kill stops it\n\
+moved to background as {id}"
+        )),
+        Err(error) => ToolOutput::error(error),
+    }
 }
 
 fn shell(mut shell: Command) -> Command {
@@ -113,7 +139,7 @@ fn shell(mut shell: Command) -> Command {
 
 fn collect(
     mut pipe: impl Read + Send + 'static,
-    output: Arc<Mutex<Vec<u8>>>,
+    output: Arc<Mutex<Captured>>,
 ) -> std::thread::JoinHandle<()> {
     std::thread::spawn(move || {
         let mut buffer = [0u8; 8192];
@@ -122,7 +148,7 @@ fn collect(
                 break;
             }
             if let Ok(mut output) = output.lock() {
-                output.extend_from_slice(&buffer[..read]);
+                output.push(&buffer[..read]);
             }
         }
     })
@@ -132,7 +158,7 @@ fn wait(
     child: &mut Child,
     timeout: Duration,
     context: &ToolContext,
-    output: &Mutex<Vec<u8>>,
+    output: &Mutex<Captured>,
 ) -> Ending {
     let started = Instant::now();
     let mut shown = Instant::now();
@@ -142,9 +168,12 @@ fn wait(
         }
         if shown.elapsed() >= LIVE_EVERY {
             shown = Instant::now();
-            if let Ok(bytes) = output.lock() {
-                context.report_progress(&live_tail(&bytes));
+            if let Ok(captured) = output.lock() {
+                context.report_progress(&live_tail(&captured.bytes));
             }
+        }
+        if context.jobs.take_background_ask() {
+            return Ending::Backgrounded;
         }
         let ending = if context.cancel.load(Ordering::Relaxed) {
             Ending::Cancelled
@@ -230,6 +259,7 @@ fn report(output: &str, ending: &Ending, context: &ToolContext) -> ToolOutput {
             true,
         ),
         Ending::Cancelled => ("cancelled by the user".to_owned(), true),
+        Ending::Backgrounded => ("moved to the background".to_owned(), false),
     };
     if !text.is_empty() && !text.ends_with('\n') {
         text.push('\n');
@@ -291,6 +321,33 @@ mod tests {
             "{}",
             output.text
         );
+    }
+
+    #[test]
+    fn ctrl_b_moves_a_running_command_to_a_job_that_keeps_its_output() {
+        let directory = tempfile::tempdir().unwrap();
+        let context = Arc::new(test_context(directory.path()));
+        let asking = Arc::clone(&context);
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(400));
+            asking.jobs.ask_background();
+        });
+        let started = Instant::now();
+        let output = run(
+            &json!({"command": "echo first; sleep 0.6; echo second; sleep 30"}),
+            &context,
+        );
+        assert!(started.elapsed() < Duration::from_secs(5));
+        assert!(
+            output.text.contains("background as job1"),
+            "{}",
+            output.text
+        );
+        std::thread::sleep(Duration::from_millis(900));
+        let seen = context.jobs.output("job1").unwrap();
+        assert!(seen.contains("first") && seen.contains("second"), "{seen}");
+        assert!(seen.contains("job1 running"), "{seen}");
+        context.jobs.kill_all();
     }
 
     #[test]

@@ -4,11 +4,11 @@
 
 use std::fmt::Write as _;
 use std::fs::File;
-use std::io::{Read, Seek, SeekFrom};
+use std::io::{Read, Seek, SeekFrom, Write as _};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Instant;
 
 use serde_json::Value;
@@ -33,8 +33,29 @@ pub struct JobView {
 
 #[derive(Default)]
 pub struct Jobs {
-    jobs: Mutex<Vec<Job>>,
+    entries: Mutex<Vec<Job>>,
     started: AtomicUsize,
+    /// The user asked to move the running command to the background.
+    background_asked: AtomicBool,
+}
+
+/// What a running command printed: kept in memory until it moves to the background, then
+/// written to its job's log.
+#[derive(Default)]
+pub(crate) struct Captured {
+    pub bytes: Vec<u8>,
+    file: Option<File>,
+}
+
+impl Captured {
+    pub fn push(&mut self, data: &[u8]) {
+        match &mut self.file {
+            Some(file) => {
+                let _ = file.write_all(data);
+            }
+            None => self.bytes.extend_from_slice(data),
+        }
+    }
 }
 
 struct Job {
@@ -77,11 +98,7 @@ impl Jobs {
         mut shell: Command,
         log_directory: &Path,
     ) -> Result<String, String> {
-        let number = self.started.fetch_add(1, Ordering::Relaxed) + 1;
-        let id = format!("job{number}");
-        std::fs::create_dir_all(log_directory)
-            .map_err(|error| format!("cannot create {}: {error}", log_directory.display()))?;
-        let log = log_directory.join(format!("{id}-{}.log", std::process::id()));
+        let (id, log) = self.next_log(log_directory)?;
         let file = File::create(&log)
             .map_err(|error| format!("cannot create {}: {error}", log.display()))?;
         let errors = file.try_clone().map_err(|error| error.to_string())?;
@@ -95,9 +112,65 @@ impl Jobs {
         let child = shell
             .spawn()
             .map_err(|error| format!("cannot start shell: {error}"))?;
-        if let Ok(mut jobs) = self.jobs.lock() {
+        self.keep(&id, command, child, log);
+        Ok(id)
+    }
+
+    /// Ctrl+B: the command that runs now goes on as a job instead of holding the turn.
+    pub fn ask_background(&self) {
+        self.background_asked.store(true, Ordering::Relaxed);
+    }
+
+    /// True once after `ask_background`.
+    pub(crate) fn take_background_ask(&self) -> bool {
+        self.background_asked.swap(false, Ordering::Relaxed)
+    }
+
+    /// Takes over a command that already runs: what it printed goes to the job's log, and
+    /// so does everything it prints from now on.
+    pub(crate) fn adopt(
+        &self,
+        command: &str,
+        mut child: Child,
+        captured: &Mutex<Captured>,
+        log_directory: &Path,
+    ) -> Result<String, String> {
+        let opened = self.next_log(log_directory).and_then(|(id, log)| {
+            let mut file = File::create(&log)
+                .map_err(|error| format!("cannot create {}: {error}", log.display()))?;
+            let mut captured = captured
+                .lock()
+                .map_err(|_| "the command's output is broken".to_owned())?;
+            file.write_all(&captured.bytes)
+                .map_err(|error| format!("cannot write {}: {error}", log.display()))?;
+            captured.file = Some(file);
+            Ok((id, log))
+        });
+        match opened {
+            Ok((id, log)) => {
+                self.keep(&id, command, child, log);
+                Ok(id)
+            }
+            Err(error) => {
+                crate::kill_group(&mut child);
+                Err(error)
+            }
+        }
+    }
+
+    fn next_log(&self, log_directory: &Path) -> Result<(String, PathBuf), String> {
+        let number = self.started.fetch_add(1, Ordering::Relaxed) + 1;
+        let id = format!("job{number}");
+        std::fs::create_dir_all(log_directory)
+            .map_err(|error| format!("cannot create {}: {error}", log_directory.display()))?;
+        let log = log_directory.join(format!("{id}-{}.log", std::process::id()));
+        Ok((id, log))
+    }
+
+    fn keep(&self, id: &str, command: &str, child: Child, log: PathBuf) {
+        if let Ok(mut jobs) = self.entries.lock() {
             jobs.push(Job {
-                id: id.clone(),
+                id: id.to_owned(),
                 command: command.to_owned(),
                 child,
                 log,
@@ -106,7 +179,6 @@ impl Jobs {
                 ending: None,
             });
         }
-        Ok(id)
     }
 
     /// The output since the last call and the job's state.
@@ -142,14 +214,14 @@ impl Jobs {
 
     /// Stops every job still running; wick calls it on the way out.
     pub fn kill_all(&self) {
-        if let Ok(mut jobs) = self.jobs.lock() {
+        if let Ok(mut jobs) = self.entries.lock() {
             jobs.iter_mut().for_each(Job::stop);
         }
     }
 
     /// Every job, oldest first, with the last line it printed.
     pub fn list(&self) -> Vec<JobView> {
-        let Ok(mut jobs) = self.jobs.lock() else {
+        let Ok(mut jobs) = self.entries.lock() else {
             return Vec::new();
         };
         jobs.iter_mut()
@@ -165,7 +237,7 @@ impl Jobs {
 
     /// How many jobs still run.
     pub fn running(&self) -> usize {
-        self.jobs.lock().map_or(0, |mut jobs| {
+        self.entries.lock().map_or(0, |mut jobs| {
             jobs.iter_mut()
                 .map(Job::state)
                 .filter(|state| state == "running")
@@ -180,7 +252,7 @@ impl Jobs {
 
     /// One line per job for `/status`.
     pub fn status_lines(&self) -> Vec<String> {
-        let Ok(mut jobs) = self.jobs.lock() else {
+        let Ok(mut jobs) = self.entries.lock() else {
             return Vec::new();
         };
         jobs.iter_mut()
@@ -198,7 +270,7 @@ impl Jobs {
         action: impl FnOnce(&mut Job) -> String,
     ) -> Result<String, String> {
         let mut jobs = self
-            .jobs
+            .entries
             .lock()
             .map_err(|_| "the job list is broken".to_owned())?;
         let known: Vec<String> = jobs.iter().map(|job| job.id.clone()).collect();
