@@ -68,16 +68,9 @@ pub fn call_line(name: &str, summary: &str) -> String {
 /// `running cargo test`, `editing src/main.rs`: a tool call as what the agent does now.
 pub fn phase(name: &str, summary: &str) -> String {
     let what = cut(summary, PHASE_CHARS);
-    let doing = match name {
-        "bash" => format!("running {what}"),
-        "edit" => format!("editing {what}"),
-        "write" => format!("writing {what}"),
-        "read" | "ls" => format!("reading {what}"),
-        "grep" | "glob" => format!("searching {what}"),
-        "web_fetch" => format!("fetching {what}"),
-        "web_search" => format!("searching the web for {what}"),
-        "agent" => format!("a subagent works on {what}"),
-        _ => format!("running {name} {what}"),
+    let doing = match crate::render::tool_verb(name) {
+        Some(verb) => format!("{verb} {what}"),
+        None => format!("running {name} {what}"),
     };
     doing.trim_end().to_owned()
 }

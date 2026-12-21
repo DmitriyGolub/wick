@@ -199,16 +199,16 @@ fn push_line(entry: &mut Entry, line: String) {
 
 /// A call as a short line of what the agent does: `Reading src/main.rs`.
 pub fn doing(name: &str, summary: &str) -> String {
-    let verb = match name {
-        "read" => "Reading",
-        "bash" => "Running",
-        "grep" => "Searching for",
-        "glob" => "Finding",
-        "edit" => "Editing",
-        "write" => "Writing",
-        "web_fetch" => "Fetching",
-        "web_search" => "Searching the web for",
-        _ => return format!("{name} {summary}").trim().to_owned(),
+    let Some(verb) = render::tool_verb(name) else {
+        return format!("{name} {summary}").trim().to_owned();
     };
-    format!("{verb} {summary}").trim().to_owned()
+    let mut letters = verb.chars();
+    let capital: String = letters
+        .next()
+        .into_iter()
+        .flat_map(char::to_uppercase)
+        .collect();
+    format!("{capital}{} {summary}", letters.as_str())
+        .trim()
+        .to_owned()
 }

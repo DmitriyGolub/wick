@@ -253,6 +253,23 @@ pub fn turn_failure(end: &TurnEnd, hint: impl Fn(&str) -> String) -> Option<Stri
     }
 }
 
+/// What a call does, as the words before its target: `running`, `searching the web for`.
+pub fn tool_verb(name: &str) -> Option<&'static str> {
+    let verb = match name {
+        "read" => "reading",
+        "bash" => "running",
+        "grep" => "searching for",
+        "glob" => "finding",
+        "edit" => "editing",
+        "write" => "writing",
+        "web_fetch" => "fetching",
+        "web_search" => "searching the web for",
+        "agent" => "a subagent works on",
+        _ => return None,
+    };
+    Some(verb)
+}
+
 pub fn thousands(count: u64) -> String {
     match count {
         0..1000 => count.to_string(),
