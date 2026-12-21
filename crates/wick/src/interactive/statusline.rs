@@ -182,10 +182,7 @@ fn toggle(interface: &mut Interface, item: &str) {
     interface.editor.insert("/statusline ");
     interface.completion.closed_at = None;
     open_list(interface);
-    interface.completion.index = ITEMS
-        .iter()
-        .position(|(name, _)| *name == item)
-        .unwrap_or(0);
+    interface.completion.reopened_at = ITEMS.iter().position(|(name, _)| *name == item);
 }
 
 fn set_items<'text>(interface: &mut Interface, wanted: impl Iterator<Item = &'text str>) {

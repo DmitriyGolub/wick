@@ -205,7 +205,7 @@ fn reopen(interface: &mut Interface, typed: &str, opener: fn(&mut Interface), in
     interface.editor.insert(typed);
     interface.completion.closed_at = None;
     opener(interface);
-    interface.completion.index = index;
+    interface.completion.reopened_at = Some(index);
 }
 
 /// The answer mark, a note, a warning and a diff, in the colors of theme `name`.

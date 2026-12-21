@@ -151,6 +151,8 @@ pub struct Completion {
     pub arguments: Option<Arguments>,
     /// `?` on an empty input shows the keys in the list's place until the next key.
     pub keys_shown: bool,
+    /// A command put its list back in the input after a pick; the next pick starts here.
+    pub reopened_at: Option<usize>,
 }
 
 /// The values one command takes; empty while they are still being asked for.
