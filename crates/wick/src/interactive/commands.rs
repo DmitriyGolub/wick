@@ -98,9 +98,12 @@ pub const COMMANDS: &[Command] = &[
     ),
     on_session(
         "/plan",
-        "",
-        "plan without changing anything; again to go back",
-        |interface, _| interface.toggle_plan(),
+        "[TASK]",
+        "plan without changing anything; with a task, plan it; alone again to go back",
+        |interface, arguments| match arguments.rest {
+            Some(task) => interface.plan_task(task),
+            None => interface.toggle_plan(),
+        },
     ),
     on_session(
         "/mode",

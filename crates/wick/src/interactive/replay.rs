@@ -1,5 +1,8 @@
 //! The conversation as it stands, shown again: after `/resume`, `-c` and `-r`.
 
+/// Commands that, given nothing, open a list under the input instead of doing something.
+const OPENS_A_LIST: &[&str] = &["/model", "/resume", "/mode", "/effort"];
+
 use wick_agent::summary_in;
 use wick_agent::turn::compact::{CONTINUE, SUMMARY_HEADER};
 use wick_agent::turn::fold::FOLD_HEADER;
@@ -122,6 +125,18 @@ impl Interface {
         self.session = Some(session);
         self.turn.started = None;
         self.turn.compacting = false;
+    }
+
+    /// A command on one dim line, without the band a request gets; a bare command that opens
+    /// a list is shown once something is picked from it.
+    pub(super) fn echo_command(&mut self, command: &str) {
+        if OPENS_A_LIST.contains(&command.trim()) {
+            return;
+        }
+        let width = screen::terminal_width().saturating_sub(1);
+        let flat = command.replace('\n', " ↵ ");
+        let line = screen::fit(&format!("› {flat}"), width);
+        self.finished.push(self.painter.paint(Color::Dim, &line));
     }
 
     /// The prompt on a shaded band, so each request stands out in the scrollback.

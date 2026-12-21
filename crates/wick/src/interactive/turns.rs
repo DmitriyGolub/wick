@@ -36,12 +36,13 @@ impl Interface {
 
     pub(super) fn start(&mut self, prompt: &str) {
         self.hints.plan_offer = false;
-        self.echo_prompt(prompt);
-        self.stream.previous = Some(Block::Prompt);
         if prompt.starts_with('/') {
+            self.echo_command(prompt);
             commands::run(self, prompt);
             return;
         }
+        self.echo_prompt(prompt);
+        self.stream.previous = Some(Block::Prompt);
         if let Some(command) = prompt.strip_prefix('!') {
             self.shell(command.trim());
             return;

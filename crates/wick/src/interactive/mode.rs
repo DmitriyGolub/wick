@@ -22,6 +22,14 @@ impl Interface {
         self.set_mode(if next.is_empty() { "ask".into() } else { next });
     }
 
+    /// `/plan TASK`: plan mode, staying in it when already there, and the task sent.
+    pub(super) fn plan_task(&mut self, task: &str) {
+        if self.modes.current != "plan" {
+            self.toggle_plan();
+        }
+        self.send(task, None);
+    }
+
     /// `/mode` shows the mode, `/mode NAME` switches to it.
     pub(super) fn mode_command(&mut self, wanted: Option<&str>) {
         let Some(wanted) = wanted else {
