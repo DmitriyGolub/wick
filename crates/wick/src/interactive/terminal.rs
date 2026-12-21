@@ -186,7 +186,7 @@ pub fn set_clipboard(encoded: &str) {
     write_now(&format!("\x1b]52;c;{encoded}\x07"));
 }
 
-fn write_now(text: &str) {
+pub fn write_now(text: &str) {
     use std::io::Write as _;
     let mut stdout = std::io::stdout();
     let _ = stdout.write_all(text.as_bytes());

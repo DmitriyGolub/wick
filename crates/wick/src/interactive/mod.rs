@@ -34,6 +34,7 @@ mod phone;
 mod plan_view;
 mod pr_comments;
 mod preview;
+mod program_status;
 mod release;
 mod remote;
 mod replay;
@@ -289,6 +290,7 @@ impl Interface {
                 self.handle(message);
             }
             self.send_queued();
+            program_status::report(self);
             self.redraw();
         }
     }
