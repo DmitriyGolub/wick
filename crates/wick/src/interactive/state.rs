@@ -204,6 +204,8 @@ pub struct Hints {
     /// The prompt `/undo` put back in the input; a line says so while the input still holds it
     /// untouched, and `/` typed then starts a command in its place.
     pub undone_prompt: Option<String>,
+    /// Ctrl+T shows the whole todo list above the input.
+    pub todos_shown: bool,
     /// An `agent` call runs: its line is shown and the calls it makes go under it.
     pub subagent: bool,
     /// The model answered in plan mode: Enter on an empty input carries the plan out.

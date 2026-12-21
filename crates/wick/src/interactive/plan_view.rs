@@ -1,5 +1,5 @@
-//! The model's plan as a todo list: one row above the input while a turn runs, the whole list
-//! on Ctrl+T. Both keep a fixed indent and fit the terminal's width, so nothing below moves.
+//! The model's todo list: one row above the input while a turn runs, the whole list while
+//! Ctrl+T shows it. Both keep a fixed indent and fit the terminal's width, so nothing below moves.
 
 use unicode_width::UnicodeWidthChar;
 use wick_tools::{PlanItem, PlanStatus, plan_current};
@@ -62,7 +62,7 @@ fn done_count(items: &[PlanItem]) -> usize {
 
 /// `  Todos 1/3 ⎿ ◼ run the tests`, one row cut to the width, while a turn runs and a step is
 /// left.
-pub fn row(interface: &Interface) -> Option<String> {
+fn row(interface: &Interface) -> Option<String> {
     interface.turn.started?;
     row_for(
         interface.painter,
@@ -86,17 +86,24 @@ fn row_for(painter: Painter, items: &[PlanItem], width: usize) -> Option<String>
     Some(head + &styled(painter, current.status, &text))
 }
 
-/// Ctrl+T: every step under a `Todos` heading, long ones wrapped under their own start.
-pub fn print(interface: &mut Interface) {
-    let items = items(interface);
-    if items.is_empty() {
-        interface.say("no plan yet; the model makes one for tasks of several steps");
+/// Ctrl+T: the whole list above the input in place of its one row, until the next Ctrl+T.
+pub fn toggle(interface: &mut Interface) {
+    if items(interface).is_empty() {
+        interface.hints.todos_shown = false;
+        interface.say("no todos yet; the model makes the list for tasks of several steps");
         return;
     }
-    let width = super::screen::terminal_width().saturating_sub(1);
-    let lines = list_lines(interface.painter, &items, width);
-    interface.finished.extend(lines);
-    interface.finished.push(String::new());
+    interface.hints.todos_shown = !interface.hints.todos_shown;
+}
+
+/// What goes above the input: every step after Ctrl+T, else the one row during a turn.
+pub fn live_lines(interface: &Interface) -> Vec<String> {
+    let items = items(interface);
+    if interface.hints.todos_shown && !items.is_empty() {
+        let width = super::screen::terminal_width().saturating_sub(1);
+        return list_lines(interface.painter, &items, width);
+    }
+    row(interface).into_iter().collect()
 }
 
 fn list_lines(painter: Painter, items: &[PlanItem], width: usize) -> Vec<String> {

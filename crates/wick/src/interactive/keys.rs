@@ -201,7 +201,7 @@ fn command(interface: &mut Interface, key: &KeyEvent, pending: Option<Pending>) 
         KeyCode::Char('g') if control => super::external::edit_in_editor(interface),
         KeyCode::Char('x') if control => interface.pending = Some(Pending::ControlX),
         KeyCode::Char('l') if control => interface.screen.clear(),
-        KeyCode::Char('t') if control => super::plan_view::print(interface),
+        KeyCode::Char('t') if control => super::plan_view::toggle(interface),
         KeyCode::Char('v') if control => interface.paste_image(),
         _ => return false,
     }

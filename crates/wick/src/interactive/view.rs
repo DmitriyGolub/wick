@@ -94,7 +94,7 @@ fn activity_lines(interface: &Interface) -> Vec<String> {
     if let Some(status) = status_line(interface) {
         lines.extend(status.split('\n').map(str::to_owned));
     }
-    lines.extend(super::plan_view::row(interface));
+    lines.extend(super::plan_view::live_lines(interface));
     lines.extend(super::workflows::live_lines(interface));
     lines.extend(queued_lines(interface));
     lines.extend(interface.plan_offer_lines());

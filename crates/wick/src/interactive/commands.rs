@@ -12,7 +12,7 @@ pub const KEYS: [&str; 8] = [
     "Ctrl+G or Ctrl+X Ctrl+E opens $EDITOR · Ctrl+K Ctrl+Y cut and paste · Ctrl+Z suspends",
     "/ commands · @ files · !command shell · Ctrl+V or a pasted picture path adds an image",
     "Ctrl+O the whole transcript in $PAGER · Alt+T thoughts whole or one line · Esc Esc rewinds",
-    "Ctrl+T shows the model's plan · # text on its own line adds it to AGENTS.md",
+    "Ctrl+T shows or hides the todo list · # text on its own line adds it to AGENTS.md",
     "↓ on an empty input selects an agent · Ctrl+X Ctrl+K stops all agents · Ctrl+B backgrounds a command",
 ];
 

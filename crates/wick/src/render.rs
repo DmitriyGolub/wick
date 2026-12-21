@@ -23,6 +23,7 @@ pub fn stem(painter: Painter, text: &str) -> String {
 }
 
 pub fn tool_line(painter: Painter, name: &str, summary: &str) -> String {
+    let name = if name == "plan" { "todos" } else { name };
     let name = painter.paint(Color::Moss, &format!("{name:<5}"));
     stem(painter, &format!("{name} {summary}"))
 }

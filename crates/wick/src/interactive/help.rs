@@ -12,7 +12,7 @@ const HABITS: &[(&str, &str)] = &[
     ),
     (
         "/todos",
-        "Ctrl+T shows the model's plan; the row above the input follows it",
+        "Ctrl+T shows or hides the todo list; the row above the input follows it",
     ),
     (
         "/thinking",
