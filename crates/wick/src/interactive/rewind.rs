@@ -92,7 +92,7 @@ fn row_hint(when: Option<String>, prompt: &str, files: Option<usize>) -> String 
     let prompt = crate::text::first_line(&prompt.replace('\n', " "), PROMPT_WIDTH);
     let files = match files {
         Some(0) => Some("no files".to_owned()),
-        Some(count) => Some(undo::files(count)),
+        Some(count) => Some(crate::text::counted(count, "file")),
         None => None,
     };
     when.into_iter()
@@ -190,7 +190,7 @@ fn code_only(interface: &mut Interface, turns: usize) {
     session.save_checkpoints();
     interface.say(&format!(
         "{} restored · the conversation stays",
-        undo::files(plan.files.len())
+        crate::text::counted(plan.files.len(), "file")
     ));
     interface.finished.push(String::new());
 }

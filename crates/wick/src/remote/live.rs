@@ -117,10 +117,10 @@ impl Live {
     pub fn summary(&self, problem: Option<&str>) -> String {
         let mut parts = vec![match problem {
             Some(problem) => format!("✗ {problem}"),
-            None => format!("✓ {}", steps(self.steps.len())),
+            None => format!("✓ {}", crate::text::counted(self.steps.len(), "step")),
         }];
         if problem.is_some() && !self.steps.is_empty() {
-            parts.push(steps(self.steps.len()));
+            parts.push(crate::text::counted(self.steps.len(), "step"));
         }
         let failures = self.failures();
         if failures > 0 {
@@ -133,14 +133,6 @@ impl Live {
 
     pub fn elapsed(&self) -> Duration {
         self.started.elapsed()
-    }
-}
-
-fn steps(count: usize) -> String {
-    if count == 1 {
-        "1 step".to_owned()
-    } else {
-        format!("{count} steps")
     }
 }
 

@@ -142,19 +142,11 @@ fn merged(steps: &[Step]) -> Vec<String> {
         .collect()
 }
 
-fn calls(count: usize) -> String {
-    if count == 1 {
-        "1 call".to_owned()
-    } else {
-        format!("{count} calls")
-    }
-}
-
 /// `3 calls · 1 failed`; one call is not counted, since its rows may be several.
 fn counted(count: usize, failed: usize) -> String {
     let mut parts = Vec::new();
     if count > 1 {
-        parts.push(calls(count));
+        parts.push(crate::text::counted(count, "call"));
     }
     if failed > 0 {
         parts.push(format!("{failed} failed"));
@@ -195,7 +187,10 @@ pub fn live_line(painter: Painter, exploring: &Exploring, now: Option<&Step>) ->
     format!(
         "{} {doing} {}",
         painter.paint(Color::Moss, "exploring"),
-        painter.paint(Color::Dim, &format!("· {}", calls(count)))
+        painter.paint(
+            Color::Dim,
+            &format!("· {}", crate::text::counted(count, "call"))
+        )
     )
 }
 

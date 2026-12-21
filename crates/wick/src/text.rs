@@ -129,6 +129,15 @@ pub fn visible_text(line: &str) -> String {
     text
 }
 
+/// `1 file`, `3 files`: a count and its noun, plural when it is not one.
+pub fn counted(count: usize, noun: &str) -> String {
+    if count == 1 {
+        format!("1 {noun}")
+    } else {
+        format!("{count} {noun}s")
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -163,6 +172,12 @@ mod tests {
         let usage = wrapped("model    fake · 15.0k in · 80 out · 1 local · free", 30);
         assert_eq!(usage[0], "model    fake · 15.0k in · 80");
         assert!(usage[1..].iter().all(|row| row.starts_with("         ")));
+    }
+
+    #[test]
+    fn counts_in_the_singular_and_the_plural() {
+        assert_eq!(counted(1, "file"), "1 file");
+        assert_eq!(counted(3, "call"), "3 calls");
     }
 
     #[test]

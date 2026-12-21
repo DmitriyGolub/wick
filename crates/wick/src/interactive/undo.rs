@@ -66,7 +66,7 @@ pub fn describe(interface: &mut Interface, turns: usize, verb: &str) -> Option<b
     if large > 0 {
         interface.say(&format!(
             "{} over 5 MB not saved, left as they are",
-            files(large)
+            crate::text::counted(large, "file")
         ));
     }
     for (status, path) in &plan.files {
@@ -152,7 +152,7 @@ pub fn take_back(interface: &mut Interface, turns: usize) {
     rewind_conversation(interface, plan.keep);
     interface.say(&format!(
         "undone · {} restored · /redo puts it back",
-        files(plan.files.len())
+        crate::text::counted(plan.files.len(), "file")
     ));
     interface.finished.push(String::new());
 }
@@ -190,7 +190,10 @@ pub fn redo(interface: &mut Interface) {
         interface.editor.clear();
         interface.hints.undone_prompt = false;
     }
-    interface.say(&format!("redone · {} back", files(restored.len())));
+    interface.say(&format!(
+        "redone · {} back",
+        crate::text::counted(restored.len(), "file")
+    ));
     interface.finished.push(String::new());
 }
 
@@ -209,13 +212,5 @@ pub fn rewind_conversation(interface: &mut Interface, keep: usize) {
         interface.editor.clear();
         interface.editor.insert(&prompt);
         interface.hints.undone_prompt = true;
-    }
-}
-
-pub fn files(count: usize) -> String {
-    if count == 1 {
-        "1 file".to_owned()
-    } else {
-        format!("{count} files")
     }
 }

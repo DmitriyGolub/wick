@@ -97,8 +97,8 @@ fn summary(workflow: &Workflow) -> String {
             let steps: usize = stages.iter().map(|stage| stage.steps.len()).sum();
             format!(
                 "{} · {}",
-                counted(stages.len(), "stage"),
-                counted(steps, "step")
+                crate::text::counted(stages.len(), "stage"),
+                crate::text::counted(steps, "step")
             )
         }
         Body::Script(_) => "Claude Code script".to_owned(),
@@ -107,14 +107,6 @@ fn summary(workflow: &Workflow) -> String {
         shape
     } else {
         format!("{} · {shape}", workflow.description)
-    }
-}
-
-fn counted(count: usize, noun: &str) -> String {
-    if count == 1 {
-        format!("1 {noun}")
-    } else {
-        format!("{count} {noun}s")
     }
 }
 
