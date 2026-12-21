@@ -102,6 +102,12 @@ fn prepare(agent: &mut Agent, host: &mut dyn Host, call: &PendingCall) -> Result
     {
         arguments["unsandboxed"] = Value::Bool(true);
     }
+    if call.name == "browser" {
+        crate::permissions::without_private_fields(&mut arguments);
+    }
+    if let Some(described) = host.describe_call(&call.name, &arguments) {
+        arguments = described;
+    }
     let summary = summary_in(&call.name, &arguments, &agent.root);
     if let Some(mode) = host.requested_mode() {
         agent.permissions.mode = mode;

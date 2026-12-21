@@ -1,6 +1,7 @@
 //! Tools the model can call.
 
 mod bash;
+pub mod browser;
 mod context;
 mod edit;
 mod files;
@@ -97,6 +98,7 @@ pub fn run(name: &str, arguments: &serde_json::Value, context: &ToolContext) -> 
         video::NAME => video::run(arguments, context),
         "web_fetch" => web::run_fetch(arguments, context),
         "web_search" => web::run_search(arguments, context),
+        browser::NAME => browser::run(arguments, context),
         other => ToolOutput::error(format!(
             "unknown tool {other}; available: read, write, edit, bash, grep, glob, skill, \
              web_fetch, web_search"

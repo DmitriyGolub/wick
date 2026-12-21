@@ -124,6 +124,16 @@ impl Web {
 }
 
 pub use fetch::run as run_fetch;
+
+/// A page's HTML as the markdown `web_fetch` returns, for the browser's `read`.
+pub(crate) fn markdown_of(html: &str, url: &str) -> String {
+    let document = markdown::convert(html, url);
+    if document.title.is_empty() {
+        document.markdown
+    } else {
+        format!("# {}\n\n{}", document.title, document.markdown)
+    }
+}
 pub use search::run as run_search;
 
 /// Turns a response into text the model can read, or says why it cannot.

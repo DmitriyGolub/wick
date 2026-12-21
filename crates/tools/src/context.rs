@@ -74,6 +74,8 @@ pub struct ToolContext {
     pub blobs: Option<PathBuf>,
     /// Web settings, the HTTP agents and the page cache, shared with subagents.
     pub web: Arc<Web>,
+    /// The browser the `browser` tool drives, shared with subagents.
+    pub browser: Arc<crate::browser::Browser>,
     /// Commands started with `run_in_background`.
     pub jobs: Arc<crate::jobs::Jobs>,
     /// The steps the model listed with `plan`, for the interface to show.
@@ -96,6 +98,7 @@ impl ToolContext {
             progress: Arc::default(),
             blobs: None,
             web: Arc::new(Web::default()),
+            browser: Arc::default(),
             jobs: Arc::default(),
             plan: Arc::default(),
             reads: Arc::default(),
@@ -137,6 +140,15 @@ impl ToolContext {
     #[must_use]
     pub fn with_web(mut self, web: Arc<Web>) -> Self {
         self.web = web;
+        self
+    }
+
+    /// The browser, also listed with the background jobs while it runs.
+    #[must_use]
+    pub fn with_browser(mut self, browser: Arc<crate::browser::Browser>) -> Self {
+        self.jobs
+            .add_resource(Arc::clone(&browser) as Arc<dyn crate::jobs::Resource>);
+        self.browser = browser;
         self
     }
 

@@ -1,5 +1,6 @@
 //! Rules `tool(pattern)` with allow, ask and deny lists plus a mode.
 
+mod browser;
 mod command;
 mod directories;
 mod glob;
@@ -14,6 +15,7 @@ use std::path::Path;
 
 use serde_json::Value;
 
+pub use browser::without_private_fields;
 pub(crate) use command::is_secret_path;
 pub use command::shell_words;
 use command::{is_read_only, split_command};
@@ -207,6 +209,9 @@ impl Permissions {
             && self.mode != Mode::Yolo
         {
             return Decision::Ask;
+        }
+        if tool == browser::NAME {
+            return self.decide_browser(arguments, &target);
         }
         if tool == "bash" {
             let decision = self.decide_command(&target);

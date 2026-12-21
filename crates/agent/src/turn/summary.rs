@@ -2,6 +2,8 @@
 
 use serde_json::Value;
 
+mod browser;
+
 /// How much of an MCP call's arguments the one-line summary shows.
 const SUMMARY_CHARS: usize = 120;
 
@@ -49,6 +51,9 @@ pub fn summary(tool: &str, arguments: &Value) -> String {
     }
     if tool == "plan" {
         return plan_summary(arguments);
+    }
+    if tool == "browser" {
+        return browser::summary(arguments);
     }
     if matches!(tool, "grep" | "glob") {
         return searched(arguments);

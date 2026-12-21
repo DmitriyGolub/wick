@@ -98,6 +98,7 @@ pub(super) fn target(tool: &str, arguments: &Value, root: &Path) -> String {
         _ if mcp::is_mcp(tool) => return mcp::target(arguments),
         "web_fetch" => return url_host(arguments["url"].as_str().unwrap_or_default()),
         "web_search" => return arguments["query"].as_str().unwrap_or_default().to_owned(),
+        super::browser::NAME => return super::browser::domain(arguments),
         _ => "path",
     };
     let raw = arguments[key].as_str().unwrap_or(".");
@@ -139,6 +140,10 @@ pub(super) fn always_pattern(tool: &str, arguments: &Value, root: &Path) -> Opti
         "web_fetch" => {
             let host = url_host(arguments["url"].as_str().unwrap_or_default());
             Some(format!("domain:{host}"))
+        }
+        super::browser::NAME => {
+            let domain = super::browser::domain(arguments);
+            (!domain.is_empty()).then(|| format!("domain:{domain}"))
         }
         "edit" | "write" => Some(target(tool, arguments, root)),
         "bash" => Some(format!(

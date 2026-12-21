@@ -62,6 +62,12 @@ pub trait Host {
     /// A tool ran through `reader`; a host that shows tool results shows this one here.
     fn show_result(&mut self, _name: &str, _summary: &str, _reply: &ToolReply) {}
 
+    /// The call with what only the tools can know added, such as the site a browser click goes
+    /// to; the permission check, the question and the call's line see it. `None` keeps it.
+    fn describe_call(&mut self, _name: &str, _arguments: &Value) -> Option<Value> {
+        None
+    }
+
     /// A mode the user switched to while the turn runs; it applies from the next call on.
     fn requested_mode(&mut self) -> Option<crate::permissions::Mode> {
         None

@@ -33,9 +33,18 @@ pub struct JobView {
     pub last_line: String,
 }
 
+/// Something long-lived the session runs besides commands, such as the browser: listed with the
+/// jobs while it runs, and stopped with them.
+pub trait Resource: Send + Sync {
+    fn view(&self) -> Option<JobView>;
+    fn stop(&self) -> String;
+    fn tail(&self) -> String;
+}
+
 #[derive(Default)]
 pub struct Jobs {
     entries: Mutex<Vec<Job>>,
+    resources: Mutex<Vec<std::sync::Arc<dyn Resource>>>,
     started: AtomicUsize,
     /// The user asked to move the running command to the background.
     background_asked: AtomicBool,
@@ -208,7 +217,36 @@ impl Jobs {
         })
     }
 
+    pub fn add_resource(&self, resource: std::sync::Arc<dyn Resource>) {
+        if let Ok(mut resources) = self.resources.lock() {
+            resources.push(resource);
+        }
+    }
+
+    fn resource(&self, id: &str) -> Option<std::sync::Arc<dyn Resource>> {
+        let resources = self.resources.lock().ok()?;
+        resources
+            .iter()
+            .find(|resource| resource.view().is_some_and(|view| view.id == id))
+            .cloned()
+    }
+
+    fn resource_views(&self) -> Vec<JobView> {
+        self.resources.lock().map_or_else(
+            |_| Vec::new(),
+            |resources| {
+                resources
+                    .iter()
+                    .filter_map(|resource| resource.view())
+                    .collect()
+            },
+        )
+    }
+
     pub fn kill(&self, id: &str) -> Result<String, String> {
+        if let Some(resource) = self.resource(id) {
+            return Ok(resource.stop());
+        }
         self.with_job(id, |job| {
             job.stop();
             format!("{id} {}", job.state())
@@ -218,6 +256,10 @@ impl Jobs {
     /// Stops every job still running; wick calls it on the way out.
     /// They all get SIGTERM at once and share one grace period.
     pub fn kill_all(&self) {
+        let resources = self.resources.lock().map(|resources| resources.clone());
+        for resource in resources.into_iter().flatten() {
+            resource.stop();
+        }
         let Ok(mut jobs) = self.entries.lock() else {
             return;
         };
@@ -269,7 +311,8 @@ impl Jobs {
         let Ok(mut jobs) = self.entries.lock() else {
             return Vec::new();
         };
-        jobs.iter_mut()
+        let mut views: Vec<JobView> = jobs
+            .iter_mut()
             .map(|job| JobView {
                 id: job.id.clone(),
                 command: job.command.clone(),
@@ -277,21 +320,28 @@ impl Jobs {
                 seconds: job.started.elapsed().as_secs(),
                 last_line: last_lines(&job.log, 1),
             })
-            .collect()
+            .collect();
+        drop(jobs);
+        views.extend(self.resource_views());
+        views
     }
 
     /// How many jobs still run.
     pub fn running(&self) -> usize {
-        self.entries.lock().map_or(0, |mut jobs| {
+        let commands = self.entries.lock().map_or(0, |mut jobs| {
             jobs.iter_mut()
                 .map(Job::state)
                 .filter(|state| state == "running")
                 .count()
-        })
+        });
+        commands + self.resource_views().len()
     }
 
     /// The last `count` lines of a job's output, without moving what `bash_output` has read.
     pub fn tail(&self, id: &str, count: usize) -> Result<String, String> {
+        if let Some(resource) = self.resource(id) {
+            return Ok(resource.tail());
+        }
         self.with_job(id, |job| last_lines(&job.log, count))
     }
 
