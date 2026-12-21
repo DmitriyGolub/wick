@@ -1,4 +1,8 @@
+use std::sync::OnceLock;
 use std::time::{SystemTime, UNIX_EPOCH};
+
+/// The largest offset from UTC a time zone has, in seconds.
+const MOST_OFFSET_SECONDS: i64 = 14 * 3600;
 
 /// Today's date as `YYYY-MM-DD` in UTC.
 pub fn today() -> String {
@@ -40,6 +44,41 @@ pub fn ago(time: SystemTime) -> String {
     }
 }
 
+/// Seconds the local time is ahead of UTC, asked of `date +%z` once and kept; UTC where
+/// there is no `date`, as on Windows, where asking PowerShell would take too long.
+pub fn utc_offset() -> i64 {
+    static OFFSET: OnceLock<i64> = OnceLock::new();
+    *OFFSET.get_or_init(|| {
+        if cfg!(windows) {
+            return 0;
+        }
+        std::process::Command::new("date")
+            .arg("+%z")
+            .stderr(std::process::Stdio::null())
+            .output()
+            .ok()
+            .and_then(|output| parse_offset(&String::from_utf8_lossy(&output.stdout)))
+            .unwrap_or(0)
+    })
+}
+
+/// `+0300` or `-0530` in seconds; `None` for anything else.
+fn parse_offset(text: &str) -> Option<i64> {
+    let text = text.trim();
+    let (sign, digits) = match text.split_at_checked(1)? {
+        ("+", digits) => (1, digits),
+        ("-", digits) => (-1, digits),
+        _ => return None,
+    };
+    if digits.len() != 4 || !digits.bytes().all(|byte| byte.is_ascii_digit()) {
+        return None;
+    }
+    let hours: i64 = digits[..2].parse().ok()?;
+    let minutes: i64 = digits[2..].parse().ok()?;
+    let seconds = sign * (hours * 3600 + minutes * 60);
+    (seconds.abs() <= MOST_OFFSET_SECONDS).then_some(seconds)
+}
+
 /// Days since 1970-01-01 to a calendar date (Howard Hinnant's algorithm).
 fn civil_date(days: i64) -> (i64, u32, u32) {
     let shifted = days + 719_468;
@@ -64,7 +103,7 @@ fn civil_date(days: i64) -> (i64, u32, u32) {
 mod tests {
     use std::time::{Duration, SystemTime};
 
-    use super::{ago, civil_date};
+    use super::{ago, civil_date, parse_offset};
 
     #[test]
     fn says_how_long_ago_in_one_unit() {
@@ -73,6 +112,16 @@ mod tests {
         assert_eq!(ago(before(7_300)), "2 h ago");
         assert_eq!(ago(before(100_000)), "yesterday");
         assert_eq!(ago(before(3 * 86_400 + 5)), "3 days ago");
+    }
+
+    #[test]
+    fn reads_the_offset_date_prints() {
+        assert_eq!(parse_offset("+0300\n"), Some(10_800));
+        assert_eq!(parse_offset("-0530"), Some(-19_800));
+        assert_eq!(parse_offset("+0000"), Some(0));
+        assert_eq!(parse_offset("%z"), None);
+        assert_eq!(parse_offset("+9900"), None);
+        assert_eq!(parse_offset(""), None);
     }
 
     #[test]

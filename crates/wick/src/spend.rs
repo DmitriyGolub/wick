@@ -114,9 +114,18 @@ pub fn now() -> u64 {
         .map_or(0, |since| since.as_secs())
 }
 
-/// The start of the UTC day `at` falls in.
+/// The start of the local day `at` falls in.
 pub fn day_start(at: u64) -> u64 {
-    at - at % DAY_SECONDS
+    day_start_at_offset(at, crate::clock::utc_offset())
+}
+
+/// The start of the day `at` falls in, for a clock `offset` seconds ahead of UTC.
+fn day_start_at_offset(at: u64, offset: i64) -> u64 {
+    let day = DAY_SECONDS.cast_signed();
+    let local = at.cast_signed() + offset;
+    (local - local.rem_euclid(day) - offset)
+        .max(0)
+        .cast_unsigned()
 }
 
 pub fn append(file: &Path, record: &Record) -> std::io::Result<()> {
@@ -211,6 +220,22 @@ mod tests {
             dollars,
             local,
         }
+    }
+
+    #[test]
+    fn today_starts_at_local_midnight() {
+        let noon_utc = 20 * DAY_SECONDS + 12 * 3600;
+        assert_eq!(day_start_at_offset(noon_utc, 0), 20 * DAY_SECONDS);
+        assert_eq!(
+            day_start_at_offset(noon_utc, 3 * 3600),
+            20 * DAY_SECONDS - 3 * 3600
+        );
+        let late_evening_in_new_york = 21 * DAY_SECONDS + 2 * 3600;
+        assert_eq!(
+            day_start_at_offset(late_evening_in_new_york, -5 * 3600),
+            20 * DAY_SECONDS + 5 * 3600
+        );
+        assert_eq!(day_start_at_offset(100, 3600), 0);
     }
 
     #[test]
