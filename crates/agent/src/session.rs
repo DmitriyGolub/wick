@@ -73,6 +73,7 @@ impl SessionLog {
             .max()
             .unwrap_or(0);
         let file = OpenOptions::new().append(true).open(path)?;
+        held_alone(&file)?;
         Ok(Self {
             file: Some(file),
             header: None,
@@ -153,10 +154,24 @@ impl SessionLog {
             .create_new(true)
             .append(true)
             .open(&self.path)?;
+        held_alone(&file)?;
         if let Some(header) = self.header.take() {
             write_synced(&mut file, &header)?;
         }
         Ok(file)
+    }
+}
+
+/// Locks the session file for this process while it writes to it, so a second wick that
+/// continues the same session cannot interleave its messages with this one's.
+fn held_alone(file: &File) -> std::io::Result<()> {
+    match file.try_lock() {
+        Ok(()) => Ok(()),
+        Err(std::fs::TryLockError::WouldBlock) => Err(std::io::Error::new(
+            std::io::ErrorKind::WouldBlock,
+            "it is open in another wick; wait until that one ends, or start a new conversation",
+        )),
+        Err(std::fs::TryLockError::Error(error)) => Err(error),
     }
 }
 
@@ -325,6 +340,13 @@ pub fn find(directory: &Path, wanted: &str) -> Option<Saved> {
 /// still empty session file it replaces is removed.
 pub fn resume(agent: &mut Agent, saved: &Saved) -> std::io::Result<()> {
     let messages = read_messages(&saved.path)?;
+    if agent
+        .session
+        .as_ref()
+        .is_some_and(|current| current.path == saved.path)
+    {
+        agent.session = None;
+    }
     let log = SessionLog::open(&saved.path)?;
     if let Some(empty) = agent.session.replace(log)
         && read_messages(&empty.path).is_ok_and(|messages| messages.is_empty())
@@ -443,7 +465,11 @@ mod tests {
         created
             .message(&Message::user_text("one"), None, None)
             .unwrap();
-        let path = created.path;
+        let path = created.path.clone();
+        assert!(
+            SessionLog::open(&path).is_err_and(|error| error.to_string().contains("another wick"))
+        );
+        drop(created);
         let mut log = SessionLog::open(&path).unwrap();
         for text in ["two", "three"] {
             log.message(&Message::user_text(text), None, None).unwrap();
@@ -454,6 +480,7 @@ mod tests {
         log.rename("auth fix").unwrap();
         assert_eq!(read_messages(&path).unwrap().len(), 2);
         assert_eq!(describe(&path).unwrap().title, "auth fix");
+        drop(log);
         let mut log = SessionLog::open(&path).unwrap();
         log.compaction(&[Message::user_text("summary")], 900)
             .unwrap();

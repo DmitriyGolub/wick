@@ -180,11 +180,13 @@ fn a_resumed_session_sends_the_prompt_it_started_with() {
     first.system = prompt("2026-12-20", "## main");
     first.session = crate::session::SessionLog::create(&directory, "s1", json!({})).ok();
     first.remember(Message::user_text("hi"), None);
+    let started_with = first.system.clone();
+    drop(first);
     let mut later = agent("http://127.0.0.1:9".into(), Mode::Ask);
     later.system = prompt("2026-12-21", "## main\n M a.rs");
     later.session = crate::session::SessionLog::create(&directory, "s2", json!({})).ok();
     let saved = crate::session::list(&directory).remove(0);
     crate::session::resume(&mut later, &saved).unwrap();
-    assert_eq!(later.system, first.system);
+    assert_eq!(later.system, started_with);
     std::fs::remove_dir_all(directory).unwrap();
 }
