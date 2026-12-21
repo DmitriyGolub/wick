@@ -286,7 +286,7 @@ impl Interface {
                 self.take_choice(&format!("{command} {picked}"), "");
                 self.submit();
             }
-            KeyCode::Esc => self.completion.closed_at = Some(self.editor.text()),
+            KeyCode::Esc => self.close_arguments(),
             KeyCode::Char('x')
                 if command == "/resume"
                     && !picked.is_empty()
@@ -300,6 +300,14 @@ impl Interface {
             _ => return false,
         }
         true
+    }
+
+    /// Esc on a command's list: the list closes and the command leaves the input with it.
+    fn close_arguments(&mut self) {
+        self.editor.clear();
+        self.completion.arguments = None;
+        self.completion.index = 0;
+        self.completion.closed_at = None;
     }
 
     fn take_choice(&mut self, name: &str, after: &str) {
