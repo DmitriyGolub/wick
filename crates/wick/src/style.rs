@@ -124,6 +124,12 @@ impl Painter {
         self.wrap(&code, text)
     }
 
+    /// Struck through in a color, for finished steps of the plan.
+    pub fn struck(self, color: Color, text: &str) -> String {
+        let code = format!("9;{}", self.foreground(color));
+        self.wrap(&code, text)
+    }
+
     pub fn on(self, color: Color, text: &str) -> String {
         let code = match self.colors() {
             Depth::Plain | Depth::Ansi16 => return text.to_owned(),
