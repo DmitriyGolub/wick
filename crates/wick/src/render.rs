@@ -207,7 +207,8 @@ fn preview(painter: Painter, body: &str, failed: bool) -> Vec<String> {
     } else {
         let hidden = format!("{CUT_MARK}{} lines", lines.len() - PREVIEW_LINES);
         let kept = if failed {
-            &lines[lines.len() - PREVIEW_LINES..]
+            let start = first_failure(&lines).min(lines.len() - PREVIEW_LINES);
+            &lines[start..start + PREVIEW_LINES]
         } else {
             &lines[..PREVIEW_LINES]
         };
@@ -234,6 +235,22 @@ fn preview(painter: Painter, body: &str, failed: bool) -> Vec<String> {
             )
         })
         .collect()
+}
+
+/// Where a failed command says what went wrong: its first line that reads as an error, or its
+/// last lines. Test runners and compilers end with timings and counts, not with the failure.
+fn first_failure(lines: &[&str]) -> usize {
+    lines
+        .iter()
+        .position(|line| {
+            let lower = line.to_lowercase();
+            lower.contains("error")
+                || lower.contains("panicked")
+                || line.contains("FAIL")
+                || line.contains('✗')
+                || line.contains('×')
+        })
+        .unwrap_or(lines.len().saturating_sub(PREVIEW_LINES))
 }
 
 pub fn thought_line(painter: Painter, seconds: u64) -> String {
@@ -313,6 +330,20 @@ pub fn thousands(count: u64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_failed_command_shows_its_first_error_rather_than_its_timings() {
+        let output = "> test\n\n RUN v3\n FAIL tests/a.test.ts > adds\nAssertionError: expected 3 to be 2\n\n Tests 1 failed\n Start at 14:28\n Duration 151ms\nexit 1";
+        let lines = tool_result_lines(Painter::plain(), "bash", "npm test", output, true);
+        assert_eq!(lines[2], "│    FAIL tests/a.test.ts > adds", "{lines:?}");
+        assert_eq!(
+            lines[3], "│   AssertionError: expected 3 to be 2",
+            "{lines:?}"
+        );
+        let quiet = "one\ntwo\nthree\nfour\nexit 1";
+        let lines = tool_result_lines(Painter::plain(), "bash", "run", quiet, true);
+        assert_eq!(lines[2..], ["│   three", "│   four"], "{lines:?}");
+    }
 
     #[test]
     fn the_cache_share_shows_only_once_the_server_reports_one() {
