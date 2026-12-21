@@ -98,6 +98,9 @@ fn activity_lines(interface: &Interface) -> Vec<String> {
     lines.extend(super::workflows::live_lines(interface));
     lines.extend(queued_lines(interface));
     lines.extend(interface.plan_offer_lines());
+    if let Some((_, waiting)) = &interface.stream.echo.deferred {
+        lines.push(format!("  {}", painter.paint(Color::Dim, waiting)));
+    }
     if interface.hints.undone_prompt.is_some() {
         let hint = "the undone prompt is back in the input · / starts a command in its place";
         lines.push(format!("  {}", painter.paint(Color::Dim, hint)));

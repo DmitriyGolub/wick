@@ -18,6 +18,9 @@ pub struct Echo {
     pub branch_end: Option<usize>,
     /// Something other than a blank line was printed last.
     pub printed: bool,
+    /// A command waiting for an answer from elsewhere: its echo, and what the live area says
+    /// meanwhile. The echo is printed with the answer.
+    pub deferred: Option<(String, &'static str)>,
 }
 
 impl Interface {
@@ -33,7 +36,8 @@ impl Interface {
         self.echo_command(line);
         commands::run(self, line);
         let opened = self.completion.arguments.is_some() && !self.editor.text().is_empty();
-        if picks && opened && self.finished.len() == mark + 1 {
+        let waits = self.stream.echo.deferred.is_some();
+        if (picks && opened || waits) && self.finished.len() == mark + 1 {
             self.finished.truncate(start);
         } else if self.finished.len() > mark {
             self.blank_line();
@@ -59,6 +63,27 @@ impl Interface {
         self.stream.echo.at = Some(self.finished.len());
         self.stream.echo.branch_end = None;
         self.finished.push(line);
+    }
+
+    /// Holds the running command's echo back until its answer comes; `waiting` shows meanwhile.
+    pub(super) fn defer_echo(&mut self, waiting: &'static str) {
+        self.stream.echo.deferred = Some((self.stream.echo.line.clone(), waiting));
+    }
+
+    /// Prints a held-back echo, then what `answer` prints under it.
+    pub(super) fn answer_deferred(&mut self, answer: impl FnOnce(&mut Self)) {
+        let Some((line, _)) = self.stream.echo.deferred.take() else {
+            answer(self);
+            return;
+        };
+        self.blank_line();
+        self.stream.echo.at = Some(self.finished.len());
+        self.stream.echo.branch_end = None;
+        self.finished.push(line);
+        answer(self);
+        self.blank_line();
+        self.stream.echo.at = None;
+        self.stream.echo.branch_end = None;
     }
 
     /// The echo of the running command again, for `/clear` after it wiped the screen.

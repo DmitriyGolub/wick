@@ -45,7 +45,9 @@ pub fn command(interface: &mut Interface, wanted: Option<&str>) {
         return;
     }
     let filter = wanted.map(str::to_owned);
-    interface.say("asking the providers for their models…");
+    if interface.session.is_some() {
+        interface.defer_echo("asking the providers for their models…");
+    }
     ask_providers(interface, filter);
 }
 
@@ -345,14 +347,16 @@ pub fn answered(interface: &mut Interface, found: Found) {
         }
         return;
     }
-    if let Some(name) = found.switch {
-        switch(interface, &name);
-        return;
-    }
-    for line in &found.lines {
-        interface.say(line);
-    }
-    interface.model.choices = found.choices;
+    interface.answer_deferred(|interface| {
+        if let Some(name) = found.switch {
+            switch(interface, &name);
+            return;
+        }
+        for line in &found.lines {
+            interface.say(line);
+        }
+        interface.model.choices = found.choices;
+    });
 }
 
 /// Switches to `provider/model`; a provider wick has no settings for keeps the current server.
