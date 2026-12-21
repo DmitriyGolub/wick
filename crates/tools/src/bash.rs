@@ -188,8 +188,8 @@ fn wait(
     }
 }
 
-/// The newest lines of the output for the running tool line, after a line break so they show
-/// under it; a line redrawn with `\r`, as a progress bar is, shows as it looks now.
+/// How many lines the output has so far, then its newest lines; a line redrawn with `\r`, as a
+/// progress bar is, shows as it looks now.
 fn live_tail(bytes: &[u8]) -> String {
     let start = bytes.len().saturating_sub(LIVE_LINES * LIVE_CHARACTERS * 4);
     let text = String::from_utf8_lossy(&bytes[start..]);
@@ -203,7 +203,13 @@ fn live_tail(bytes: &[u8]) -> String {
     if newest.is_empty() {
         return String::new();
     }
-    format!("\n{}", newest.join("\n"))
+    let count = bytes.split(|byte| *byte == b'\n').count() - 1;
+    let counted = if count == 1 {
+        "1 line".to_owned()
+    } else {
+        format!("{count} lines")
+    };
+    format!("{counted}\n{}", newest.join("\n"))
 }
 
 /// A line without terminal escape sequences and control characters, cut to `LIVE_CHARACTERS`.
@@ -300,7 +306,7 @@ mod tests {
     fn shows_the_newest_lines_while_it_runs() {
         assert_eq!(
             live_tail(b"one\ntwo\r\x1b[2Kthree\n\nfour\nfive\nsix\n"),
-            "\nthree\nfour\nfive\nsix"
+            "6 lines\nthree\nfour\nfive\nsix"
         );
         assert_eq!(live_tail(b""), "");
     }

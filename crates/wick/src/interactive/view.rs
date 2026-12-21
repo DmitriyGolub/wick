@@ -76,28 +76,21 @@ fn dialog_live(interface: &Interface, approval: &super::Approval, mut lines: Vec
     }
 }
 
-/// What is happening above the input: the thought, the answer line, the running tool, queued
-/// prompts, the status or a question, and news of an update.
+/// What is happening above the input, always in this order: the answer line arriving (blank
+/// while none does, so the live area keeps its height), the status with what runs now under
+/// it, or a question; the plan, queued prompts and news of an update.
 fn activity_lines(interface: &Interface) -> Vec<String> {
     let painter = interface.painter;
     let mut lines = Vec::new();
-    match activity_slot(interface) {
-        Some(line) => lines.push(line),
-        None if interface.turn.started.is_some() => lines.push(String::new()),
-        None => {}
+    if interface.turn.started.is_some() || !interface.stream.partial.is_empty() {
+        lines.push(answer_line(interface));
     }
-    for (index, queued) in interface.queued.iter().enumerate() {
-        let mut text = format!("queued: {}", queued.replace('\n', " ↵ "));
-        if index + 1 == interface.queued.len() {
-            text.push_str(" · ↑ edits");
-        }
-        lines.push(format!("  {}", painter.paint(Color::Dim, &text)));
-    }
-    lines.extend(super::plan_view::row(interface));
-    lines.extend(super::workflows::live_lines(interface));
     if let Some(status) = status_line(interface) {
         lines.extend(status.split('\n').map(str::to_owned));
     }
+    lines.extend(super::plan_view::row(interface));
+    lines.extend(super::workflows::live_lines(interface));
+    lines.extend(queued_lines(interface));
     lines.extend(interface.plan_offer_lines());
     if interface.hints.undone_prompt {
         let hint = "the undone prompt is back in the input · Ctrl+U clears it";
@@ -115,18 +108,26 @@ fn activity_lines(interface: &Interface) -> Vec<String> {
     lines
 }
 
-/// The one line that shows what happens now while a turn runs, so the live area keeps its
-/// height: the answer arriving, the running call, the thought, or the calls gathered so far.
-fn activity_slot(interface: &Interface) -> Option<String> {
-    let painter = interface.painter;
-    if !interface.stream.partial.is_empty() {
-        let prefix = if interface.stream.in_answer {
-            "  ".to_owned()
-        } else {
-            format!("{} ", painter.paint(Color::Leaf, render::ANSWER_MARK))
-        };
-        return Some(prefix + &interface.stream.partial);
+/// The unfinished line of the answer, under the answer it belongs to; blank while none.
+fn answer_line(interface: &Interface) -> String {
+    if interface.stream.partial.is_empty() {
+        return String::new();
     }
+    let prefix = if interface.stream.in_answer {
+        "  ".to_owned()
+    } else {
+        format!(
+            "{} ",
+            interface.painter.paint(Color::Leaf, render::ANSWER_MARK)
+        )
+    };
+    prefix + &interface.stream.partial
+}
+
+/// What runs now, for the line under the status: the call, the thought, or the calls that
+/// looked around so far.
+fn now_line(interface: &Interface) -> Option<String> {
+    let painter = interface.painter;
     if let Some(line) = running_tool_line(interface) {
         return Some(line);
     }
@@ -136,7 +137,7 @@ fn activity_slot(interface: &Interface) -> Option<String> {
             .split_whitespace()
             .collect::<Vec<_>>()
             .join(" ");
-        let room = terminal_width().saturating_sub(4);
+        let room = terminal_width().saturating_sub(6);
         let start = last.chars().count().saturating_sub(room);
         let shown: String = last.chars().skip(start).collect();
         return Some(format!(
@@ -147,6 +148,26 @@ fn activity_slot(interface: &Interface) -> Option<String> {
     }
     let exploring = &interface.stream.exploring;
     (!exploring.steps.is_empty()).then(|| super::explore::live_line(painter, exploring, None))
+}
+
+/// Messages typed while the turn runs, on the band a prompt has, with how to take one back.
+fn queued_lines(interface: &Interface) -> Vec<String> {
+    let painter = interface.painter;
+    let width = terminal_width().saturating_sub(1);
+    let mut lines: Vec<String> = interface
+        .queued
+        .iter()
+        .map(|queued| {
+            let text = super::screen::fit(&format!("› {}", queued.replace('\n', " ↵ ")), width);
+            let padding = width.saturating_sub(super::screen::visible_width(&text));
+            painter.on(Color::Shade, &format!("{text}{}", " ".repeat(padding)))
+        })
+        .collect();
+    if !lines.is_empty() {
+        let note = format!("{}Queued · ↑ edits", super::working::BRANCH);
+        lines.push(format!("  {}", painter.paint(Color::Dim, &note)));
+    }
+    lines
 }
 
 /// Rows the list under the input takes at most; a longer list scrolls with the selection.
@@ -216,35 +237,48 @@ fn running_tool_line(interface: &Interface) -> Option<String> {
         let exploring = &interface.stream.exploring;
         return Some(super::explore::live_line(painter, exploring, steps.first()));
     }
-    let mut line = render::tool_line(painter, name, summary);
-    if interface.hints.subagent {
-        line = super::transcript::nest(painter, vec![line]).concat();
-    }
+    let lead = if interface.hints.subagent {
+        painter.paint(Color::Dim, "agent ↳ ")
+    } else {
+        String::new()
+    };
     let progress = interface
         .services
         .progress
         .lock()
         .map_or_else(|_| String::new(), |progress| progress.clone());
-    let (now, tail) = progress.split_once('\n').unwrap_or((&progress, ""));
-    if name == "bash"
+    let now = progress
+        .lines()
+        .next()
+        .unwrap_or_default()
+        .trim()
+        .to_owned();
+    let elapsed = interface
+        .turn
+        .tool_started
+        .map(|started| super::working::duration(started.elapsed()));
+    let backgrounds = name == "bash"
         && interface
             .agents
             .tool_running_for()
-            .is_some_and(|running| running >= BACKGROUND_HINT_AFTER)
-    {
-        line.push_str(&painter.paint(Color::Dim, " (ctrl+b to run in background)"));
-    }
-    let detail = if now.is_empty() {
-        tail.lines().last().unwrap_or_default()
+            .is_some_and(|running| running >= BACKGROUND_HINT_AFTER);
+    let detail: Vec<String> = elapsed
+        .into_iter()
+        .chain(Some(now).filter(|now| !now.is_empty()))
+        .chain(backgrounds.then(|| "ctrl+b to run in background".to_owned()))
+        .collect();
+    let detail = if detail.is_empty() {
+        String::new()
     } else {
-        now
+        format!(" ({})", detail.join(" · "))
     };
-    if detail.trim().is_empty() {
-        return Some(line);
-    }
+    let used = super::screen::visible_width(&lead) + name.chars().count() + detail.chars().count();
+    let room = terminal_width().saturating_sub(used + 8);
     Some(format!(
-        "{line} {}",
-        painter.paint(Color::Dim, &format!("· {}", detail.trim()))
+        "{lead}{}  {}{}",
+        painter.paint(Color::Moss, name),
+        crate::text::cut(summary, room),
+        painter.paint(Color::Dim, &detail)
     ))
 }
 
@@ -270,7 +304,7 @@ fn status_line(interface: &Interface) -> Option<String> {
             "y yes · any other key no",
         ));
     }
-    super::working::working_lines(interface)
+    super::working::working_lines(interface, now_line(interface))
 }
 
 /// The input as rows, the row the cursor is on and its column after the prompt.
@@ -288,6 +322,10 @@ fn input_rows(interface: &Interface, most_rows: usize) -> (Vec<String>, usize, u
                 .paint(Color::Dim, &found.replace('\n', " ↵ "))
         );
         return (vec![shown], 0, column);
+    }
+    if interface.editor.text().is_empty() && !interface.queued.is_empty() {
+        let placeholder = "Press ↑ to edit queued messages";
+        return (vec![interface.painter.paint(Color::Dim, placeholder)], 0, 0);
     }
     let characters: Vec<char> = interface.editor.text().chars().collect();
     let room = terminal_width().saturating_sub(PROMPT.chars().count() + 1);

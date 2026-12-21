@@ -60,6 +60,11 @@ pub fn notice_line(painter: Painter, text: &str) -> String {
     )
 }
 
+/// News from the agent in the interface, such as a retry or a fold: dim, as it needs no answer.
+pub fn quiet_notice_line(painter: Painter, text: &str) -> String {
+    painter.paint(Color::Dim, &format!("{WAITING_MARK} {text}"))
+}
+
 /// A question in amber with the keys that answer it, dim.
 pub fn question_line(painter: Painter, question: &str, keys: &str) -> String {
     format!(

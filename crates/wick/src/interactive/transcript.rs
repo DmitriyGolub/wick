@@ -27,6 +27,9 @@ impl Interface {
                 self.tell_phone(|remote| remote.text(&text));
                 self.answer_text(&text);
             }
+            AgentEvent::Stream(StreamEvent::ToolCallDelta { arguments, .. }) => {
+                self.turn.streamed_characters += arguments.chars().count();
+            }
             AgentEvent::Stream(StreamEvent::ThinkingDelta(text)) => {
                 self.turn.streamed_characters += text.chars().count();
                 self.think(&text);
@@ -40,29 +43,14 @@ impl Interface {
                 self.meter.context = usage.input + usage.cache_read + usage.output;
                 self.phone_usage();
             }
-            AgentEvent::ToolStart { name, summary, .. } => {
-                self.end_answer();
-                if self.hints.subagent || super::explore::steps(&name, &summary).is_none() {
-                    self.flush_explored();
-                }
-                self.tell_phone(|remote| remote.tool_started(&name, &summary));
-                self.separate(Block::Work);
-                if let Ok(mut progress) = self.services.progress.lock() {
-                    progress.clear();
-                }
-                if name == SUBAGENT && !self.hints.subagent {
-                    self.hints.subagent = true;
-                    let line = render::tool_line(self.painter, &name, &summary);
-                    self.finished.push(line);
-                    return;
-                }
-                self.turn.running_tool = Some((name, summary));
-            }
+            AgentEvent::ToolStart { name, summary, .. } => self.tool_started(name, summary),
             AgentEvent::ToolEnd { .. } => self.turn.running_tool = None,
             AgentEvent::Notice(text) => {
                 self.end_answer();
                 self.flush_explored();
-                self.finished.push(render::notice_line(self.painter, &text));
+                let line = render::quiet_notice_line(self.painter, &text);
+                self.finished
+                    .push(super::screen::fit(&line, terminal_width()));
             }
             AgentEvent::CacheMiss(text) => {
                 self.end_answer();
@@ -81,6 +69,27 @@ impl Interface {
             }
             _ => {}
         }
+    }
+
+    fn tool_started(&mut self, name: String, summary: String) {
+        self.end_answer();
+        if self.hints.subagent || super::explore::steps(&name, &summary).is_none() {
+            self.flush_explored();
+        }
+        self.tell_phone(|remote| remote.tool_started(&name, &summary));
+        self.separate(Block::Work);
+        if let Ok(mut progress) = self.services.progress.lock() {
+            progress.clear();
+        }
+        if name == SUBAGENT && !self.hints.subagent {
+            self.hints.subagent = true;
+            self.separate_step();
+            let line = render::tool_line(self.painter, &name, &summary);
+            self.finished.push(line);
+            return;
+        }
+        self.turn.running_tool = Some((name, summary));
+        self.turn.tool_started = Some(Instant::now());
     }
 
     fn think(&mut self, text: &str) {
@@ -183,6 +192,14 @@ impl Interface {
     }
 
     /// A blank line between the answer and the work around it, as in a chat.
+    /// A blank line between one call and the next, so each step reads on its own.
+    pub(super) fn separate_step(&mut self) {
+        self.separate(Block::Work);
+        if std::mem::replace(&mut self.stream.step_shown, true) {
+            self.finished.push(String::new());
+        }
+    }
+
     pub(super) fn separate(&mut self, block: Block) {
         if self
             .stream
@@ -190,6 +207,9 @@ impl Interface {
             .is_some_and(|previous| previous != block && previous != Block::Prompt)
         {
             self.finished.push(String::new());
+        }
+        if block != Block::Work {
+            self.stream.step_shown = false;
         }
         self.stream.previous = Some(block);
     }
@@ -243,6 +263,7 @@ impl Interface {
         } else if self.hints.subagent {
             nest(self.painter, lines)
         } else {
+            self.separate_step();
             lines
         };
         self.finished

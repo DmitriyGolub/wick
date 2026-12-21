@@ -125,6 +125,7 @@ impl Interface {
         self.turn.cancel.store(false, Ordering::Relaxed);
         self.turn.started = Some(Instant::now());
         self.turn.running_tool = Some(("bash".into(), command.to_owned()));
+        self.turn.tool_started = Some(Instant::now());
         host::start_shell(session, command.to_owned(), self.sender.clone());
     }
 

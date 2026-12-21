@@ -61,6 +61,8 @@ pub struct Turn {
     pub tokens: u64,
     pub streamed_characters: usize,
     pub running_tool: Option<(String, String)>,
+    /// When the running call began, for the time it shows.
+    pub tool_started: Option<Instant>,
     pub compacting: bool,
     /// The history's length before the turn, to tell whether it added anything.
     pub history_before: usize,
@@ -80,6 +82,9 @@ pub struct Stream {
     pub full_thinking: bool,
     /// Calls that only looked around, waiting to go to the scrollback as one block.
     pub exploring: super::explore::Exploring,
+    /// A call is already in the scrollback since the last answer; the next one gets a blank
+    /// line above it.
+    pub step_shown: bool,
 }
 
 /// What the session used and cost, and how full the context is.

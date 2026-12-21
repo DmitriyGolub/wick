@@ -140,16 +140,13 @@ pub fn live_line(painter: Painter, exploring: &Exploring, now: Option<&Step>) ->
     let newest = now.or(exploring.steps.last());
     let doing = newest.map_or_else(String::new, |step| format!("{} {}", step.verb, step.target));
     let count = exploring.calls + usize::from(now.is_some());
-    render::stem(
-        painter,
-        &format!(
-            "{} {doing} {}",
-            painter.paint(Color::Moss, "exploring"),
-            painter.paint(
-                Color::Dim,
-                &format!("· {}", counted(count, exploring.failed))
-            )
-        ),
+    format!(
+        "{} {doing} {}",
+        painter.paint(Color::Moss, "exploring"),
+        painter.paint(
+            Color::Dim,
+            &format!("· {}", counted(count, exploring.failed))
+        )
     )
 }
 
@@ -160,7 +157,7 @@ impl Interface {
             return;
         }
         let exploring = std::mem::take(&mut self.stream.exploring);
-        self.separate(super::Block::Work);
+        self.separate_step();
         let width = super::screen::terminal_width();
         self.finished
             .extend(block_lines(self.painter, &exploring, width));
