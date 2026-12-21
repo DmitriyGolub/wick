@@ -101,6 +101,10 @@ impl Interface {
             } else {
                 " ".repeat(indent)
             };
+            if row.is_empty() {
+                self.finished.push(String::new());
+                continue;
+            }
             first = false;
             let line = format!("{lead}{}", self.painter.paint(Color::Dim, &row));
             self.finished.push(line);
