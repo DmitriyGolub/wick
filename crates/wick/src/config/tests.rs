@@ -1,4 +1,5 @@
 use super::*;
+use wick_tools::SandboxMode;
 
 #[test]
 fn reads_providers_and_keeps_defaults() {
@@ -9,7 +10,9 @@ fn reads_providers_and_keeps_defaults() {
     assert_eq!(config.model_name(), Some("local/qwen"));
     assert_eq!(config.permissions.mode, "ask");
     assert_eq!(config.limits.stream_idle_secs, 120);
-    assert_eq!(config.sandbox().unwrap(), Sandbox::default());
+    let sandbox = config.sandbox().unwrap();
+    assert_eq!(sandbox.mode, SandboxMode::WorkspaceWrite);
+    assert!(!sandbox.network && sandbox.network_commands.contains(&"gh".to_owned()));
     assert!(config.tools.plan);
     let without: Config = toml::from_str("[tools]\nplan = false\n").unwrap();
     assert!(!without.tools.plan);
@@ -41,13 +44,8 @@ fn reads_the_model_as_a_name_or_a_table_with_effort() {
 fn reads_the_sandbox_and_refuses_unknown_modes() {
     let config: Config =
         toml::from_str("[sandbox]\nmode = \"danger-full-access\"\nnetwork = true\n").unwrap();
-    assert_eq!(
-        config.sandbox().unwrap(),
-        Sandbox {
-            mode: SandboxMode::Off,
-            network: true
-        }
-    );
+    let sandbox = config.sandbox().unwrap();
+    assert_eq!((sandbox.mode, sandbox.network), (SandboxMode::Off, true));
     let broken: Config = toml::from_str("[sandbox]\nmode = \"loose\"\n").unwrap();
     assert!(broken.sandbox().unwrap_err().contains("loose"));
 }

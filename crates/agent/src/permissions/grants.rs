@@ -6,12 +6,12 @@ use serde_json::Value;
 
 use super::command::{is_read_only, split_command};
 use super::rule::{Rule, always_pattern, command_prefix, parse, show, writes_outside};
-use super::{DEFAULT_DENY, Kind, Permissions};
+use super::{Kind, Permissions, default_deny};
 
 /// Where a rule came from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Source {
-    /// wick's own `deny` rules for secrets.
+    /// wick's own: the `deny` rules for secrets and the lists of `defaults.toml`.
     BuiltIn,
     /// `[permissions]` in the user config.
     Config,
@@ -119,9 +119,10 @@ impl Permissions {
 
     /// Every rule: `deny` first, then `allow` and `ask` in the order they are checked.
     pub fn listed(&self) -> Vec<Listed> {
+        let built_in = default_deny();
         let denied = self.deny.iter().map(|rule| {
             let shown = show(rule);
-            let source = if DEFAULT_DENY.contains(&shown.as_str()) {
+            let source = if built_in.contains(&shown) {
                 Source::BuiltIn
             } else {
                 Source::Config
@@ -232,7 +233,7 @@ mod tests {
             Mode::Ask,
             &["bash(cargo test*)".into()],
             &[],
-            &[DEFAULT_DENY[0].into(), "bash(git push*)".into()],
+            &[default_deny()[0].clone(), "bash(git push*)".into()],
         );
         permissions.add_project_grants(&["bash(npm run *)".into()]);
         let command = json!({"command": "make all"});

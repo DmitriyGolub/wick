@@ -104,7 +104,7 @@ fn sandbox_line(interface: &Interface) -> String {
     let Some(session) = interface.session.as_ref() else {
         return "busy".to_owned();
     };
-    let sandbox = session.tools.sandbox;
+    let sandbox = &session.tools.sandbox;
     let mode = match sandbox.mode {
         SandboxMode::Off => return "off: commands run with your full rights".to_owned(),
         SandboxMode::ReadOnly => "read-only",

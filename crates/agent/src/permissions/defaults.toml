@@ -1,0 +1,92 @@
+# The lists wick's permission and sandbox decisions start from. They are data, built into the
+# binary; the config adds to three of them (docs/permissions.md):
+#
+#   [permissions] read_only = [...]          read_only_replace = false
+#   [sandbox]     network_commands = [...]   network_commands_replace = false
+#   [sandbox]     outside_sandbox = [...]    outside_sandbox_replace = false
+#
+# A command entry matches a simple command that equals it or starts with it and a space:
+# "git status" matches `git status -s`, not `git status-all`.
+
+[read_only]
+# Commands that only read. They run without a question in `ask` and `auto-edit`, run in plan
+# mode, may run next to other reading calls, and show as "Explored" in the transcript.
+commands = [
+  "cd", "ls", "cat", "head", "tail", "wc", "rg", "grep", "find", "pwd", "echo", "which", "file",
+  "stat",
+  "git status", "git diff", "git log", "git show", "git branch", "git ls-files", "git blame",
+  "git rev-parse", "git remote -v", "git tag --list",
+  "gh status", "gh auth status", "gh pr view", "gh pr list", "gh pr diff", "gh pr checks",
+  "gh pr status", "gh issue view", "gh issue list", "gh issue status", "gh run view",
+  "gh run list", "gh repo view", "gh release view", "gh release list", "gh workflow list",
+  "gh workflow view", "gh search",
+  "sort", "uniq", "cut", "tr", "nl", "diff", "du", "tree", "basename", "dirname", "realpath",
+  "jq", "column",
+  "pdfinfo", "pdftotext", "pdffonts",
+  "shasum", "md5", "date",
+]
+
+# Flags that turn any reading command into one that writes files or runs other programs. A word
+# matches when it equals the flag or is `flag=value`.
+unsafe_flags = [
+  "--pre", "--output", "--ext-diff",
+  "-exec", "-execdir", "-ok", "-okdir", "-delete", "-fprint", "-fprint0", "-fprintf", "-fls",
+]
+
+# Redirects that only hide or merge error output, so they leave a command reading.
+harmless_redirects = ["2>/dev/null", "2>&1"]
+
+# Per command: a word that starts with one of these makes it write. `git branch -d` deletes a
+# branch, `sort -o out.txt` writes a file.
+[read_only.writing_flags]
+"git branch" = ["-"]
+sort = ["-o"]
+
+# Per command: the word without which it writes a file. `pdftotext a.pdf -` prints the text,
+# `pdftotext a.pdf a.txt` writes it.
+[read_only.output_word]
+pdftotext = "-"
+
+[secrets]
+# File names `read` refuses (as `read(**/name)` deny rules) and read-only commands may not name;
+# `*` stands for any text, and case does not count in commands.
+names = [".env*", "*.pem", "id_*", "*.key", "auth.json", ".credentials.json", ".netrc"]
+# Folders whose files a read-only command may not name.
+folders = [".ssh", ".aws"]
+
+[sandbox]
+# Commands whose whole job is the network: GitHub, git remotes and package downloads. They get
+# the network inside the sandbox when every part of the command is one of them, so code they
+# could run, such as tests, stays offline. Their writes still stay in the project.
+network_commands = [
+  "gh",
+  "git fetch", "git pull", "git push", "git clone", "git ls-remote", "git submodule update",
+  "npm install", "npm ci", "npm view", "pnpm install", "yarn install", "bun install",
+  "pip install", "pip download", "uv sync", "uv add", "uv pip install",
+  "cargo fetch", "go mod download",
+]
+
+# Text that marks a command which crashes in the macOS sandbox instead of failing cleanly: app
+# bundles and browsers, which need their own profile folders and services. Inside the sandbox
+# they abort and macOS shows a crash dialog, which no Seatbelt rule or environment variable can
+# prevent, so wick asks to run them outside from the start. Matched anywhere in the command,
+# case ignored, on macOS only; `[sandbox] outside_sandbox` in the config applies everywhere.
+outside_sandbox_on_macos = [
+  ".app/Contents/MacOS/", "google-chrome", "chromium", "playwright", "puppeteer",
+]
+
+# Per-user caches under the home folder that build tools and package managers write to even when
+# they only read what is installed: Python's bytecode cache on macOS, pip, uv, Poetry, npm, Yarn,
+# pnpm, Bun, Deno, Go, Cargo, Gradle and Maven. Only these open, and only when they exist; the
+# rest of `~/.cache`, `~/Library` and the dot folders that hold keys stay closed, and `~/.cargo`
+# itself stays closed because its config and credentials live there.
+tool_caches = [
+  "Library/Caches/com.apple.python", "Library/Caches/pip", "Library/Caches/pypoetry",
+  "Library/Caches/Yarn", "Library/Caches/pnpm", "Library/Caches/go-build",
+  "Library/Caches/deno", "Library/Caches/node-gyp",
+  ".cache/pip", ".cache/uv", ".cache/pypoetry", ".cache/pre-commit", ".cache/yarn",
+  ".cache/pnpm", ".cache/go-build", ".cache/deno", ".cache/node-gyp",
+  ".npm", ".bun/install/cache",
+  ".cargo/registry", ".cargo/git", ".cargo/.package-cache",
+  ".gradle/caches", ".m2/repository",
+]

@@ -1,7 +1,7 @@
 //! `/permissions`: the mode and every rule with where it came from, and `rm N` to take back a
 //! grant made with "always".
 
-use wick_agent::permissions::{Listed, Source};
+use wick_agent::permissions::{Listed, ListedCommands, Source};
 
 use super::Interface;
 
@@ -25,6 +25,7 @@ fn list(interface: &mut Interface) {
         return;
     };
     let listed = session.agent.permissions.listed();
+    let commands = session.agent.permissions.listed_commands();
     let mode = interface.modes.current.clone();
     interface.say(&format!("mode {mode} · Shift+Tab or /mode changes it"));
     for line in rows(&listed) {
@@ -35,6 +36,9 @@ fn list(interface: &mut Interface) {
         .any(|rule| matches!(rule.source, Source::Project | Source::Session))
     {
         interface.say("/permissions rm N takes back a project grant or a grant of this session");
+    }
+    for line in command_rows(&commands) {
+        interface.say(&line);
     }
     interface.finished.push(String::new());
 }
@@ -57,6 +61,21 @@ fn rows(listed: &[Listed]) -> Vec<String> {
                 rule.list,
                 rule.rule,
                 rule.source.name()
+            )
+        })
+        .collect()
+}
+
+/// One line per command list and source: `network · config: deploy pull`.
+fn command_rows(listed: &[ListedCommands]) -> Vec<String> {
+    listed
+        .iter()
+        .map(|row| {
+            format!(
+                "{} · {}: {}",
+                row.list,
+                row.source.name(),
+                row.entries.join(", ")
             )
         })
         .collect()
@@ -109,6 +128,19 @@ mod tests {
                 "1  deny  read(**/.env*)   built in",
                 "2  allow bash(npm run *)  project grant",
             ]
+        );
+    }
+
+    #[test]
+    fn command_lists_show_their_source() {
+        let listed = [ListedCommands {
+            list: "read only",
+            source: Source::Config,
+            entries: vec!["mytool status".into(), "make -n".into()],
+        }];
+        assert_eq!(
+            command_rows(&listed),
+            ["read only · config: mytool status, make -n"]
         );
     }
 }

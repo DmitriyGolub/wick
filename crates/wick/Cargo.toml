@@ -17,7 +17,7 @@ crossterm = { version = "0.29.0", default-features = false, features = ["bracket
 ctrlc = "3.5.4"
 serde.workspace = true
 serde_json.workspace = true
-toml = { version = "1.2.3", default-features = false, features = ["parse", "serde", "std"] }
+toml.workspace = true
 unicode-width = "0.2.3"
 wick-agent.workspace = true
 wick-plugins.workspace = true

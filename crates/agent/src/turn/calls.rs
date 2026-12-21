@@ -98,7 +98,7 @@ fn prepare(agent: &mut Agent, host: &mut dyn Host, call: &PendingCall) -> Result
     if call.name == "bash"
         && arguments["command"]
             .as_str()
-            .is_some_and(crate::permissions::starts_an_app)
+            .is_some_and(|command| agent.permissions.runs_outside_sandbox(command))
     {
         arguments["unsandboxed"] = Value::Bool(true);
     }
@@ -156,6 +156,13 @@ pub fn finish(agent: &mut Agent, host: &mut dyn Host, ready: Ready, reply: ToolR
         && let Some(name) = ready.arguments["name"].as_str()
     {
         agent.permissions.activate_skill(name);
+    }
+    if ready.name == "bash"
+        && reply.is_error
+        && ready.arguments["unsandboxed"].as_bool() != Some(true)
+        && let Some(command) = ready.arguments["command"].as_str()
+    {
+        agent.permissions.note_sandbox_crash(command, &reply.text);
     }
     host.event(AgentEvent::ToolEnd {
         id: ready.id.clone(),

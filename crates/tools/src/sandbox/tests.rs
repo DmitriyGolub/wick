@@ -86,7 +86,7 @@ fn grants_resolve_links_and_skip_missing_paths() {
     let root = directory.path().join("project");
     std::fs::create_dir_all(root.join(".git/hooks")).unwrap();
     let spill = directory.path().join("spill");
-    let open = grants(SandboxMode::WorkspaceWrite, &root, &spill);
+    let open = grants(&Sandbox::default(), &root, &spill);
     let real_root = root.canonicalize().unwrap();
     assert_eq!(open.writable[0], real_root);
     assert!(spill.is_dir());
@@ -97,23 +97,29 @@ fn grants_resolve_links_and_skip_missing_paths() {
     } else {
         assert_eq!(open.protected, [real_root.join(".git/hooks")]);
     }
-    assert_eq!(
-        grants(SandboxMode::ReadOnly, &root, &spill),
-        Grants::default()
-    );
+    let read_only = Sandbox {
+        mode: SandboxMode::ReadOnly,
+        ..Sandbox::default()
+    };
+    assert_eq!(grants(&read_only, &root, &spill), Grants::default());
 }
 
 #[test]
-fn opens_tool_caches_but_not_the_folders_that_hold_keys() {
-    let caches = tool_caches(Path::new("/home/me"));
-    assert!(caches.contains(&PathBuf::from("/home/me/Library/Caches/com.apple.python")));
-    assert!(caches.contains(&PathBuf::from("/home/me/.cache/pip")));
-    for closed in [".cache", ".cargo", ".ssh", ".aws", "Library", ".config"] {
-        assert!(
-            !caches.contains(&PathBuf::from("/home/me").join(closed)),
-            "{closed}"
-        );
-    }
+fn opens_the_listed_tool_caches_that_exist() {
+    let home = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(home.path().join(".cache/pip")).unwrap();
+    let sandbox = Sandbox {
+        tool_caches: [".cache/pip", ".cache/uv"].map(String::from).into(),
+        ..Sandbox::default()
+    };
+    let caches = cache_folders(&sandbox, home.path());
+    assert_eq!(
+        caches,
+        [
+            home.path().join(".cache/pip"),
+            home.path().join(".cache/uv")
+        ]
+    );
 }
 
 #[test]
@@ -128,9 +134,9 @@ fn finds_the_macos_cache_next_to_the_temporary_folder() {
 #[test]
 fn hints_only_at_failures_a_sandbox_causes() {
     let sandbox = Sandbox::default();
-    let hint = blocked_hint("sh: /etc/x: Operation not permitted", sandbox).unwrap();
+    let hint = blocked_hint("sh: /etc/x: Operation not permitted", &sandbox, None).unwrap();
     assert!(hint.contains("\"unsandboxed\": true") && hint.contains("no network"));
-    assert!(blocked_hint("error[E0308]: mismatched types", sandbox).is_none());
+    assert!(blocked_hint("error[E0308]: mismatched types", &sandbox, None).is_none());
     let output = format!("sh: /etc/x: Operation not permitted\nexit 1\n{hint}");
     assert_eq!(
         blocked_reason(&output).unwrap(),
@@ -138,6 +144,18 @@ fn hints_only_at_failures_a_sandbox_causes() {
          and temporary folders, no network beyond this machine"
     );
     assert_eq!(blocked_reason("exit 1"), None);
+}
+
+#[test]
+fn a_crash_signal_tells_the_model_to_leave_the_sandbox() {
+    assert_eq!(crash_signal(6), Some("SIGABRT"));
+    assert_eq!(crash_signal(11), Some("SIGSEGV"));
+    assert_eq!(crash_signal(9), None);
+    assert_eq!(crash_signal(15), None);
+    let hint = blocked_hint("", &Sandbox::default(), Some("SIGABRT")).unwrap();
+    assert!(hint.starts_with("sandbox: this may have been blocked"));
+    assert!(hint.contains(CRASHED_IN_SANDBOX) && hint.contains("SIGABRT"));
+    assert!(blocked_reason(&format!("exit 134\n{hint}")).is_some());
 }
 
 #[cfg(target_os = "macos")]
@@ -254,10 +272,14 @@ mod macos {
         let project = tempfile::tempdir().unwrap();
         let probe = cache.join(format!("wick-probe-{}", std::process::id()));
         let command = format!("touch '{}' && rm '{}'", probe.display(), probe.display());
+        let sandbox = crate::Sandbox {
+            tool_caches: ["Library/Caches/com.apple.python".to_owned()].into(),
+            ..crate::Sandbox::default()
+        };
         let output = run(
             "bash",
             &json!({"command": command}),
-            &context(project.path()),
+            &context(project.path()).with_sandbox(sandbox),
         );
         assert!(!output.is_error, "{}", output.text);
     }

@@ -63,8 +63,8 @@ pub fn run(arguments: &Value, context: &ToolContext) -> ToolOutput {
     if matches!(ending, Ending::Backgrounded) {
         return to_background(command, child, &output, context);
     }
-    let left_running =
-        matches!(ending, Ending::Exited(_)) && crate::process::stop_leftovers(&child);
+    let left_running = matches!(ending, Ending::Exited(_) | Ending::Signalled(_))
+        && crate::process::stop_leftovers(&child);
     for reader in readers.into_iter().flatten() {
         let _ = reader.join();
     }
@@ -77,8 +77,18 @@ pub fn run(arguments: &Value, context: &ToolContext) -> ToolOutput {
         output.text.push('\n');
         output.text.push_str(LEFT_RUNNING);
     }
-    explain(&mut output, &launch.confinement, &bytes, context);
+    let crash = crash(&ending);
+    explain(&mut output, &launch.confinement, &bytes, crash, context);
     output
+}
+
+/// The crash signal the command died of, by itself or as the shell's exit code 128 + signal.
+fn crash(ending: &Ending) -> Option<&'static str> {
+    match ending {
+        Ending::Signalled(signal) => sandbox::crash_signal(*signal),
+        Ending::Exited(Some(code)) => code.checked_sub(128).and_then(sandbox::crash_signal),
+        _ => None,
+    }
 }
 
 /// Says when the sandbox was missing, and when it probably caused a failure.
@@ -86,6 +96,7 @@ fn explain(
     output: &mut ToolOutput,
     confinement: &Confinement,
     bytes: &[u8],
+    crash: Option<&str>,
     context: &ToolContext,
 ) {
     if let Some(notice) = sandbox::notice(confinement) {
@@ -94,7 +105,8 @@ fn explain(
     if !output.is_error || !matches!(confinement, Confinement::Sandboxed) {
         return;
     }
-    if let Some(hint) = sandbox::blocked_hint(&String::from_utf8_lossy(bytes), context.sandbox) {
+    let text = String::from_utf8_lossy(bytes);
+    if let Some(hint) = sandbox::blocked_hint(&text, &context.sandbox, crash) {
         output.text.push('\n');
         output.text.push_str(&hint);
     }
@@ -102,6 +114,8 @@ fn explain(
 
 enum Ending {
     Exited(Option<i32>),
+    /// Ended by a signal it did not get from wick.
+    Signalled(i32),
     TimedOut(Duration),
     Cancelled,
     /// The user moved it to the background; it still runs.
@@ -165,7 +179,8 @@ fn wait(
     let mut shown = Instant::now();
     loop {
         if let Ok(Some(status)) = child.try_wait() {
-            return Ending::Exited(status.code());
+            return sandbox::signal_of(status)
+                .map_or(Ending::Exited(status.code()), Ending::Signalled);
         }
         if shown.elapsed() >= LIVE_EVERY {
             shown = Instant::now();
@@ -238,6 +253,7 @@ fn report(output: &str, ending: &Ending, context: &ToolContext) -> ToolOutput {
         Ending::Exited(Some(0)) => ("exit 0".to_owned(), false),
         Ending::Exited(Some(code)) => (format!("exit {code}"), true),
         Ending::Exited(None) => ("killed by a signal".to_owned(), true),
+        Ending::Signalled(signal) => (format!("killed by signal {signal}"), true),
         Ending::TimedOut(after) => (
             format!("timed out after {}s, killed (exit 124)", after.as_secs()),
             true,
@@ -278,6 +294,26 @@ mod tests {
                 && output.text.contains("oops")
                 && output.text.ends_with("exit 3")
         );
+    }
+
+    #[test]
+    fn a_crash_exit_in_the_sandbox_asks_to_leave_it() {
+        let directory = tempfile::tempdir().unwrap();
+        let output = run(
+            &json!({"command": "exit 134"}),
+            &test_context(directory.path()),
+        );
+        let sandboxed = !output.text.contains("sandbox: off");
+        assert!(
+            !sandboxed || output.text.contains(sandbox::CRASHED_IN_SANDBOX),
+            "{}",
+            output.text
+        );
+        let plain = run(
+            &json!({"command": "exit 3"}),
+            &test_context(directory.path()),
+        );
+        assert!(!plain.text.contains(sandbox::CRASHED_IN_SANDBOX));
     }
 
     #[test]

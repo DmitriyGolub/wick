@@ -3,10 +3,11 @@ use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
 use wick_plugins::hooks::settings::HookSettings;
-use wick_tools::{Backend, Sandbox, SandboxMode, SearchSettings, WebSettings};
+use wick_tools::{Backend, SearchSettings, WebSettings};
 
 pub mod edit;
 pub mod grants;
+mod lists;
 mod media;
 
 pub use media::{ImageConfig, MediaChoice, MediaConfig, MediaOptions};
@@ -186,19 +187,6 @@ impl Config {
             .or_else(|| self.models.get(model))
             .and_then(|settings| settings.context)
     }
-
-    pub fn sandbox(&self) -> Result<Sandbox, String> {
-        let mode = SandboxMode::parse(&self.sandbox.mode).ok_or_else(|| {
-            format!(
-                "unknown sandbox mode '{}'; use workspace-write, read-only or off",
-                self.sandbox.mode
-            )
-        })?;
-        Ok(Sandbox {
-            mode,
-            network: self.sandbox.network,
-        })
-    }
 }
 
 /// `[rules]`: `home = false` leaves out the rule files in the home folder.
@@ -272,6 +260,10 @@ pub struct PermissionConfig {
     pub allow: Vec<String>,
     pub ask: Vec<String>,
     pub deny: Vec<String>,
+    /// Commands that only read, after the built-in ones: `"mytool status"` covers
+    /// `mytool status --all`. `read_only_replace = true` drops the built-in ones.
+    pub read_only: Vec<String>,
+    pub read_only_replace: bool,
 }
 
 impl Default for PermissionConfig {
@@ -281,6 +273,8 @@ impl Default for PermissionConfig {
             allow: vec![],
             ask: vec![],
             deny: vec![],
+            read_only: vec![],
+            read_only_replace: false,
         }
     }
 }
@@ -327,6 +321,15 @@ pub struct SandboxConfig {
     /// can reach it; on macOS that includes servers already running on this machine, on Linux
     /// only those the same command started. `true` opens the whole network.
     pub network: bool,
+    /// Commands that get the network inside the sandbox, after the built-in ones such as
+    /// `git fetch`; `network_commands_replace = true` drops those.
+    pub network_commands: Vec<String>,
+    pub network_commands_replace: bool,
+    /// Programs that run outside the sandbox from the start, matched anywhere in the command,
+    /// after the built-in browsers and app bundles on macOS; `outside_sandbox_replace = true`
+    /// drops those.
+    pub outside_sandbox: Vec<String>,
+    pub outside_sandbox_replace: bool,
 }
 
 impl Default for SandboxConfig {
@@ -334,6 +337,10 @@ impl Default for SandboxConfig {
         Self {
             mode: "workspace-write".into(),
             network: false,
+            network_commands: Vec::new(),
+            network_commands_replace: false,
+            outside_sandbox: Vec::new(),
+            outside_sandbox_replace: false,
         }
     }
 }

@@ -160,7 +160,7 @@ pub(super) fn command_prefix(command: &str) -> String {
     }
 }
 
-fn is_subcommand(word: &str) -> bool {
+pub(super) fn is_subcommand(word: &str) -> bool {
     word.chars()
         .next()
         .is_some_and(|first| first.is_ascii_alphabetic())

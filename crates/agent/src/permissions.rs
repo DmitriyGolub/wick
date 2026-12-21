@@ -4,7 +4,9 @@ mod command;
 mod directories;
 mod glob;
 mod grants;
+mod lists;
 mod mcp;
+mod outside;
 mod rule;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -13,9 +15,10 @@ use std::path::Path;
 use serde_json::Value;
 
 pub(crate) use command::is_secret_path;
-pub use command::starts_an_app;
 use command::{is_read_only, split_command};
 pub use grants::{Listed, Source, always_rule, always_rules};
+pub use lists::{Addition, Additions, CommandLists, Entry, ListedCommands, configure, lists};
+pub use outside::CRASHED_IN_SANDBOX;
 use rule::{Rule, matches, parse, show, target, writes_outside};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -82,6 +85,8 @@ pub struct Permissions {
     active_skills: Vec<Rule>,
     /// Folders added with `/add-dir`: writes there count as inside the project.
     added: Vec<std::path::PathBuf>,
+    /// Programs that crashed inside the sandbox in this session.
+    crashed_in_sandbox: BTreeSet<String>,
 }
 
 /// Notes wick adds before a prompt; they start with `[wick: ` and are not shown as prompts.
@@ -99,15 +104,10 @@ pub fn is_wick_note(text: &str) -> bool {
 
 const PLAN_COMMANDS: &str = "plan mode: only read-only commands such as ls, cat, grep, git log; describe the rest in the plan";
 const PLAN_SANDBOX: &str = "plan mode: commands run only inside the sandbox";
-pub const DEFAULT_DENY: &[&str] = &[
-    "read(**/.env*)",
-    "read(**/*.pem)",
-    "read(**/id_*)",
-    "read(**/*.key)",
-    "read(**/auth.json)",
-    "read(**/.credentials.json)",
-    "read(**/.netrc)",
-];
+/// The built-in `deny` rules: `read` of the secret file names in `defaults.toml`.
+pub fn default_deny() -> Vec<String> {
+    lists().secret_rules()
+}
 
 impl Permissions {
     pub fn new(mode: Mode, allow: &[String], ask: &[String], deny: &[String]) -> Self {
@@ -134,6 +134,7 @@ impl Permissions {
             skill_rules: BTreeMap::new(),
             active_skills: Vec::new(),
             added: Vec::new(),
+            crashed_in_sandbox: BTreeSet::new(),
         }
     }
 

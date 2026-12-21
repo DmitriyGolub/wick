@@ -8,7 +8,7 @@ use std::sync::{Arc, OnceLock};
 use serde_json::json;
 use wick_agent::environment::{Environment, system_prompt};
 use wick_agent::hooks::HookState;
-use wick_agent::permissions::{DEFAULT_DENY, Mode, Permissions};
+use wick_agent::permissions::{Mode, Permissions, default_deny};
 use wick_agent::rules::{RuleSources, rules};
 use wick_agent::session::{self as sessions, SessionLog};
 use wick_agent::{Agent, ModelTarget};
@@ -294,7 +294,8 @@ fn permissions(options: &Options, config: &Config, root: &Path) -> Result<Permis
     let mode_name = options.mode.as_deref().unwrap_or(&config.permissions.mode);
     let mode = Mode::parse(mode_name)
         .ok_or_else(|| format!("unknown mode '{mode_name}'; use ask, auto-edit, plan or yolo"))?;
-    let mut deny: Vec<String> = DEFAULT_DENY.iter().map(|rule| (*rule).to_owned()).collect();
+    wick_agent::permissions::configure(&config.command_additions());
+    let mut deny = default_deny();
     deny.extend(config.permissions.deny.iter().cloned());
     let mut permissions = Permissions::new(
         mode,

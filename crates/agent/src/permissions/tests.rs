@@ -9,7 +9,7 @@ fn rules(list: &[&str]) -> Vec<String> {
 }
 
 fn ask_mode() -> Permissions {
-    let deny: Vec<String> = DEFAULT_DENY.iter().map(|rule| (*rule).to_owned()).collect();
+    let deny: Vec<String> = default_deny();
     Permissions::new(Mode::Ask, &rules(&["bash(cargo test*)"]), &[], &deny)
 }
 

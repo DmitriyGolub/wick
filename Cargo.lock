@@ -1018,8 +1018,10 @@ dependencies = [
 name = "wick-agent"
 version = "0.0.1-a"
 dependencies = [
+ "serde",
  "serde_json",
  "tempfile",
+ "toml",
  "wick-wire",
 ]
 

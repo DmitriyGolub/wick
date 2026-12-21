@@ -1,94 +1,14 @@
 //! Shell commands judged by their parts: which ones only read.
 
-use std::path::Path;
-
-/// Redirects that only hide or merge error output, so they do not make a command unsafe.
-const HARMLESS_REDIRECTS: &[&str] = &["2>/dev/null", "2>&1"];
-
-const READ_ONLY_COMMANDS: &[&str] = &[
-    "cd",
-    "ls",
-    "cat",
-    "head",
-    "tail",
-    "wc",
-    "rg",
-    "grep",
-    "pwd",
-    "echo",
-    "which",
-    "file",
-    "stat",
-    "git status",
-    "git diff",
-    "git log",
-    "git show",
-    "git branch",
-    "git ls-files",
-    "git blame",
-    "git rev-parse",
-    "git remote -v",
-    "git tag --list",
-    "gh status",
-    "gh auth status",
-    "gh pr view",
-    "gh pr list",
-    "gh pr diff",
-    "gh pr checks",
-    "gh pr status",
-    "gh issue view",
-    "gh issue list",
-    "gh issue status",
-    "gh run view",
-    "gh run list",
-    "gh repo view",
-    "gh release view",
-    "gh release list",
-    "gh workflow list",
-    "gh workflow view",
-    "gh search",
-    "sort",
-    "uniq",
-    "cut",
-    "tr",
-    "nl",
-    "diff",
-    "du",
-    "tree",
-    "basename",
-    "dirname",
-    "realpath",
-    "jq",
-    "column",
-    "pdfinfo",
-    "pdftotext",
-    "pdffonts",
-    "shasum",
-    "md5",
-    "date",
-];
-
-/// Flags that turn a reading command into one that writes files or runs other programs.
-const UNSAFE_FLAGS: &[&str] = &[
-    "--pre",
-    "--output",
-    "--ext-diff",
-    "-exec",
-    "-execdir",
-    "-ok",
-    "-okdir",
-    "-delete",
-    "-fprint",
-    "-fprint0",
-    "-fprintf",
-    "-fls",
-];
+use super::glob;
+use super::lists::{CommandLists, is_command, lists};
 
 /// Splits `make && test | less` into simple commands, leaving quoted text whole: `grep 'a|b'` is one
 /// command. `None` when the command can't be judged by parts: a substitution, a redirect to a
 /// file or a second line outside single quotes.
 pub(super) fn split_command(command: &str) -> Option<Vec<String>> {
-    let command = HARMLESS_REDIRECTS
+    let command = lists()
+        .harmless_redirects
         .iter()
         .fold(command.to_owned(), |command, redirect| {
             command.replace(redirect, "")
@@ -129,78 +49,56 @@ pub(super) fn split_command(command: &str) -> Option<Vec<String>> {
 /// A command that only reads: on the list, with no flag that writes or runs something, and no
 /// secret file among its words.
 pub(super) fn is_read_only(command: &str) -> bool {
-    let listed = READ_ONLY_COMMANDS
-        .iter()
-        .any(|safe| command == *safe || command.starts_with(&format!("{safe} ")))
-        || command.starts_with("find ");
+    let lists = lists();
     let words: Vec<&str> = command
         .split_whitespace()
         .map(|word| word.trim_matches(['\'', '"']))
         .collect();
-    let writes_a_file = words.first() == Some(&"pdftotext") && !words.contains(&"-");
-    listed
-        && !writes_a_file
-        && !words.iter().any(|word| {
-            UNSAFE_FLAGS
-                .iter()
-                .any(|flag| word == flag || word.starts_with(&format!("{flag}=")))
-                || (words.first() == Some(&"git")
-                    && words.get(1) == Some(&"branch")
-                    && word.starts_with('-'))
-                || (words.first() == Some(&"sort") && word.starts_with("-o"))
-                || is_secret_path(word)
-        })
-}
-
-/// The files `DEFAULT_DENY` keeps from `read`, seen as a word of a command.
-pub(crate) fn is_secret_path(word: &str) -> bool {
-    let slashed = word.replace('\\', "/");
-    let word = slashed.as_str();
-    let name = word.rsplit('/').next().unwrap_or(word);
-    name.starts_with(".env")
-        || name.starts_with("id_")
-        || matches!(name, "auth.json" | ".credentials.json" | ".netrc")
-        || Path::new(name).extension().is_some_and(|extension| {
-            extension.eq_ignore_ascii_case("pem") || extension.eq_ignore_ascii_case("key")
-        })
-        || word.contains(".ssh/")
-        || word.contains(".aws/")
-}
-
-/// Programs that crash inside the macOS sandbox instead of failing cleanly: app bundles and
-/// browsers, which need their own profile folders and services. Started in the sandbox they
-/// abort and macOS shows a crash dialog, so wick asks to run them outside it from the start.
-const NEEDS_OWN_PROCESS: &[&str] = &[
-    ".app/Contents/MacOS/",
-    "google-chrome",
-    "chromium",
-    "playwright",
-    "puppeteer",
-];
-
-/// True on macOS when `command` starts a browser or an app bundle.
-pub fn starts_an_app(command: &str) -> bool {
-    cfg!(target_os = "macos") && {
-        let lowered = command.to_ascii_lowercase();
-        NEEDS_OWN_PROCESS
+    lists
+        .read_only
+        .iter()
+        .any(|entry| is_command(command, &entry.text))
+        && !lacks_output_word(command, &words, lists)
+        && !words
             .iter()
-            .any(|sign| lowered.contains(&sign.to_ascii_lowercase()))
-    }
+            .any(|word| writes_with(command, word, lists) || is_secret_path(word))
 }
 
-#[cfg(all(test, target_os = "macos"))]
-mod app_tests {
-    use super::starts_an_app;
+/// A command such as `pdftotext a.pdf out.txt` that writes a file unless its output word is
+/// among its words.
+fn lacks_output_word(command: &str, words: &[&str], lists: &CommandLists) -> bool {
+    lists
+        .output_word
+        .iter()
+        .any(|(program, word)| is_command(command, program) && !words.contains(&word.as_str()))
+}
 
-    #[test]
-    fn browsers_and_app_bundles_leave_the_sandbox() {
-        assert!(starts_an_app(
-            "\"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome\" --headless --print-to-pdf=a.pdf a.html"
-        ));
-        assert!(starts_an_app("npx playwright test"));
-        assert!(!starts_an_app("cargo test"));
-        assert!(!starts_an_app("pandoc a.html -o a.pdf"));
-    }
+/// A word that makes `command` write or run something: a flag that does so for any command,
+/// or one that does for this command.
+fn writes_with(command: &str, word: &str, lists: &CommandLists) -> bool {
+    lists
+        .unsafe_flags
+        .iter()
+        .any(|flag| word == flag || word.starts_with(&format!("{flag}=")))
+        || lists.writing_flags.iter().any(|(program, flags)| {
+            is_command(command, program) && flags.iter().any(|flag| word.starts_with(flag.as_str()))
+        })
+}
+
+/// A word of a command that names a file `read` keeps closed: a secret file name or a file in
+/// a secret folder, case ignored.
+pub(crate) fn is_secret_path(word: &str) -> bool {
+    let lists = lists();
+    let path = word.replace('\\', "/").to_lowercase();
+    let name = path.rsplit('/').next().unwrap_or(&path);
+    lists
+        .secret_names
+        .iter()
+        .any(|pattern| glob::matches(&pattern.to_lowercase(), name))
+        || lists
+            .secret_folders
+            .iter()
+            .any(|folder| path.contains(&format!("{}/", folder.to_lowercase())))
 }
 
 #[cfg(test)]
@@ -231,5 +129,11 @@ mod split_tests {
         );
         assert!(!is_read_only("pdftotext a.pdf out.txt"));
         assert!(!is_read_only("sort -o out.txt in.txt"));
+        assert!(!is_read_only("git branch -D main"));
+        assert!(is_read_only("git branch"));
+        assert!(!is_read_only("find . -delete"));
+        assert!(!is_read_only("cat ~/.ssh/config"));
+        assert!(!is_read_only("cat KEYS/Server.PEM"));
+        assert!(is_read_only("pdftotext a.pdf -"));
     }
 }

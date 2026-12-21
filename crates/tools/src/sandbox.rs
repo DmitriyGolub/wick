@@ -8,6 +8,7 @@ mod seatbelt;
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use crate::ToolContext;
@@ -23,6 +24,26 @@ const BLOCKED_SIGNS: &[&str] = &[
     "abort trap",
 ];
 
+/// The words of the advice after a sandboxed program crashed; the agent looks for them to run
+/// the program outside the sandbox next time.
+pub const CRASHED_IN_SANDBOX: &str = "crashed inside the sandbox";
+
+#[cfg(target_os = "linux")]
+const BUS_ERROR: i32 = 7;
+#[cfg(not(target_os = "linux"))]
+const BUS_ERROR: i32 = 10;
+
+/// Signals that mean a program crashed rather than was stopped. Programs that need services the
+/// sandbox closes, such as browsers and app bundles on macOS, abort instead of failing cleanly.
+const CRASH_SIGNALS: &[(i32, &str)] = &[
+    (4, "SIGILL"),
+    (5, "SIGTRAP"),
+    (6, "SIGABRT"),
+    (8, "SIGFPE"),
+    (BUS_ERROR, "SIGBUS"),
+    (11, "SIGSEGV"),
+];
+
 /// Paths inside the project that stay closed even when the project is open for writing: a
 /// hook, a config line, an MCP server or a skill written here would later run outside the
 /// sandbox.
@@ -34,38 +55,6 @@ const PROTECTED: &[&str] = &[
     ".agents",
     ".claude",
     ".codex",
-];
-
-/// Per-user caches that build tools and package managers write to even when they only read
-/// what is installed, under the home folder: Python's bytecode cache on macOS, pip, uv,
-/// Poetry, npm, Yarn, pnpm, Bun, Deno, Go, Cargo, Gradle and Maven. Only these are opened;
-/// the rest of `~/.cache`, `~/Library` and the dot folders that hold keys stay closed, and
-/// `~/.cargo` itself stays closed because its config and credentials live there.
-const TOOL_CACHES: &[&str] = &[
-    "Library/Caches/com.apple.python",
-    "Library/Caches/pip",
-    "Library/Caches/pypoetry",
-    "Library/Caches/Yarn",
-    "Library/Caches/pnpm",
-    "Library/Caches/go-build",
-    "Library/Caches/deno",
-    "Library/Caches/node-gyp",
-    ".cache/pip",
-    ".cache/uv",
-    ".cache/pypoetry",
-    ".cache/pre-commit",
-    ".cache/yarn",
-    ".cache/pnpm",
-    ".cache/go-build",
-    ".cache/deno",
-    ".cache/node-gyp",
-    ".npm",
-    ".bun/install/cache",
-    ".cargo/registry",
-    ".cargo/git",
-    ".cargo/.package-cache",
-    ".gradle/caches",
-    ".m2/repository",
 ];
 
 static NOTICE_GIVEN: AtomicBool = AtomicBool::new(false);
@@ -93,10 +82,14 @@ impl SandboxMode {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Sandbox {
     pub mode: SandboxMode,
     pub network: bool,
+    /// Commands that get the network inside the sandbox when every part of a command is one.
+    pub network_commands: Arc<[String]>,
+    /// Caches under the home folder that stay writable, relative to it.
+    pub tool_caches: Arc<[String]>,
 }
 
 /// Folders a sandboxed command may write to, and paths inside them it may not.
@@ -130,44 +123,18 @@ pub(crate) fn launch(script: &str, cwd: &Path, context: &ToolContext, escalated:
             confinement: Confinement::Off,
         };
     }
-    let mut grants = grants(context.sandbox.mode, &context.root, &context.spill_dir);
+    let mut grants = grants(&context.sandbox, &context.root, &context.spill_dir);
     if context.sandbox.mode == SandboxMode::WorkspaceWrite {
         grants
             .writable
             .extend(existing(&context.added_directories()));
     }
-    let network = context.sandbox.network || reaches_out(script);
+    let network = context.sandbox.network || reaches_out(script, &context.sandbox.network_commands);
     confined(script, cwd, &grants, network)
 }
 
-/// Commands whose whole job is the network: GitHub, git remotes and package downloads. They
-/// get it inside the sandbox, which still keeps their writes in the project; code they could
-/// run, such as tests, stays offline.
-const NETWORK_COMMANDS: &[&str] = &[
-    "gh",
-    "git fetch",
-    "git pull",
-    "git push",
-    "git clone",
-    "git ls-remote",
-    "git submodule update",
-    "npm install",
-    "npm ci",
-    "npm view",
-    "pnpm install",
-    "yarn install",
-    "bun install",
-    "pip install",
-    "pip download",
-    "uv sync",
-    "uv add",
-    "uv pip install",
-    "cargo fetch",
-    "go mod download",
-];
-
 /// True when every part of `script` is one of the network commands.
-fn reaches_out(script: &str) -> bool {
+fn reaches_out(script: &str, network_commands: &[String]) -> bool {
     let parts: Vec<&str> = script
         .split(['|', ';', '&', '\n'])
         .map(str::trim)
@@ -177,7 +144,7 @@ fn reaches_out(script: &str) -> bool {
         && !script.contains("$(")
         && !script.contains('`')
         && parts.iter().all(|part| {
-            NETWORK_COMMANDS
+            network_commands
                 .iter()
                 .any(|command| *part == *command || part.starts_with(&format!("{command} ")))
         })
@@ -185,7 +152,10 @@ fn reaches_out(script: &str) -> bool {
 
 #[cfg(test)]
 mod network_tests {
-    use super::reaches_out;
+    fn reaches_out(script: &str) -> bool {
+        let commands = ["gh", "git fetch", "git pull", "npm install"].map(String::from);
+        super::reaches_out(script, &commands)
+    }
 
     #[test]
     fn only_network_commands_get_the_network() {
@@ -289,10 +259,32 @@ pub fn blocked_reason(output: &str) -> Option<String> {
     })
 }
 
-/// Advice for the model when a sandboxed command failed the way a sandbox makes it fail.
-pub(crate) fn blocked_hint(output: &str, sandbox: Sandbox) -> Option<String> {
+/// The name of `signal` when it means a crash.
+pub(crate) fn crash_signal(signal: i32) -> Option<&'static str> {
+    CRASH_SIGNALS
+        .iter()
+        .find(|(number, _)| *number == signal)
+        .map(|(_, name)| *name)
+}
+
+/// The signal that ended a process, on systems that have signals.
+pub(crate) fn signal_of(status: std::process::ExitStatus) -> Option<i32> {
+    #[cfg(unix)]
+    {
+        std::os::unix::process::ExitStatusExt::signal(&status)
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = status;
+        None
+    }
+}
+
+/// Advice for the model when a sandboxed command failed the way a sandbox makes it fail: an
+/// error a blocked write or network leaves, or a crash signal, named in `crash`.
+pub(crate) fn blocked_hint(output: &str, sandbox: &Sandbox, crash: Option<&str>) -> Option<String> {
     let lowered = output.to_lowercase();
-    if !BLOCKED_SIGNS.iter().any(|sign| lowered.contains(sign)) {
+    if crash.is_none() && !BLOCKED_SIGNS.iter().any(|sign| lowered.contains(sign)) {
         return None;
     }
     let writes = match sandbox.mode {
@@ -304,14 +296,23 @@ pub(crate) fn blocked_hint(output: &str, sandbox: Sandbox) -> Option<String> {
     } else {
         ", no network beyond this machine"
     };
+    let Some(signal) = crash else {
+        return Some(format!(
+            "sandbox: this may have been blocked by the sandbox ({writes}{network}). If the \
+             command needs more, call bash again with \"unsandboxed\": true; the user will be \
+             asked to approve."
+        ));
+    };
     Some(format!(
-        "sandbox: this may have been blocked by the sandbox ({writes}{network}). If the command \
-         needs more, call bash again with \"unsandboxed\": true; the user will be asked to approve."
+        "sandbox: this may have been blocked by the sandbox ({writes}{network}). The program \
+         {CRASHED_IN_SANDBOX} ({signal}), as browsers and app bundles do. Call bash again with \
+         \"unsandboxed\": true; the user will be asked to approve, and later calls of this \
+         program ask to leave the sandbox from the start."
     ))
 }
 
-fn grants(mode: SandboxMode, root: &Path, spill: &Path) -> Grants {
-    if mode != SandboxMode::WorkspaceWrite {
+fn grants(sandbox: &Sandbox, root: &Path, spill: &Path) -> Grants {
+    if sandbox.mode != SandboxMode::WorkspaceWrite {
         return Grants::default();
     }
     let _ = std::fs::create_dir_all(spill);
@@ -324,7 +325,7 @@ fn grants(mode: SandboxMode, root: &Path, spill: &Path) -> Grants {
     candidates.extend(user_cache(&temporary));
     candidates.push(temporary);
     if let Some(home) = std::env::var_os("HOME") {
-        candidates.extend(tool_caches(Path::new(&home)));
+        candidates.extend(cache_folders(sandbox, Path::new(&home)));
     }
     Grants {
         writable: existing(&candidates),
@@ -353,8 +354,12 @@ fn protected(root: &Path) -> Vec<PathBuf> {
         .collect()
 }
 
-fn tool_caches(home: &Path) -> Vec<PathBuf> {
-    TOOL_CACHES.iter().map(|cache| home.join(cache)).collect()
+fn cache_folders(sandbox: &Sandbox, home: &Path) -> Vec<PathBuf> {
+    sandbox
+        .tool_caches
+        .iter()
+        .map(|cache| home.join(cache))
+        .collect()
 }
 
 /// On macOS `TMPDIR` is `/var/folders/…/T`, and compilers keep caches in the `C` next to it.
