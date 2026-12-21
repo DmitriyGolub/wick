@@ -100,7 +100,8 @@ In the conversation, type `/` for the list of commands; it narrows as you type, 
 
 | Command | What it does |
 |---|---|
-| `/model [TEXT]` | lists the chat models of every provider you can reach, with their context size; `/model N` switches, `/model qwen` shows only names with `qwen` and switches at once when one matches |
+| `/model [TEXT]` | opens a list of the chat models of every provider you can reach, with context size and which local one is loaded; type to narrow it, ↑ ↓ and Enter to switch. `/model qwen` switches at once when one name matches |
+| `/resume`, `/clear` | pick an earlier conversation from the same kind of list; `/clear` empties the screen and starts over |
 | `/effort low\|medium\|high` | how hard a reasoning model thinks |
 | `/plan` or Shift+Tab | plan without changing files; after the plan, Enter carries it out in auto-edit |
 | `/mode [ask\|auto-edit\|plan\|yolo]` | show or set the mode; Shift+Tab cycles them |

@@ -66,9 +66,15 @@ pub const COMMANDS: &[Command] = &[
     on_session("/new", "", "start a new conversation", |interface, _| {
         sessions::new_conversation(interface);
     }),
-    on_session("/clear", "", "the same as /new", |interface, _| {
-        sessions::new_conversation(interface);
-    }),
+    on_session(
+        "/clear",
+        "",
+        "clear the screen and start a new conversation",
+        |interface, _| {
+            interface.screen.wipe();
+            sessions::new_conversation(interface);
+        },
+    ),
     on_session(
         "/resume",
         "[N]",

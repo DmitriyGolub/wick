@@ -1,6 +1,8 @@
 //! `/new`, `/resume`: starting over and going back to an earlier conversation.
 
 use super::Interface;
+use super::completion::Choice;
+use super::state::Arguments;
 use crate::paths::Paths;
 use wick_agent::session::{self as sessions, LISTED};
 
@@ -19,9 +21,11 @@ pub fn new_conversation(interface: &mut Interface) {
 
 pub fn resume(interface: &mut Interface, wanted: Option<&str>) {
     let Some(wanted) = wanted else {
-        list_sessions(interface);
+        interface.editor.insert("/resume ");
+        open_list(interface);
         return;
     };
+    interface.completion.arguments = None;
     let folder = Paths::detect().project_sessions(&interface.root);
     let Some(saved) = sessions::find(&folder, wanted) else {
         let count = sessions::list(&folder).len().min(LISTED);
@@ -48,6 +52,34 @@ pub fn resume(interface: &mut Interface, wanted: Option<&str>) {
         }
         Err(error) => interface.say(&format!("cannot open {}: {error}", saved.path.display())),
     }
+}
+
+/// The list under the input after `/resume `: earlier conversations by number, newest first.
+pub fn open_list(interface: &mut Interface) {
+    let saved = sessions::list(&Paths::detect().project_sessions(&interface.root));
+    let mut choices: Vec<Choice> = saved
+        .iter()
+        .take(LISTED)
+        .enumerate()
+        .map(|(index, session)| {
+            let when = session.modified.map_or_else(String::new, crate::clock::ago);
+            Choice {
+                name: (index + 1).to_string(),
+                hint: format!("{when} · {} · {} messages", session.title, session.messages),
+            }
+        })
+        .collect();
+    if choices.is_empty() {
+        choices.push(Choice {
+            name: String::new(),
+            hint: "no earlier conversations in this folder".into(),
+        });
+    }
+    interface.completion.index = 0;
+    interface.completion.arguments = Some(Arguments {
+        command: "/resume",
+        choices,
+    });
 }
 
 pub fn list_sessions(interface: &mut Interface) {

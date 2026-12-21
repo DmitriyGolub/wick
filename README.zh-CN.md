@@ -100,7 +100,8 @@ wick --json -p "…"                            # 以 JSON 输出回答、token�
 
 | 命令 | 作用 |
 |---|---|
-| `/model [TEXT]` | 列出所有可用服务的对话模型及上下文大小；`/model N` 切换，`/model qwen` 只显示名字含 `qwen` 的模型，只有一个时直接切换 |
+| `/model [TEXT]` | 打开所有可用服务的对话模型列表，显示上下文大小以及哪个本地模型已加载；输入文字可筛选，↑ ↓ 加 Enter 切换。`/model qwen` 只匹配一个时直接切换 |
+| `/resume`、`/clear` | 从同样的列表中选择以前的对话；`/clear` 清空屏幕并重新开始 |
 | `/effort low\|medium\|high` | 推理模型思考的力度 |
 | `/plan` 或 Shift+Tab | 只做计划、不改文件；计划给出后按 Enter 即在 auto-edit 下执行 |
 | `/mode [ask\|auto-edit\|plan\|yolo]` | 查看或切换模式；Shift+Tab 依次切换 |

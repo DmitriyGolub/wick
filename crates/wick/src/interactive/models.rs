@@ -5,7 +5,9 @@ use std::time::Duration;
 use wick_wire::ModelEntry;
 
 use super::Interface;
+use super::completion::Choice;
 use super::host;
+use super::state::Arguments;
 use crate::config::Config;
 use crate::paths::Paths;
 
@@ -19,21 +21,64 @@ pub struct Found {
     pub lines: Vec<String>,
     pub choices: Vec<String>,
     pub switch: Option<String>,
+    /// Every model for the list under the input, the current one first marked.
+    pub listed: Option<Vec<Choice>>,
 }
 
 /// The models of one provider, as it listed them.
 type Listing = (String, Vec<ModelEntry>);
 
-/// `/model` lists, `/model N` takes a number from the list, `/model TEXT` switches to an exact
-/// name or to the only model whose name holds TEXT, and lists them when there are more.
+/// `/model` opens the list under the input, `/model N` takes a number from a printed list,
+/// `/model TEXT` switches to an exact name or to the only model whose name holds TEXT, and
+/// lists them when there are more.
 pub fn command(interface: &mut Interface, wanted: Option<&str>) {
-    let chosen = wanted
-        .and_then(|wanted| wanted.parse::<usize>().ok())
-        .and_then(|number| interface.model.choices.get(number.wrapping_sub(1)).cloned());
+    if wanted.is_none() {
+        interface.editor.insert("/model ");
+        open_list(interface);
+        return;
+    }
+    let listed = interface
+        .completion
+        .arguments
+        .take()
+        .filter(|arguments| arguments.command == "/model")
+        .and_then(|arguments| {
+            arguments
+                .choices
+                .into_iter()
+                .find(|choice| Some(choice.name.as_str()) == wanted)
+        })
+        .map(|choice| choice.name);
+    let chosen = listed.or_else(|| {
+        wanted
+            .and_then(|wanted| wanted.parse::<usize>().ok())
+            .and_then(|number| interface.model.choices.get(number.wrapping_sub(1)).cloned())
+    });
     if let Some(name) = chosen {
         switch(interface, &name);
         return;
     }
+    let filter = wanted.map(str::to_owned);
+    interface.say("asking the providers for their models…");
+    ask_providers(interface, filter);
+}
+
+/// The list under the input after `/model `: a waiting line until the providers answer.
+pub fn open_list(interface: &mut Interface) {
+    interface.completion.index = 0;
+    interface.completion.arguments = Some(Arguments {
+        command: "/model",
+        choices: vec![Choice {
+            name: String::new(),
+            hint: "asking the providers for their models…".into(),
+        }],
+    });
+    ask_providers(interface, None);
+}
+
+/// Asks every reachable provider for its models in the background; `filter` picks or prints,
+/// without it the answer fills the list under the input.
+fn ask_providers(interface: &Interface, filter: Option<String>) {
     let Some(session) = interface.session.as_ref() else {
         return;
     };
@@ -41,8 +86,6 @@ pub fn command(interface: &mut Interface, wanted: Option<&str>) {
     let endpoint = session.agent.target.endpoint.clone();
     let current = format!("{}/{}", endpoint.provider, session.agent.target.model);
     let sender = interface.sender.clone();
-    let filter = wanted.map(str::to_owned);
-    interface.say("asking the providers for their models…");
     std::thread::spawn(move || {
         let config = crate::config::load_or_default();
         let mut reachable = crate::providers::reachable(&config);
@@ -52,20 +95,25 @@ pub fn command(interface: &mut Interface, wanted: Option<&str>) {
         {
             reachable.push((endpoint.provider, endpoint.base_url, endpoint.api_key));
         }
-        let listings = gather(&client, reachable);
+        let listings = gather(&client, reachable, &config);
         let known = |provider: &str| crate::providers::is_known(provider, &config);
         let found = match filter {
             Some(filter) => pick(&listings, &current, &filter, known),
-            None => layout(&listings, &current, false),
+            None => Found {
+                listed: Some(list_choices(&listings, &current)),
+                ..Found::default()
+            },
         };
         let _ = sender.send(host::Message::Models(found));
     });
 }
 
-/// Every provider's chat models, asked in parallel.
+/// Every provider's chat models, asked in parallel, with the context size from the config,
+/// the list, or for a cloud model the usual size of its family.
 fn gather(
     client: &wick_wire::Client,
     reachable: Vec<(String, String, Option<String>)>,
+    config: &Config,
 ) -> Vec<Listing> {
     let askers: Vec<_> = reachable
         .into_iter()
@@ -75,15 +123,30 @@ fn gather(
                 let models = client
                     .list_model_entries(&base_url, key.as_deref(), MODEL_LIST_TIMEOUT)
                     .unwrap_or_default();
-                (provider, models)
+                let local = crate::providers::is_local(&base_url);
+                (provider, models, local)
             })
         })
         .collect();
     askers
         .into_iter()
         .filter_map(|asker| asker.join().ok())
-        .map(|(provider, models)| {
-            let chatting = models.into_iter().filter(|model| model.chats).collect();
+        .map(|(provider, models, local)| {
+            let chatting = models
+                .into_iter()
+                .filter(|model| model.chats)
+                .map(|mut model| {
+                    model.window = config
+                        .model_context(&provider, &model.id)
+                        .or(model.window)
+                        .or_else(|| {
+                            (!local)
+                                .then(|| wick_wire::windows::known_window(&model.id))
+                                .flatten()
+                        });
+                    model
+                })
+                .collect();
             (provider, chatting)
         })
         .collect()
@@ -207,8 +270,56 @@ pub fn window_label(tokens: u64) -> String {
     format!("{}K", (tokens + base / 2) / base)
 }
 
+/// Every chat model as a choice: `provider/model`, noted with current, loaded and context size.
+fn list_choices(listings: &[Listing], current: &str) -> Vec<Choice> {
+    let mut choices: Vec<Choice> = listings
+        .iter()
+        .flat_map(|(provider, models)| {
+            models.iter().map(move |model| {
+                let name = format!("{provider}/{}", model.id);
+                let mut notes = Vec::new();
+                if name == current {
+                    notes.push("current".to_owned());
+                }
+                if model.loaded == Some(true) {
+                    notes.push("loaded".to_owned());
+                }
+                if let Some(window) = model.window {
+                    notes.push(format!("{} context", window_label(window)));
+                }
+                Choice {
+                    name,
+                    hint: notes.join(" · "),
+                }
+            })
+        })
+        .collect();
+    if choices.is_empty() {
+        choices.push(Choice {
+            name: String::new(),
+            hint: "no provider answered; wick login PROVIDER adds a key".into(),
+        });
+    }
+    choices
+}
+
 /// Shows what the providers answered, or switches to the one model it named.
 pub fn answered(interface: &mut Interface, found: Found) {
+    if let Some(listed) = found.listed {
+        let typed_nothing = interface.editor.text().trim_end() == "/model";
+        if let Some(arguments) = interface.completion.arguments.as_mut()
+            && arguments.command == "/model"
+        {
+            if typed_nothing {
+                interface.completion.index = listed
+                    .iter()
+                    .position(|choice| choice.hint.starts_with("current"))
+                    .unwrap_or(0);
+            }
+            arguments.choices = listed;
+        }
+        return;
+    }
     if let Some(name) = found.switch {
         switch(interface, &name);
         return;

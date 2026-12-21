@@ -81,6 +81,13 @@ pub fn status_error(
     if (400..500).contains(&status) && mentions(&CONTEXT_SIGNS) {
         return too_long(model, &detail);
     }
+    if mentions(&["failed to load model"]) {
+        return permanent(
+            format!("{provider} could not load {model} ({detail})"),
+            "the model may not fit in memory or its engine may not run it; /model picks another"
+                .into(),
+        );
+    }
     match status {
         401 => permanent(
             format!("{provider} refused the key ({detail})"),

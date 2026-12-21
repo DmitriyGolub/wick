@@ -1,6 +1,7 @@
 //! The list that opens above the input while a `/` command is typed: commands and skills whose
 //! names start with the typed text, ↑ ↓ to pick, Tab to complete, Enter to run, Esc to close.
 //! An `@` word opens the same list with project files; Tab or Enter puts the path in.
+//! After `/model ` or `/resume ` it lists what the command takes, narrowed by the typed text.
 
 use crossterm::event::{KeyCode, KeyEvent};
 use wick_tools::{Skill, SkillKind};
@@ -28,6 +29,9 @@ impl Interface {
         }
         if let Some(query) = self.editor.word_before_cursor().strip_prefix('@') {
             return mentions(&self.completion.files, query);
+        }
+        if let Some((arguments, query)) = self.arguments_typed() {
+            return matching_arguments(&arguments.choices, &query);
         }
         if !typed.starts_with('/')
             || typed.contains(char::is_whitespace)
@@ -71,6 +75,10 @@ impl Interface {
             return false;
         }
         let selected = self.completion.index.min(choices.len() - 1);
+        if let Some((arguments, _)) = self.arguments_typed() {
+            let command = arguments.command;
+            return self.complete_argument(key, command, &choices, selected);
+        }
         match key.code {
             KeyCode::Up => {
                 self.completion.index = selected.checked_sub(1).unwrap_or(choices.len() - 1);
@@ -102,6 +110,61 @@ impl Interface {
         }
     }
 
+    /// The argument list of the command typed so far, and the text after the command.
+    fn arguments_typed(&self) -> Option<(&super::state::Arguments, String)> {
+        let typed = self.editor.text();
+        let (command, query) = typed.split_once(' ')?;
+        let arguments = self.completion.arguments.as_ref()?;
+        (arguments.command == command).then(|| (arguments, query.to_owned()))
+    }
+
+    /// Opens the argument list when `/model ` or `/resume ` has just been typed.
+    pub(super) fn refresh_arguments(&mut self) {
+        let typed = self.editor.text();
+        let Some((command, _)) = typed.split_once(' ') else {
+            return;
+        };
+        let open = self
+            .completion
+            .arguments
+            .as_ref()
+            .is_some_and(|arguments| arguments.command == command);
+        if !open {
+            match command {
+                "/model" => super::models::open_list(self),
+                "/resume" => super::sessions::open_list(self),
+                _ => {}
+            }
+        }
+    }
+
+    fn complete_argument(
+        &mut self,
+        key: &KeyEvent,
+        command: &str,
+        choices: &[Choice],
+        selected: usize,
+    ) -> bool {
+        let picked = &choices[selected].name;
+        match key.code {
+            KeyCode::Up => {
+                self.completion.index = selected.checked_sub(1).unwrap_or(choices.len() - 1);
+            }
+            KeyCode::Down => self.completion.index = (selected + 1) % choices.len(),
+            KeyCode::Tab if !picked.is_empty() => {
+                self.take_choice(&format!("{command} {picked}"), "");
+            }
+            KeyCode::Enter if !picked.is_empty() => {
+                self.take_choice(&format!("{command} {picked}"), "");
+                self.submit();
+            }
+            KeyCode::Esc => self.completion.closed_at = Some(self.editor.text()),
+            KeyCode::Tab | KeyCode::Enter => {}
+            _ => return false,
+        }
+        true
+    }
+
     fn take_choice(&mut self, name: &str, after: &str) {
         self.editor.clear();
         self.editor.insert(&format!("{name}{after}"));
@@ -115,6 +178,19 @@ fn taken_on_enter(typed: &str, choices: &[Choice], selected: usize) -> Option<St
     let whole = choices.iter().any(|choice| choice.name == typed);
     let picked = choices.get(selected)?;
     (!whole && picked.name.starts_with(typed)).then(|| picked.name.clone())
+}
+
+/// The values whose name or note holds every typed word; a blank name means still asking.
+fn matching_arguments(choices: &[Choice], query: &str) -> Vec<Choice> {
+    let words: Vec<String> = query.split_whitespace().map(str::to_lowercase).collect();
+    choices
+        .iter()
+        .filter(|choice| {
+            let text = format!("{} {}", choice.name, choice.hint).to_lowercase();
+            choice.name.is_empty() || words.iter().all(|word| text.contains(word.as_str()))
+        })
+        .cloned()
+        .collect()
 }
 
 /// Paths that start with `query` first, then those whose file name does, then any that

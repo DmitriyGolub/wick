@@ -138,6 +138,14 @@ pub struct Completion {
     pub index: usize,
     pub closed_at: Option<String>,
     pub files: Vec<String>,
+    /// What a command such as `/model` or `/resume` takes, picked from the same list.
+    pub arguments: Option<Arguments>,
+}
+
+/// The values one command takes; empty while they are still being asked for.
+pub struct Arguments {
+    pub command: &'static str,
+    pub choices: Vec<super::completion::Choice>,
 }
 
 /// What the interface remembers to explain the next question or the input.

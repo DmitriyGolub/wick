@@ -95,6 +95,17 @@ impl Screen {
         self.write_and_forget();
     }
 
+    /// `/clear`: empties the screen and the scrollback, as a new conversation starts.
+    pub fn wipe(&mut self) {
+        let _ = queue!(
+            self.frame,
+            Clear(ClearType::All),
+            Clear(ClearType::Purge),
+            MoveTo(0, 0)
+        );
+        self.write_and_forget();
+    }
+
     /// Sends the frame and forgets the live area, so the next frame draws it anew.
     fn write_and_forget(&mut self) {
         let _ = self.out.write_all(&self.frame);

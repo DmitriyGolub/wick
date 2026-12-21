@@ -21,10 +21,21 @@ const NOT_CHAT_WORDS: &[&str] = &[
     "dall-e",
     "transcribe",
     "moderation",
+    "banana",
+    "flux",
+    "imagen",
+    "seedream",
+    "stable-diffusion",
+    "sdxl",
+    "midjourney",
+    "sora",
+    "veo-",
+    "kling",
 ];
 /// Fields of a `/models` entry that hold the context size, as providers name it: `OpenRouter`
 /// and most proxies, vLLM (`max_model_len`) and other gateways.
 const WINDOW_FIELDS: &[&str] = &[
+    "loaded_context_length",
     "context_length",
     "max_model_len",
     "context_window",
@@ -38,6 +49,8 @@ pub struct ModelEntry {
     pub id: String,
     pub window: Option<u64>,
     pub chats: bool,
+    /// Whether the model sits in memory now, where the server says (LM Studio).
+    pub loaded: Option<bool>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -63,7 +76,8 @@ impl Client {
         api_key: Option<&str>,
         timeout: Duration,
     ) -> Option<Vec<String>> {
-        let entries = self.list_model_entries(base_url, api_key, timeout)?;
+        let mut entries = self.list_model_entries(base_url, api_key, timeout)?;
+        entries.sort_by_key(|entry| entry.loaded != Some(true));
         Some(
             entries
                 .into_iter()
@@ -74,13 +88,22 @@ impl Client {
     }
 
     /// Every model of an OpenAI-compatible `/models` endpoint, with what the list says of it.
+    /// LM Studio's own list is read first on a local server: it adds the context size, the
+    /// kind and whether the model is loaded.
     pub fn list_model_entries(
         &self,
         base_url: &str,
         api_key: Option<&str>,
         timeout: Duration,
     ) -> Option<Vec<ModelEntry>> {
-        let url = format!("{}/models", base_url.trim_end_matches('/'));
+        let base = base_url.trim_end_matches('/');
+        if is_local(base) {
+            let root = base.trim_end_matches("/v1");
+            if let Some(body) = self.get_json(&format!("{root}/api/v0/models"), None, timeout) {
+                return Some(model_entries(&body));
+            }
+        }
+        let url = format!("{base}/models");
         let body = self.get_json(&url, api_key, timeout)?;
         Some(model_entries(&body))
     }
@@ -104,7 +127,9 @@ impl Client {
         let timeout = Duration::from_millis(800);
         if let Some(info) = self.get_json(&format!("{root}/api/v0/models/{model}"), None, timeout) {
             return ModelFacts {
-                window: info["loaded_context_length"].as_u64(),
+                window: info["loaded_context_length"]
+                    .as_u64()
+                    .or_else(|| info["max_context_length"].as_u64()),
                 sees_images: info["type"].as_str().map(|kind| kind == "vlm"),
                 slots: None,
             };
@@ -201,13 +226,21 @@ fn model_entries(body: &Value) -> Vec<ModelEntry> {
         .flatten()
         .filter_map(|model| {
             let id = model["id"].as_str()?.to_owned();
+            let embeds = model["type"] == "embeddings";
             Some(ModelEntry {
                 window: listed_window(model),
-                chats: chats(&id, &model["architecture"]["output_modalities"]),
+                chats: !embeds && chats(&id, &model["architecture"]["output_modalities"]),
+                loaded: model["state"].as_str().map(|state| state == "loaded"),
                 id,
             })
         })
         .collect()
+}
+
+fn is_local(base_url: &str) -> bool {
+    ["//127.0.0.1", "//localhost", "//[::1]"]
+        .iter()
+        .any(|host| base_url.contains(host))
 }
 
 fn listed_window(model: &Value) -> Option<u64> {
@@ -218,14 +251,16 @@ fn listed_window(model: &Value) -> Option<u64> {
         .filter(|window| *window > 0)
 }
 
-/// Whether a model answers in text: `OpenRouter` lists its output modalities, other servers
-/// only the name tells.
+/// Whether a model answers in text: the name of an image or video family says no, since some
+/// proxies list those as text models; otherwise the output modalities when listed.
 fn chats(id: &str, output_modalities: &Value) -> bool {
-    if let Some(modalities) = output_modalities.as_array() {
-        return modalities.iter().any(|modality| modality == "text");
-    }
     let name = id.to_ascii_lowercase();
-    !NOT_CHAT_WORDS.iter().any(|word| name.contains(word))
+    if NOT_CHAT_WORDS.iter().any(|word| name.contains(word)) {
+        return false;
+    }
+    output_modalities
+        .as_array()
+        .is_none_or(|modalities| modalities.iter().any(|modality| modality == "text"))
 }
 
 #[cfg(test)]

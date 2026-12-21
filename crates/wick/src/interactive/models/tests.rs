@@ -2,6 +2,7 @@ use super::*;
 
 fn entry(id: &str, window: Option<u64>) -> ModelEntry {
     ModelEntry {
+        loaded: None,
         id: id.into(),
         window,
         chats: true,
@@ -89,4 +90,32 @@ fn windows_read_short() {
     assert_eq!(window_label(1_000_000), "1M");
     assert_eq!(window_label(2_000_000), "2M");
     assert_eq!(window_label(40_960), "40K");
+}
+
+#[test]
+fn the_list_under_the_input_names_every_model_with_its_notes() {
+    let mut all = listings();
+    all[1].1[0].loaded = Some(true);
+    let choices = list_choices(&all, "openrouter/qwen/qwen3-coder");
+    let shown: Vec<(String, String)> = choices
+        .into_iter()
+        .map(|choice| (choice.name, choice.hint))
+        .collect();
+    assert_eq!(
+        shown,
+        [
+            (
+                "openrouter/qwen/qwen3-coder".into(),
+                "current · 256K context".into()
+            ),
+            (
+                "openrouter/anthropic/claude-opus-5-5".into(),
+                "1M context".into()
+            ),
+            ("openrouter/anthropic/claude-sonnet-5".into(), String::new()),
+            ("ollama/qwen3:8b".into(), "loaded · 40K context".into()),
+        ]
+    );
+    let empty = list_choices(&[], "x/y");
+    assert!(empty[0].name.is_empty() && empty[0].hint.contains("wick login"));
 }

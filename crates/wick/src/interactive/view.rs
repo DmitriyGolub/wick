@@ -97,11 +97,14 @@ fn activity_lines(interface: &Interface) -> Vec<String> {
     lines
 }
 
+/// Rows the list under the input takes at most; a longer list scrolls with the selection.
+const MOST_CHOICES: usize = 12;
+
 /// Keeps the lines above the input within `room` rows, so the live area never scrolls into the
 /// scrollback: the selected choice and its neighbours first, then the newest lines above them.
 fn fit_to_height(above: &mut Vec<String>, choices: &mut Vec<String>, selected: usize, room: usize) {
     let selected = selected.min(choices.len().saturating_sub(1));
-    let shown = room.min(choices.len());
+    let shown = room.min(choices.len()).min(MOST_CHOICES);
     let start = (selected + 1).saturating_sub(shown).min(choices.len());
     choices.drain(..start);
     choices.truncate(shown);

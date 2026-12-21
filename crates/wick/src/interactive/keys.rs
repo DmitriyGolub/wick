@@ -23,6 +23,7 @@ pub fn handle(interface: &mut Interface, event: &Event) {
             if !answer_confirm(interface, key) && !answer_question(interface, key) {
                 edit(interface, key);
                 interface.refresh_mentions();
+                interface.refresh_arguments();
             }
             if interface.editor.is_empty() {
                 interface.hints.undone_prompt = false;
