@@ -1,0 +1,228 @@
+//! Ctrl+O: the whole conversation as plain text in `$PAGER`, `less -R` by default: prompts,
+//! thoughts, answers and every tool's full output. Search and scrolling come from the pager.
+
+use std::path::Path;
+
+use wick_agent::permissions::is_wick_note;
+use wick_wire::{ContentBlock, Message, Role};
+
+use super::Interface;
+use crate::render::{ANSWER_MARK, THOUGHT_MARK};
+
+const DEFAULT_PAGER: &str = "less -R";
+const CALL_MARK: &str = "●";
+
+/// The text for the pager and the line each tool call starts on, counted from 1.
+pub struct Transcript {
+    pub text: String,
+    pub calls: Vec<(usize, String)>,
+}
+
+/// How a call is named in the transcript, so a cut output can be found in it again.
+pub fn call_title(name: &str, summary: &str) -> String {
+    format!("{CALL_MARK} {name}  {summary}")
+}
+
+pub fn open(interface: &mut Interface) {
+    let Some(session) = interface.session.as_ref() else {
+        interface.say("the transcript opens when the turn ends");
+        return;
+    };
+    if session.agent.history.is_empty() {
+        interface.say("nothing in the transcript yet");
+        return;
+    }
+    let log = session.agent.session.as_ref().map(|log| log.path.clone());
+    let title = log
+        .as_deref()
+        .and_then(wick_agent::session::read_name)
+        .unwrap_or_else(|| "wick conversation".to_owned());
+    let transcript = build(&title, &session.agent.history, &interface.root);
+    let start = interface.hints.last_cut.take().and_then(|cut| {
+        transcript
+            .calls
+            .iter()
+            .rev()
+            .find(|(_, title)| *title == cut)
+            .map(|(line, _)| *line)
+    });
+    let file = std::env::temp_dir().join(format!("wick-transcript-{}.txt", std::process::id()));
+    if let Err(error) = write_private(&file, &transcript.text) {
+        interface.say(&format!("cannot write the transcript: {error}"));
+        return;
+    }
+    let pager = std::env::var("PAGER")
+        .ok()
+        .filter(|value| !value.trim().is_empty())
+        .unwrap_or_else(|| DEFAULT_PAGER.to_owned());
+    if let Err(error) = super::external::hand_over(interface, &with_start(&pager, start), &file) {
+        interface.say(&format!("cannot start {pager}: {error}"));
+    }
+    let _ = std::fs::remove_file(&file);
+}
+
+/// The transcript holds tool output and thoughts, so only its owner may read the file.
+fn write_private(file: &Path, text: &str) -> std::io::Result<()> {
+    use std::io::Write;
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    options.open(file)?.write_all(text.as_bytes())
+}
+
+/// `less` opens at the cut call, or at the end; other pagers as they are.
+fn with_start(pager: &str, line: Option<usize>) -> String {
+    let program = pager.split_whitespace().next().unwrap_or_default();
+    if program != "less" && !program.ends_with("/less") {
+        return pager.to_owned();
+    }
+    match line {
+        Some(line) => format!("{pager} +{line}g"),
+        None => format!("{pager} +G"),
+    }
+}
+
+/// The conversation as plain text: each call with its full output under it.
+pub fn build(title: &str, history: &[Message], root: &Path) -> Transcript {
+    let mut transcript = Transcript {
+        text: format!("{title}\n"),
+        calls: Vec::new(),
+    };
+    let mut pending: Vec<(String, String)> = Vec::new();
+    for message in history {
+        for block in &message.content {
+            match (message.role, block) {
+                (Role::User, ContentBlock::Text { text }) if is_wick_note(text) => {}
+                (Role::User, ContentBlock::Text { text }) => transcript.block("›", text),
+                (Role::Assistant, ContentBlock::Text { text }) => {
+                    transcript.block(ANSWER_MARK, text);
+                }
+                (_, ContentBlock::Thinking { text, .. }) => transcript.block(THOUGHT_MARK, text),
+                (_, ContentBlock::Image { .. }) => transcript.block("›", "[image]"),
+                (
+                    _,
+                    ContentBlock::ToolCall {
+                        id,
+                        name,
+                        arguments,
+                    },
+                ) => {
+                    let summary = wick_agent::summary_in(name, arguments, root);
+                    pending.push((id.clone(), call_title(name, &summary)));
+                }
+                (
+                    _,
+                    ContentBlock::ToolResult {
+                        call_id, content, ..
+                    },
+                ) => {
+                    let title = pending
+                        .iter()
+                        .find(|(id, _)| id == call_id)
+                        .map_or_else(|| CALL_MARK.to_owned(), |(_, title)| title.clone());
+                    transcript.call(&title, &result_text(content));
+                }
+            }
+        }
+    }
+    transcript
+}
+
+impl Transcript {
+    fn line_count(&self) -> usize {
+        self.text.lines().count()
+    }
+
+    fn block(&mut self, mark: &str, text: &str) {
+        let text = text.trim();
+        if text.is_empty() {
+            return;
+        }
+        self.text.push('\n');
+        for (index, line) in text.lines().enumerate() {
+            let lead = if index == 0 { mark } else { " " };
+            self.text.push_str(format!("{lead} {line}").trim_end());
+            self.text.push('\n');
+        }
+    }
+
+    fn call(&mut self, title: &str, output: &str) {
+        self.text.push('\n');
+        self.calls.push((self.line_count() + 1, title.to_owned()));
+        self.text.push_str(title);
+        self.text.push('\n');
+        for line in output.trim_end().lines() {
+            self.text.push_str(format!("  │ {line}").trim_end());
+            self.text.push('\n');
+        }
+    }
+}
+
+fn result_text(content: &[ContentBlock]) -> String {
+    content
+        .iter()
+        .map(|block| match block {
+            ContentBlock::Text { text } => text.as_str(),
+            ContentBlock::Image { .. } => "[image]",
+            _ => "",
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    #[test]
+    fn every_output_is_whole_and_each_call_has_its_line() {
+        let output = (1..=30)
+            .map(|number| format!("line {number}"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        let history = [
+            Message::user_text("list it"),
+            Message {
+                role: Role::Assistant,
+                content: vec![
+                    ContentBlock::Thinking {
+                        text: "use ls".into(),
+                        signature: None,
+                    },
+                    ContentBlock::ToolCall {
+                        id: "c1".into(),
+                        name: "bash".into(),
+                        arguments: json!({"command": "ls"}),
+                    },
+                ],
+            },
+            Message {
+                role: Role::User,
+                content: vec![ContentBlock::ToolResult {
+                    call_id: "c1".into(),
+                    content: vec![ContentBlock::Text { text: output }],
+                    is_error: false,
+                }],
+            },
+        ];
+        let transcript = build("auth", &history, Path::new("/work"));
+        let lines: Vec<&str> = transcript.text.lines().collect();
+        assert_eq!(&lines[..6], ["auth", "", "› list it", "", "∴ use ls", ""]);
+        assert_eq!(transcript.calls, [(7, "● bash  ls".to_owned())]);
+        assert_eq!(lines[6], "● bash  ls");
+        assert_eq!(lines[36], "  │ line 30");
+    }
+
+    #[test]
+    fn only_less_is_told_where_to_start() {
+        assert_eq!(with_start("less -R", Some(12)), "less -R +12g");
+        assert_eq!(with_start("/usr/bin/less", None), "/usr/bin/less +G");
+        assert_eq!(
+            with_start("bat --paging=always", Some(3)),
+            "bat --paging=always"
+        );
+    }
+}

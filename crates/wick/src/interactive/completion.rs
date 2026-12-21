@@ -45,7 +45,7 @@ impl Interface {
             return mentions(&self.completion.files, query);
         }
         if let Some((arguments, query)) = self.arguments_typed() {
-            return matching_arguments(&arguments.choices, &query);
+            return matching_arguments(&arguments.choices, &arguments.searched, &query);
         }
         if !typed.starts_with('/')
             || typed.contains(char::is_whitespace)
@@ -183,6 +183,7 @@ impl Interface {
             match command {
                 "/model" => super::models::open_list(self),
                 "/resume" => super::sessions::open_list(self),
+                super::rewind::COMMAND => super::rewind::open_list(self),
                 "/mode" => self.open_fixed("/mode", MODES),
                 "/effort" => self.open_fixed("/effort", EFFORTS),
                 _ => {}
@@ -193,6 +194,7 @@ impl Interface {
     fn open_fixed(&mut self, command: &'static str, values: &[(&str, &str)]) {
         self.completion.index = 0;
         self.completion.arguments = Some(super::state::Arguments {
+            searched: Vec::new(),
             command,
             choices: values
                 .iter()
@@ -225,6 +227,15 @@ impl Interface {
                 self.submit();
             }
             KeyCode::Esc => self.completion.closed_at = Some(self.editor.text()),
+            KeyCode::Char('x')
+                if command == "/resume"
+                    && !picked.is_empty()
+                    && key
+                        .modifiers
+                        .contains(crossterm::event::KeyModifiers::CONTROL) =>
+            {
+                super::sessions::propose_delete(self, &picked.clone());
+            }
             KeyCode::Tab | KeyCode::Enter => {}
             _ => return false,
         }
@@ -300,16 +311,19 @@ fn edit_distance(left: &[char], right: &[char]) -> usize {
     previous[right.len()]
 }
 
-/// The values whose name or note holds every typed word; a blank name means still asking.
-fn matching_arguments(choices: &[Choice], query: &str) -> Vec<Choice> {
+/// The values whose name, note or searched text holds every typed word; a blank name means
+/// still asking.
+fn matching_arguments(choices: &[Choice], searched: &[String], query: &str) -> Vec<Choice> {
     let words: Vec<String> = query.split_whitespace().map(str::to_lowercase).collect();
     choices
         .iter()
-        .filter(|choice| {
-            let text = format!("{} {}", choice.name, choice.hint).to_lowercase();
+        .enumerate()
+        .filter(|(index, choice)| {
+            let more = searched.get(*index).map_or("", String::as_str);
+            let text = format!("{} {} {more}", choice.name, choice.hint).to_lowercase();
             choice.name.is_empty() || words.iter().all(|word| text.contains(word.as_str()))
         })
-        .cloned()
+        .map(|(_, choice)| choice.clone())
         .collect()
 }
 
@@ -425,6 +439,27 @@ mod tests {
         assert_eq!(closest("/statuslines", &known), Some("/statusline"));
         assert_eq!(closest("/zzzzzz", &known), None);
         assert_eq!(edit_distance(&['a', 'b'], &['b', 'a']), 2);
+    }
+
+    #[test]
+    fn arguments_are_found_by_their_searched_text_too() {
+        let choices: Vec<Choice> = ["1", "2"]
+            .map(|name| Choice {
+                name: name.into(),
+                hint: format!("conversation {name}"),
+            })
+            .to_vec();
+        let searched = vec!["fix auth\nadd a zebra test".to_owned(), "docs".to_owned()];
+        let names = |query: &str| -> Vec<String> {
+            matching_arguments(&choices, &searched, query)
+                .into_iter()
+                .map(|choice| choice.name)
+                .collect()
+        };
+        assert_eq!(names("Zebra"), ["1"]);
+        assert_eq!(names("conversation 2"), ["2"]);
+        assert_eq!(names("nothing"), Vec::<String>::new());
+        assert_eq!(matching_arguments(&choices, &[], "docs"), []);
     }
 
     #[test]

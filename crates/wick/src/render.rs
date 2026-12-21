@@ -13,6 +13,8 @@ pub const WAITING_MARK: &str = "⣿";
 pub const FAILED_MARK: &str = "⡇";
 pub const THOUGHT_MARK: &str = "∴";
 const STEM: &str = "│ ";
+/// The start of the line that stands for the lines left out of a long output.
+pub const CUT_MARK: &str = "… +";
 const DIFF_LINES_SHOWN: usize = 12;
 const DIFF_WIDTH: usize = 72;
 
@@ -185,7 +187,7 @@ fn preview(painter: Painter, body: &str) -> Vec<String> {
             .iter()
             .map(|line| (*line).to_owned())
             .collect();
-        shown.push(format!("… +{hidden} lines"));
+        shown.push(format!("{CUT_MARK}{hidden} lines"));
         shown.extend(
             lines[lines.len() - PREVIEW_TAIL..]
                 .iter()

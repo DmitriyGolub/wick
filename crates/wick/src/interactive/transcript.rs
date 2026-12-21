@@ -16,6 +16,7 @@ const THOUGHT_TAIL_CHARS: usize = 400;
 const SUBAGENT: &str = wick_agent::turn::subagent::NAME;
 const NESTED_MARK: &str = "↳ ";
 const ANSWER_INDENT: usize = 2;
+const THOUGHT_INDENT: &str = "    ";
 
 impl Interface {
     pub(super) fn agent_event(&mut self, event: AgentEvent) {
@@ -77,8 +78,12 @@ impl Interface {
         let thinking = self.stream.thinking.get_or_insert_with(|| Thinking {
             started: Instant::now(),
             tail: String::new(),
+            text: String::new(),
         });
         thinking.tail.push_str(text);
+        if self.stream.full_thinking {
+            thinking.text.push_str(text);
+        }
         let extra = thinking
             .tail
             .chars()
@@ -89,16 +94,32 @@ impl Interface {
         }
     }
 
-    /// Leaves one quiet line in the scrollback where the model thought.
+    /// Leaves one quiet line in the scrollback where the model thought, and with
+    /// `full_thinking` the thought itself under it.
     pub(super) fn end_thinking(&mut self) {
         if let Some(thinking) = self.stream.thinking.take() {
             let seconds = thinking.started.elapsed().as_secs();
-            if seconds > 0 {
+            let full = self.stream.full_thinking && !thinking.text.trim().is_empty();
+            if seconds > 0 || full {
                 self.separate(Block::Work);
                 self.finished
                     .push(render::thought_line(self.painter, seconds));
             }
+            if full {
+                let lines = thought_lines(self.painter, &thinking.text, terminal_width());
+                self.finished.extend(lines);
+            }
         }
+    }
+
+    /// Alt+T: thoughts go to the scrollback whole, or as one line, for the rest of the session.
+    pub(super) fn toggle_thinking(&mut self) {
+        self.stream.full_thinking = !self.stream.full_thinking;
+        self.say(if self.stream.full_thinking {
+            "thoughts are shown whole · Alt+T for one line"
+        } else {
+            "thoughts are shown as one line · Alt+T for whole, Ctrl+O for all of them"
+        });
     }
 
     pub(super) fn answer_text(&mut self, text: &str) {
@@ -179,6 +200,7 @@ impl Interface {
             self.hints.sandbox_reason = wick_tools::blocked_reason(output);
         }
         let width = terminal_width();
+        let full_summary = summary.clone();
         let summary = if name == "bash" {
             let ending = render::without_sandbox_hint(output)
                 .0
@@ -197,6 +219,7 @@ impl Interface {
             }
             None => render::tool_result_lines(self.painter, name, &summary, output, is_error),
         };
+        let lines = self.mark_cut(lines, name, &full_summary);
         let lines = if name == SUBAGENT && std::mem::take(&mut self.hints.subagent) {
             subagent_ending(self.painter, lines, output, is_error)
         } else if self.hints.subagent {
@@ -206,6 +229,27 @@ impl Interface {
         };
         self.finished
             .extend(lines.iter().map(|line| super::screen::fit(line, width)));
+    }
+
+    /// A cut output's marker gets the key that shows the rest, and the call is remembered so
+    /// the transcript opens at it.
+    fn mark_cut(&mut self, lines: Vec<String>, name: &str, summary: &str) -> Vec<String> {
+        let mut cut = false;
+        let lines = lines
+            .into_iter()
+            .map(|line| {
+                if !cut && line.contains(render::CUT_MARK) && line.contains(" lines") {
+                    cut = true;
+                    line.replacen(" lines", " lines · ctrl+o", 1)
+                } else {
+                    line
+                }
+            })
+            .collect();
+        if cut && !self.hints.subagent {
+            self.hints.last_cut = Some(super::pager::call_title(name, summary));
+        }
+        lines
     }
 
     pub(super) fn answer_prefix(&mut self) -> String {
@@ -283,6 +327,22 @@ impl Interface {
     }
 }
 
+/// A thought under its line: dim, italic and indented, wrapped to the screen.
+fn thought_lines(painter: Painter, text: &str, width: usize) -> Vec<String> {
+    let room = width.saturating_sub(THOUGHT_INDENT.len() + 1).max(1);
+    text.trim()
+        .lines()
+        .flat_map(|line| crate::markdown::wrap_plain(line, room))
+        .map(|piece| {
+            if piece.is_empty() {
+                piece
+            } else {
+                format!("{THOUGHT_INDENT}{}", painter.italic(Color::Dim, &piece))
+            }
+        })
+        .collect()
+}
+
 /// A subagent's call under its `agent` line: shifted right, the call itself marked.
 pub(super) fn nest(painter: Painter, lines: Vec<String>) -> Vec<String> {
     let stem = render::stem(painter, "");
@@ -317,6 +377,19 @@ fn subagent_ending(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_whole_thought_is_indented_and_wrapped() {
+        let lines = super::thought_lines(
+            crate::style::Painter::plain(),
+            "first idea\n\nsecond one is longer",
+            16,
+        );
+        assert_eq!(
+            lines,
+            ["    first idea", "", "    second one", "    is longer"]
+        );
+    }
+
     #[test]
     fn a_subagent_call_goes_under_its_agent_line() {
         let lines = vec![

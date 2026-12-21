@@ -19,8 +19,15 @@ const TWO_COLUMNS_WIDTH: usize = 70;
 #[derive(Debug, Clone, Copy)]
 pub enum Pending {
     ControlX,
-    Quit { key: &'static str, at: Instant },
-    Clear { at: Instant },
+    Quit {
+        key: &'static str,
+        at: Instant,
+    },
+    Clear {
+        at: Instant,
+    },
+    /// A first Esc on an empty input; a second one opens the rewind list.
+    Escape(Instant),
 }
 
 pub fn handle(interface: &mut Interface, event: &Event) {
@@ -89,14 +96,9 @@ pub fn panel_lines(width: usize) -> Vec<String> {
         .collect()
 }
 
-/// `y` or Enter does what `/undo` proposed, anything else leaves it.
+/// Keys for a question that waits: `y` or Enter for `/undo`, the list for a rewind.
 fn answer_confirm(interface: &mut Interface, key: &KeyEvent) -> bool {
-    if interface.confirm.is_none() {
-        return false;
-    }
-    let accepted = matches!(key.code, KeyCode::Char('y' | 'Y') | KeyCode::Enter);
-    undo::confirm(interface, accepted);
-    true
+    undo::answer(interface, key)
 }
 
 /// Keys for a pending approval: `y`, `a`, `n` then a reason, `Esc` to stop.
@@ -185,6 +187,14 @@ fn command(interface: &mut Interface, key: &KeyEvent, pending: Option<Pending>) 
         {
             pull_back_queued(interface);
         }
+        KeyCode::Esc if interface.editor.is_empty() => match pending {
+            Some(Pending::Escape(at)) if at.elapsed() < CLEAR_WINDOW => {
+                super::rewind::open_list(interface);
+            }
+            _ => interface.pending = Some(Pending::Escape(Instant::now())),
+        },
+        KeyCode::Char('o') if control => super::pager::open(interface),
+        KeyCode::Char('t') if alt => interface.toggle_thinking(),
         KeyCode::Char('c') if control => control_c(interface, pending),
         KeyCode::Char('d') if control && interface.editor.is_empty() => {
             if idle {

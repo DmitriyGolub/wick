@@ -67,6 +67,7 @@ pub fn command(interface: &mut Interface, wanted: Option<&str>) {
 pub fn open_list(interface: &mut Interface) {
     interface.completion.index = 0;
     interface.completion.arguments = Some(Arguments {
+        searched: Vec::new(),
         command: "/model",
         choices: vec![Choice {
             name: String::new(),

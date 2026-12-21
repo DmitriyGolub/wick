@@ -101,12 +101,14 @@ wick --json -p "…"                            # 以 JSON 输出回答、token�
 | 命令 | 作用 |
 |---|---|
 | `/model [TEXT]` | 打开所有可用服务的对话模型列表，显示上下文大小以及哪个本地模型已加载；输入文字可筛选，↑ ↓ 加 Enter 切换。`/model qwen` 只匹配一个时直接切换 |
-| `/resume`、`/clear` | 从同样的列表中选择以前的对话；`/clear` 清空屏幕并重新开始 |
+| `/resume`、`/clear` | 从同样的列表中选择以前的对话；输入的文字会搜索所有提问，Ctrl+X 删除选中的对话。`/clear` 清空屏幕并重新开始 |
+| `/fork [NAME]` | 在这个对话的副本中继续；原对话仍在 `/resume` 中 |
 | `/effort low\|medium\|high` | 推理模型思考的力度 |
 | `/plan` 或 Shift+Tab | 只做计划、不改文件；计划给出后按 Enter 即在 auto-edit 下执行 |
 | `/mode [ask\|auto-edit\|plan\|yolo]` | 查看或切换模式；Shift+Tab 依次切换 |
 | `/mode [MODE]` | 显示当前模式，或切换到 ask、auto-edit、plan 或 yolo |
-| `/undo [N]` | 撤销最近几轮：消息和文件改动 |
+| `/rewind`、Esc Esc | 列出之前的提问，附带时间和改动的文件数；选中一条，再选择回退代码、对话或两者。提问会回到输入框 |
+| `/undo [N]` | 撤销最近 N 轮：消息和文件改动；不带数字时打开 `/rewind` |
 | `/compact` | 折叠较早的轮次；接近上下文上限时 wick 会自动做 |
 | `/status` | 模型、服务商和主机、已用上下文、费用、缓存、沙箱和 MCP 服务器 |
 | `/init` | 模型研究项目并写出 `AGENTS.md`，已有的则更新它 |
@@ -134,9 +136,11 @@ wick --json -p "…"                            # 以 JSON 输出回答、token�
 | Ctrl+_、Alt+Z | 撤销输入框里最后一个词或一次剪切 |
 | Ctrl+V，或粘贴、拖入图片路径 | 附加图片；在 `@` 列表里选中图片也一样 |
 | Ctrl+G、Ctrl+X Ctrl+E | 在 `$EDITOR` 中编写输入 |
+| Ctrl+O | 在 `$PAGER`（默认 `less`）中查看整个对话：完整的工具输出和思考过程。打开时定位到最后一个被截成 `… +N lines · ctrl+o` 的输出 |
+| Alt+T | 本次会话中思考过程完整显示或只显示一行；`[interface] thinking = "full"` 默认完整显示 |
 | Ctrl+A/E/K/U/W/Y、Alt+B/F/D | readline 式编辑 |
 | Ctrl+Z | 挂起；`fg` 恢复 |
-| 按两次 Ctrl+C 或 Ctrl+D | 退出 |
+| 按两次 Ctrl+C 或 Ctrl+D | 退出；wick 会打印 `wick -r ID` 以便继续 |
 
 长段粘贴显示为 `[Pasted 43 lines]`，模型会收到完整内容。`cat log | wick -p "解释"` 会把管道里的文本附加到输入中。
 

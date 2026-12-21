@@ -188,13 +188,8 @@ fn running_tool_lines(interface: &Interface) -> Vec<String> {
 }
 
 fn status_line(interface: &Interface) -> Option<String> {
-    let painter = interface.painter;
-    if interface.confirm.is_some() {
-        return Some(render::question_line(
-            painter,
-            "undo this?",
-            "y yes · any other key no",
-        ));
+    if let Some(lines) = super::undo::question_lines(interface) {
+        return Some(lines.join("\n"));
     }
     if let Some(approval) = &interface.approval {
         return Some(approval_lines(interface, approval).join("\n"));
@@ -313,6 +308,12 @@ fn footer(interface: &Interface) -> Vec<String> {
         && at.elapsed() < super::keys::CLEAR_WINDOW
     {
         let hint = "  press Esc again to clear the input; ↑ brings it back";
+        return vec![interface.painter.paint(Color::Amber, hint)];
+    }
+    if let Some(super::keys::Pending::Escape(at)) = interface.pending
+        && at.elapsed() < super::keys::CLEAR_WINDOW
+    {
+        let hint = "  press Esc again to rewind to an earlier prompt";
         return vec![interface.painter.paint(Color::Amber, hint)];
     }
     if let Some(lines) = &interface.services.statusline.lines {

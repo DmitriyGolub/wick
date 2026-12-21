@@ -1,16 +1,17 @@
 //! The `/` commands: one table that the list above the input, `/help` and the dispatch share.
 
 use super::{Interface, assist, compaction, diff, models, remote, sessions, share};
-use super::{skills, status, undo};
+use super::{rewind, skills, status, undo};
 use crate::style::Color;
 
 /// The keys, `·` between them; `/help` prints the lines and `?` lays the keys out in columns.
-pub const KEYS: [&str; 5] = [
+pub const KEYS: [&str; 6] = [
     "Enter sends · Shift+Enter, Ctrl+J or \\ Enter new line · ↑ ↓ history · Ctrl+R search",
     "Esc stops the turn · Ctrl+C clears the input, twice quits · Shift+Tab switches the mode",
     "Esc Esc clears the input, ↑ brings it back · ↑ edits a queued message · Ctrl+_ undoes",
     "Ctrl+G or Ctrl+X Ctrl+E opens $EDITOR · Ctrl+K Ctrl+Y cut and paste · Ctrl+Z suspends",
     "/ commands · @ files · !command shell · Ctrl+V or a pasted picture path adds an image",
+    "Ctrl+O the whole transcript in $PAGER · Alt+T thoughts whole or one line · Esc Esc rewinds",
 ];
 const USAGE_WIDTH: usize = 19;
 
@@ -82,9 +83,21 @@ pub const COMMANDS: &[Command] = &[
         |interface, arguments| sessions::resume(interface, arguments.first),
     ),
     on_session(
+        "/fork",
+        "[NAME]",
+        "continue in a copy of this conversation; the original stays in /resume",
+        |interface, arguments| sessions::fork(interface, arguments.rest),
+    ),
+    on_session(
+        "/rewind",
+        "[N]",
+        "pick an earlier prompt and go back: code, conversation or both",
+        |interface, arguments| rewind::command(interface, arguments.rest),
+    ),
+    on_session(
         "/undo",
         "[N]",
-        "take back the last turn, or N turns: messages and file changes",
+        "take back the last N turns: messages and file changes; alone, as /rewind",
         |interface, arguments| undo::propose(interface, arguments.first),
     ),
     on_session(

@@ -42,6 +42,8 @@ pub struct Modes {
 pub struct Thinking {
     pub started: Instant,
     pub tail: String,
+    /// The whole thought, for `[interface] thinking = "full"`.
+    pub text: String,
 }
 
 /// The turn that runs now, or ran last: when it began, what it does and how far it got.
@@ -70,6 +72,8 @@ pub struct Stream {
     pub markdown: Markdown,
     pub previous: Option<Block>,
     pub thinking: Option<Thinking>,
+    /// Thoughts go to the scrollback whole, not as one line; Alt+T flips it.
+    pub full_thinking: bool,
 }
 
 /// What the session used and cost, and how full the context is.
@@ -149,6 +153,9 @@ pub struct Completion {
 pub struct Arguments {
     pub command: &'static str,
     pub choices: Vec<super::completion::Choice>,
+    /// More text each choice is found by, beside its name and note, such as every prompt of a
+    /// conversation; empty when there is none.
+    pub searched: Vec<String>,
 }
 
 /// What the interface remembers to explain the next question or the input.
@@ -162,6 +169,8 @@ pub struct Hints {
     pub subagent: bool,
     /// The model answered in plan mode: Enter on an empty input carries the plan out.
     pub plan_offer: bool,
+    /// The last call whose output was cut, as the transcript names it, for Ctrl+O to open at.
+    pub last_cut: Option<String>,
 }
 
 #[cfg(test)]

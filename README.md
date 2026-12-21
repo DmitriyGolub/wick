@@ -101,12 +101,14 @@ In the conversation, type `/` for the list of every command and skill; it narrow
 | Command | What it does |
 |---|---|
 | `/model [TEXT]` | opens a list of the chat models of every provider you can reach, with context size and which local one is loaded; type to narrow it, ↑ ↓ and Enter to switch. `/model qwen` switches at once when one name matches |
-| `/resume`, `/clear` | pick an earlier conversation from the same kind of list; `/clear` empties the screen and starts over |
+| `/resume`, `/clear` | pick an earlier conversation from the same kind of list; typing searches every prompt, Ctrl+X deletes the picked one. `/clear` empties the screen and starts over |
+| `/fork [NAME]` | continue in a copy of this conversation; the original stays in `/resume` |
 | `/effort low\|medium\|high` | how hard a reasoning model thinks |
 | `/plan` or Shift+Tab | plan without changing files; after the plan, Enter carries it out in auto-edit |
 | `/mode [ask\|auto-edit\|plan\|yolo]` | show or set the mode; Shift+Tab cycles them |
 | `/mode [MODE]` | shows the mode, or switches to ask, auto-edit, plan or yolo |
-| `/undo [N]` | takes back the last turns, messages and file changes |
+| `/rewind`, Esc Esc | lists your earlier prompts with their age and changed files; pick one, then go back in the code, the conversation or both. The prompt returns to the input |
+| `/undo [N]` | takes back the last N turns, messages and file changes; alone it opens `/rewind` |
 | `/compact` | folds older turns; wick also does it by itself near the context limit |
 | `/status` | model, provider and host, context used, cost, cache, sandbox and MCP servers |
 | `/init` | the model studies the project and writes `AGENTS.md`, or updates the one there |
@@ -134,9 +136,11 @@ In the conversation, type `/` for the list of every command and skill; it narrow
 | Ctrl+_, Alt+Z | undo the last word or cut in the input |
 | Ctrl+V, or paste or drag a picture's path | attach an image; so does picking a picture from the `@` list |
 | Ctrl+G, Ctrl+X Ctrl+E | write the prompt in `$EDITOR` |
+| Ctrl+O | the whole conversation in `$PAGER` (`less` by default): full tool output and thoughts. Opens at the last output cut to `… +N lines · ctrl+o` |
+| Alt+T | thoughts whole or one line for this session; `[interface] thinking = "full"` makes whole the default |
 | Ctrl+A/E/K/U/W/Y, Alt+B/F/D | readline editing |
 | Ctrl+Z | suspend; `fg` brings wick back |
-| Ctrl+C twice, Ctrl+D twice | quit |
+| Ctrl+C twice, Ctrl+D twice | quit; wick prints `wick -r ID` to continue |
 
 A long paste shows as `[Pasted 43 lines]`; the model gets all of it. `cat log | wick -p "explain"` adds the piped text to the prompt.
 

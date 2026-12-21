@@ -200,7 +200,7 @@ fn undo(interface: &mut Interface) {
         interface.reply("nothing to undo in this conversation");
         return;
     };
-    super::undo::propose(interface, None);
+    super::undo::propose(interface, Some("1"));
     if interface.confirm.is_none() {
         return;
     }

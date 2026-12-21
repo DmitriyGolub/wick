@@ -1,24 +1,45 @@
-//! `/undo`: the turns to take back are shown first, and go back only after a `y`.
+//! `/undo N`: the turns to take back are shown first, and go back only after a `y`. The
+//! questions that wait for a key before something is changed or deleted live here too.
+
+use crossterm::event::{KeyCode, KeyEvent};
 
 use super::Interface;
+use super::rewind::{self, Picking};
+use crate::render;
 
 /// A question the interface asks before doing something that changes files.
 pub enum Confirm {
     Undo(usize),
+    /// What a rewind to an earlier prompt brings back, picked from a list.
+    Rewind(Picking),
+    /// Ctrl+X on a conversation in the `/resume` list.
+    Delete(wick_agent::session::Saved),
 }
 
 const PROMPT_WIDTH: usize = 60;
 
+/// `/undo` alone opens the rewind list; `/undo N` asks to take back the last N turns.
 pub fn propose(interface: &mut Interface, turns: Option<&str>) {
-    let turns = turns.and_then(|turns| turns.parse().ok()).unwrap_or(1);
-    let Some(session) = interface.session.as_mut() else {
+    let Some(turns) = turns else {
+        rewind::open_list(interface);
         return;
     };
+    let turns = turns.parse().unwrap_or(1);
+    if describe(interface, turns, "undo").is_some() {
+        interface.confirm = Some(Confirm::Undo(turns));
+    }
+}
+
+/// Says what going back `turns` turns would do: the prompt, and the files it would restore.
+/// Returns whether the files were saved, or nothing when there is no turn to go back to.
+pub fn describe(interface: &mut Interface, turns: usize, verb: &str) -> Option<bool> {
+    let session = interface.session.as_mut()?;
     let Some(plan) = session.checkpoints.plan(turns) else {
-        interface.say("nothing to undo in this conversation");
-        return;
+        interface.say(&format!("nothing to {verb} in this conversation"));
+        return None;
     };
     let too_big = !plan.saved && session.checkpoints.is_too_big();
+    let large = session.checkpoints.large_files();
     let prompt = interface.prompt_at(plan.keep).unwrap_or_default();
     let what = if plan.turns == 1 {
         "the turn".to_owned()
@@ -26,7 +47,7 @@ pub fn propose(interface: &mut Interface, turns: Option<&str>) {
         format!("{} turns, back to", plan.turns)
     };
     interface.say(&format!(
-        "undo {what} “{}”",
+        "{verb} {what} “{}”",
         crate::text::first_line(&prompt, PROMPT_WIDTH)
     ));
     if too_big {
@@ -34,7 +55,6 @@ pub fn propose(interface: &mut Interface, turns: Option<&str>) {
     } else if !plan.saved {
         interface.say("no files changed; only the conversation goes back");
     }
-    let large = session_large_files(interface);
     if large > 0 {
         interface.say(&format!(
             "{} over 5 MB not saved, left as they are",
@@ -49,14 +69,7 @@ pub fn propose(interface: &mut Interface, turns: Option<&str>) {
         };
         interface.say(&format!("  {path}  {what}"));
     }
-    interface.confirm = Some(Confirm::Undo(plan.turns));
-}
-
-fn session_large_files(interface: &Interface) -> usize {
-    interface
-        .session
-        .as_ref()
-        .map_or(0, |session| session.checkpoints.large_files())
+    Some(plan.saved && !plan.files.is_empty())
 }
 
 /// The question `/undo` from the phone asks: the turn's prompt and the files that go back.
@@ -71,15 +84,50 @@ pub fn phone_question(interface: &Interface) -> Option<String> {
     Some(lines.join("\n"))
 }
 
-/// Answers a pending confirmation: `true` does it.
+/// Answers `/undo` from the phone: `true` does it.
 pub fn confirm(interface: &mut Interface, accepted: bool) {
-    let Some(Confirm::Undo(turns)) = interface.confirm.take() else {
-        return;
-    };
-    if !accepted {
-        interface.say("left as it was");
-        return;
+    if let Some(Confirm::Undo(turns)) = interface.confirm.take() {
+        if accepted {
+            take_back(interface, turns);
+        } else {
+            interface.say("left as it was");
+        }
     }
+}
+
+/// Keys while a question waits; false when there is none.
+pub fn answer(interface: &mut Interface, key: &KeyEvent) -> bool {
+    let Some(confirm) = interface.confirm.take() else {
+        return false;
+    };
+    let accepted = matches!(key.code, KeyCode::Char('y' | 'Y') | KeyCode::Enter);
+    match confirm {
+        Confirm::Undo(turns) if accepted => take_back(interface, turns),
+        Confirm::Undo(_) => interface.say("left as it was"),
+        Confirm::Delete(saved) => super::sessions::delete(interface, &saved, accepted),
+        Confirm::Rewind(picking) => rewind::answer(interface, picking, key),
+    }
+    true
+}
+
+/// The question under the conversation while one waits.
+pub fn question_lines(interface: &Interface) -> Option<Vec<String>> {
+    let painter = interface.painter;
+    let question = match interface.confirm.as_ref()? {
+        Confirm::Undo(_) => "undo this?",
+        Confirm::Delete(_) => "delete this conversation?",
+        Confirm::Rewind(picking) => return Some(rewind::lines(painter, picking)),
+    };
+    Some(vec![render::question_line(
+        painter,
+        question,
+        "y yes · any other key no",
+    )])
+}
+
+/// Takes back the last `turns` turns: the files, and the conversation with the prompt put back
+/// in the input.
+pub fn take_back(interface: &mut Interface, turns: usize) {
     let Some(session) = interface.session.as_mut() else {
         return;
     };
@@ -87,16 +135,22 @@ pub fn confirm(interface: &mut Interface, accepted: bool) {
         interface.say("nothing to undo");
         return;
     };
-    let prompt = interface.prompt_at(plan.keep);
+    rewind_conversation(interface, plan.keep);
+    interface.say(&format!("undone · {} restored", files(plan.files.len())));
+    interface.finished.push(String::new());
+}
+
+/// Cuts the conversation back to its first `keep` messages and puts the prompt that followed
+/// them back in the input.
+pub fn rewind_conversation(interface: &mut Interface, keep: usize) {
+    let prompt = interface.prompt_at(keep);
     if let Some(session) = interface.session.as_mut() {
-        session.agent.history.truncate(plan.keep);
+        session.agent.history.truncate(keep);
         if let Some(log) = session.agent.session.as_mut() {
-            let _ = log.rewind(plan.keep);
+            let _ = log.rewind(keep);
         }
         session.save_checkpoints();
     }
-    interface.say(&format!("undone · {} restored", files(plan.files.len())));
-    interface.finished.push(String::new());
     if let Some(prompt) = prompt {
         interface.editor.clear();
         interface.editor.insert(&prompt);
@@ -104,7 +158,7 @@ pub fn confirm(interface: &mut Interface, accepted: bool) {
     }
 }
 
-fn files(count: usize) -> String {
+pub fn files(count: usize) -> String {
     if count == 1 {
         "1 file".to_owned()
     } else {

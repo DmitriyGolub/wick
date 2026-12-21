@@ -27,20 +27,7 @@ pub fn edit_in_editor(interface: &mut Interface) {
         interface.say("cannot write a temporary file for the editor");
         return;
     }
-    interface
-        .services
-        .keys_paused
-        .store(true, Ordering::Relaxed);
-    std::thread::sleep(KEY_READER_SETTLE);
-    interface.screen.close();
-    super::terminal::pause();
-    let status = open(&editor, &file);
-    super::terminal::resume();
-    interface
-        .services
-        .keys_paused
-        .store(false, Ordering::Relaxed);
-    match status {
+    match hand_over(interface, &editor, &file) {
         Ok(true) => {
             if let Ok(text) = std::fs::read_to_string(&file) {
                 interface.editor.clear();
@@ -53,7 +40,30 @@ pub fn edit_in_editor(interface: &mut Interface) {
     let _ = std::fs::remove_file(&file);
 }
 
-/// Runs the editor through the shell, so values like `code --wait` work.
+/// Gives the terminal to `program` on `file` until it exits, then takes it back; whether the
+/// program succeeded.
+pub fn hand_over(
+    interface: &mut Interface,
+    program: &str,
+    file: &std::path::Path,
+) -> std::io::Result<bool> {
+    interface
+        .services
+        .keys_paused
+        .store(true, Ordering::Relaxed);
+    std::thread::sleep(KEY_READER_SETTLE);
+    interface.screen.close();
+    super::terminal::pause();
+    let status = open(program, file);
+    super::terminal::resume();
+    interface
+        .services
+        .keys_paused
+        .store(false, Ordering::Relaxed);
+    status
+}
+
+/// Runs the program through the shell, so values like `code --wait` work.
 fn open(editor: &str, file: &std::path::Path) -> std::io::Result<bool> {
     let path = file.to_string_lossy();
     let status = if cfg!(windows) {

@@ -12,10 +12,12 @@ mod host;
 mod keys;
 mod mode;
 mod models;
+mod pager;
 mod phone;
 mod preview;
 mod remote;
 mod replay;
+mod rewind;
 mod screen;
 mod sessions;
 mod share;
@@ -167,6 +169,7 @@ impl Interface {
         } = setup;
         let tools = Arc::new(tools);
         let mcp_servers = mcp.servers.clone();
+        let config = crate::config::load_or_default();
         let services = Services {
             skills: Arc::clone(&tools.skills),
             keys_paused: Arc::new(AtomicBool::new(false)),
@@ -177,7 +180,7 @@ impl Interface {
             jobs: Arc::clone(&tools.jobs),
             remote: None,
             update: None,
-            statusline: statusline::StatusLine::load(&crate::config::load_or_default()),
+            statusline: statusline::StatusLine::load(&config),
         };
         Self {
             screen: Screen::new(),
@@ -197,7 +200,10 @@ impl Interface {
                 cancel: Arc::clone(&agent.cancel),
                 ..Turn::default()
             },
-            stream: Stream::default(),
+            stream: Stream {
+                full_thinking: config.interface.full_thinking(),
+                ..Stream::default()
+            },
             meter: Meter::default(),
             services,
             hints: Hints::default(),
@@ -310,12 +316,15 @@ impl Interface {
             .as_ref()
             .and_then(|session| session.agent.session.as_ref())
             .filter(|log| log.is_saved())
-            .map(|log| log.path.display().to_string());
-        if let Some(path) = session {
+            .and_then(|log| log.path.file_stem())
+            .map(|id| id.to_string_lossy().into_owned());
+        if let Some(id) = session {
             println!(
                 "{}",
-                self.painter
-                    .paint(Color::Dim, &format!("session saved in {path}"))
+                self.painter.paint(
+                    Color::Dim,
+                    &format!("wick -r {id} continues this conversation")
+                )
             );
         }
     }

@@ -47,6 +47,21 @@ pub struct Config {
     /// `[statusline] command = "~/.config/wick/statusline.sh"`: a command whose output replaces
     /// the footer. It reads Claude Code's status line JSON on stdin; `"off"` keeps the footer.
     pub statusline: StatusLineConfig,
+    pub interface: InterfaceConfig,
+}
+
+/// `[interface]`: how the conversation looks in the terminal.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct InterfaceConfig {
+    /// `"line"` leaves one line where the model thought, `"full"` the whole thought.
+    pub thinking: Option<String>,
+}
+
+impl InterfaceConfig {
+    pub fn full_thinking(&self) -> bool {
+        self.thinking.as_deref() == Some("full")
+    }
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
