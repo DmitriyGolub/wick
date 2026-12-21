@@ -182,7 +182,7 @@ pub fn question(tool: &str, summary: &str, preview: &Preview) -> Question {
         call,
         preview: text,
         file_name,
-        always: !preview.unsandboxed,
+        always: preview.always.is_some(),
     }
 }
 

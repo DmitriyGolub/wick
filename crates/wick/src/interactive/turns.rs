@@ -9,8 +9,6 @@ use wick_wire::{ContentBlock, Message, Role};
 
 use super::host::Session;
 use super::{Block, Interface, commands, host};
-use crate::render;
-use crate::style::Color;
 
 impl Interface {
     pub(super) fn submit(&mut self) {
@@ -148,17 +146,8 @@ impl Interface {
             return;
         };
         self.tell_phone(|remote| remote.settle(&answer, button));
-        if let Answer::No { reason } = &answer {
-            let line = render::tool_line(self.painter, &approval.tool, &approval.summary);
-            let reason = reason.trim();
-            let note = if reason.is_empty() {
-                "· declined".to_owned()
-            } else {
-                format!("· declined: {reason}")
-            };
-            self.finished
-                .push(format!("{line} {}", self.painter.paint(Color::Dim, &note)));
-        }
+        let line = super::approval::settled(self.painter, &approval, &answer);
+        self.finished.push(line);
         let _ = approval.reply.send(answer);
     }
 

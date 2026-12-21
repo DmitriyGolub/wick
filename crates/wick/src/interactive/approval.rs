@@ -4,13 +4,17 @@
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use wick_agent::bus::Answer;
 
-use super::preview::Preview;
+use super::preview::{Body, Preview};
 use super::screen::{terminal_height, terminal_width};
 use super::{Approval, Interface};
-use crate::render;
 use crate::style::{Color, Painter};
 
 const AUTO_EDIT: &str = "auto-edit";
+/// What `crate::diff` puts before each line; the box has its own border.
+const DIFF_STEM: &str = "│ ";
+/// Rows the box, the question and the answers take around a diff.
+const ROWS_AROUND: usize = 16;
+const MOST_DIFF_LINES: usize = 20;
 
 /// One answer in the list.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -40,27 +44,19 @@ pub fn choices(tool: &str, preview: &Preview, mode: &str) -> Vec<Choice> {
     list
 }
 
-fn key_of(choice: Choice) -> &'static str {
-    match choice {
-        Choice::Yes => "y",
-        Choice::Always => "a",
-        Choice::InProject => "p",
-        Choice::AutoEdit => "⇧tab",
-        Choice::No => "n",
-    }
-}
-
 /// What the answer does, the scope of "always" spelled out.
 pub fn label(choice: Choice, preview: &Preview) -> String {
     let scope = preview.always.as_deref().map_or_else(String::new, scope_of);
     let changes = scope.starts_with("edits ") || scope.starts_with("writes ");
     match choice {
-        Choice::Yes => "yes".into(),
-        Choice::Always if changes => format!("yes, and allow {scope} this session"),
-        Choice::Always => format!("yes, and don't ask again for {scope} this session"),
-        Choice::InProject => format!("yes, and always allow {scope} in this project"),
-        Choice::AutoEdit => "yes, and switch to auto-edit".into(),
-        Choice::No => "no, and tell wick why".into(),
+        Choice::Yes => "Yes".into(),
+        Choice::Always if changes => format!("Yes, and allow {scope} this session"),
+        Choice::Always => format!("Yes, and don't ask again for {scope} this session"),
+        Choice::InProject => format!("Yes, and always allow {scope} in this project"),
+        Choice::AutoEdit => {
+            "Yes, and allow all edits for the rest of the session (auto-edit)".into()
+        }
+        Choice::No => "No, and tell wick what to do differently".into(),
     }
 }
 
@@ -82,54 +78,162 @@ fn scope_of(rule: &str) -> String {
     }
 }
 
-/// The call waiting for an answer, what it would change, the question and the answers.
-pub fn lines(interface: &Interface, approval: &Approval) -> Vec<String> {
+/// The dialog that stands in for the input while a call waits: a box titled by the kind of
+/// call, what it would do, the question and the answers; and the row the cursor goes to.
+pub fn dialog(interface: &Interface, approval: &Approval) -> (Vec<String>, usize) {
     let painter = interface.painter;
-    let call = render::tool_line(painter, &approval.tool, &approval.summary);
-    let cut = super::screen::visible_width(&call) >= terminal_width();
-    let mut lines = vec![call];
-    if approval.preview.unsandboxed
-        && let Some(reason) = &interface.hints.sandbox_reason
-    {
-        lines.extend(super::preview::sandbox_lines(painter, reason));
-    }
-    lines.extend(super::preview::question_lines(
-        painter,
-        &approval.preview.body,
-        cut,
-        terminal_height(),
-    ));
+    let width = terminal_width().saturating_sub(1).max(24);
+    let mut body = call_lines(interface, approval, width - 4);
+    body.push(String::new());
+    let mut selected_row = body.len();
     if approval.asking_reason {
-        let question = "why not? Enter sends it to the model · Esc stops the turn";
-        lines.push(render::notice_line(painter, question));
-        return lines;
+        let question = "Why not? Type it below; Enter sends it to the model · Esc stops the turn";
+        body.push(painter.paint(Color::Amber, question));
+    } else {
+        body.push(painter.bold(None, "Do you want to proceed?"));
+        let list = choices(&approval.tool, &approval.preview, &interface.modes.current);
+        let selected = approval.selected.min(list.len().saturating_sub(1));
+        selected_row = body.len() + selected;
+        for (index, choice) in list.iter().enumerate() {
+            let text = format!("{}. {}", index + 1, label(*choice, &approval.preview));
+            body.push(row(painter, &text, index == selected));
+        }
+        body.push(String::new());
+        let keys = format!(
+            "↑↓ Enter or 1-{} · y a p n · Esc: no, and stop the turn",
+            list.len()
+        );
+        body.push(painter.paint(Color::Dim, &keys));
     }
-    let keys = "↑↓ Enter, a digit or a key · Esc stops the turn";
-    lines.push(render::question_line(
-        painter,
-        approval.preview.question,
-        keys,
-    ));
-    let list = choices(&approval.tool, &approval.preview, &interface.modes.current);
-    let selected = approval.selected.min(list.len().saturating_sub(1));
-    for (index, choice) in list.iter().enumerate() {
-        let text = format!("{} {}", index + 1, label(*choice, &approval.preview));
-        lines.push(row(painter, &text, key_of(*choice), index == selected));
+    let lines = boxed(painter, &approval.preview.title, &body, width);
+    (lines, selected_row + 1)
+}
+
+/// What the call would do: the command once, the file and its diff, the page or the prompt;
+/// then why, dim.
+fn call_lines(interface: &Interface, approval: &Approval, inner: usize) -> Vec<String> {
+    let painter = interface.painter;
+    let wrapped = |text: &str| -> Vec<String> {
+        text.lines()
+            .flat_map(|line| crate::markdown::wrap_plain(&line.replace('\t', "    "), inner))
+            .collect()
+    };
+    let mut lines = Vec::new();
+    match &approval.preview.body {
+        Body::Whole(text) => lines.extend(wrapped(text)),
+        Body::Diff(rows) => {
+            lines.push(painter.bold(None, &approval.summary));
+            let room = terminal_height()
+                .saturating_sub(ROWS_AROUND)
+                .clamp(3, MOST_DIFF_LINES);
+            let stem = painter.paint(Color::Stem, DIFF_STEM);
+            lines.extend(
+                crate::diff::render(painter, rows, room)
+                    .into_iter()
+                    .map(|line| {
+                        line.strip_prefix(&stem)
+                            .map_or_else(|| line.clone(), str::to_owned)
+                    }),
+            );
+        }
+        Body::Note(text) => {
+            lines.extend(wrapped(&approval.summary));
+            let note = wrapped(text);
+            lines.extend(note.iter().map(|line| painter.paint(Color::Dim, line)));
+        }
+        Body::Nothing => lines.extend(wrapped(&approval.summary)),
+    }
+    let sandbox = approval
+        .preview
+        .unsandboxed
+        .then_some(interface.hints.sandbox_reason.as_ref())
+        .flatten()
+        .map(|reason| format!("blocked in the sandbox: {reason}"));
+    for why in sandbox.iter().chain(&approval.preview.reason) {
+        let why = wrapped(why);
+        lines.extend(why.iter().map(|line| painter.paint(Color::Dim, line)));
     }
     lines
 }
 
-fn row(painter: Painter, text: &str, key: &str, selected: bool) -> String {
-    let key = painter.paint(Color::Dim, &format!("({key})"));
+/// `body` in a box with rounded corners and a dim border, `title` in the top edge.
+fn boxed(painter: Painter, title: &str, body: &[String], width: usize) -> Vec<String> {
+    let inner = width - 4;
+    let border = |text: &str| painter.paint(Color::Stem, text);
+    let rest = width.saturating_sub(title.chars().count() + 5);
+    let mut lines = vec![format!(
+        "{} {} {}",
+        border("╭─"),
+        painter.bold(Some(Color::Amber), title),
+        border(&format!("{}╮", "─".repeat(rest)))
+    )];
+    for line in body {
+        let fitted = fit_in_box(line, inner);
+        let pad = inner.saturating_sub(super::screen::visible_width(&fitted));
+        lines.push(format!(
+            "{} {fitted}{} {}",
+            border("│"),
+            " ".repeat(pad),
+            border("│")
+        ));
+    }
+    lines.push(border(&format!("╰{}╯", "─".repeat(width - 2))));
+    lines
+}
+
+/// `line` cut to `inner` columns; a cut that only drops padding, as a diff row has, leaves no `…`.
+fn fit_in_box(line: &str, inner: usize) -> String {
+    let fitted = super::screen::fit(line, inner);
+    let overflow_is_blank = visible_text(line)
+        .chars()
+        .skip(inner.saturating_sub(1))
+        .all(char::is_whitespace);
+    match fitted.rfind('…') {
+        Some(at) if overflow_is_blank => {
+            format!("{} {}", &fitted[..at], &fitted[at + '…'.len_utf8()..])
+        }
+        _ => fitted,
+    }
+}
+
+/// The characters of `line` without its colour codes.
+fn visible_text(line: &str) -> String {
+    let mut text = String::new();
+    let mut in_escape = false;
+    for character in line.chars() {
+        match character {
+            '\x1b' => in_escape = true,
+            _ if in_escape => in_escape = !character.is_ascii_alphabetic(),
+            _ => text.push(character),
+        }
+    }
+    text
+}
+
+fn row(painter: Painter, text: &str, selected: bool) -> String {
     if selected {
         format!(
-            "  {} {} {key}",
-            painter.paint(Color::Leaf, "›"),
+            "{} {}",
+            painter.paint(Color::Leaf, "❯"),
             painter.bold(Some(Color::Leaf), text)
         )
     } else {
-        format!("    {text} {key}")
+        format!("  {text}")
     }
+}
+
+/// The line a question leaves in the transcript once answered.
+pub fn settled(painter: Painter, approval: &Approval, answer: &Answer) -> String {
+    let call = format!("{} {}", approval.tool, approval.summary.replace('\n', " "));
+    let text = match answer {
+        Answer::No { reason } if reason.trim().is_empty() => format!("✗ declined · {call}"),
+        Answer::No { reason } => format!("✗ declined · {call} · {}", reason.trim()),
+        Answer::Always => format!("✓ allowed this session · {call}"),
+        Answer::AlwaysInProject => format!("✓ allowed in this project · {call}"),
+        Answer::Yes => format!("✓ allowed · {call}"),
+    };
+    let fitted = super::screen::fit(&text, terminal_width().saturating_sub(3));
+    format!("  {}", painter.paint(Color::Dim, &fitted))
 }
 
 /// What a key does to the list.
@@ -245,16 +349,16 @@ mod tests {
         assert_eq!(
             labels("bash", &json!({"command": "npm run build"}), "ask"),
             [
-                "yes",
-                "yes, and don't ask again for `npm run *` this session",
-                "yes, and always allow `npm run *` in this project",
-                "no, and tell wick why",
+                "Yes",
+                "Yes, and don't ask again for `npm run *` this session",
+                "Yes, and always allow `npm run *` in this project",
+                "No, and tell wick what to do differently",
             ]
         );
         let unsandboxed = json!({"command": "make", "unsandboxed": true});
         assert_eq!(
             labels("bash", &unsandboxed, "ask"),
-            ["yes", "no, and tell wick why"]
+            ["Yes", "No, and tell wick what to do differently"]
         );
     }
 
@@ -262,14 +366,24 @@ mod tests {
     fn an_edit_names_its_file_and_offers_auto_edit_in_ask_mode() {
         let edit = json!({"path": "src/main.rs", "old": "a", "new": "b"});
         let shown = labels("edit", &edit, "ask");
-        assert_eq!(shown[1], "yes, and allow edits to src/main.rs this session");
-        assert_eq!(shown[3], "yes, and switch to auto-edit");
+        assert_eq!(shown[1], "Yes, and allow edits to src/main.rs this session");
+        assert_eq!(
+            shown[3],
+            "Yes, and allow all edits for the rest of the session (auto-edit)"
+        );
         assert_eq!(labels("edit", &edit, "auto-edit").len(), 4);
         let fetch = labels("web_fetch", &json!({"url": "https://docs.rs/x"}), "ask");
         assert_eq!(
             fetch[1],
-            "yes, and don't ask again for docs.rs this session"
+            "Yes, and don't ask again for docs.rs this session"
         );
+    }
+
+    #[test]
+    fn padding_cut_at_the_border_leaves_no_ellipsis() {
+        assert_eq!(fit_in_box("ab      ", 4), "ab  \x1b[0m");
+        assert_eq!(fit_in_box("abcdef", 4), "abc…\x1b[0m");
+        assert_eq!(visible_text("\x1b[1;31mred\x1b[0m"), "red");
     }
 
     #[test]

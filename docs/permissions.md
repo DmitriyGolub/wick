@@ -63,13 +63,20 @@ Order:
 ## Answering a question
 
 ```
-│ bash  npm run build
-⣿ run this command?   ↑↓ Enter, a digit or a key · Esc stops the turn
-  › 1 yes (y)
-    2 yes, and don't ask again for `npm run *` this session (a)
-    3 yes, and always allow `npm run *` in this project (p)
-    4 no, and tell wick why (n)
+╭─ Bash command ─────────────────────────────────────────────────╮
+│ npm run build                                                  │
+│                                                                │
+│ Do you want to proceed?                                        │
+│ ❯ 1. Yes                                                       │
+│   2. Yes, and don't ask again for `npm run *` this session     │
+│   3. Yes, and always allow `npm run *` in this project         │
+│   4. No, and tell wick what to do differently                  │
+│                                                                │
+│ ↑↓ Enter or 1-4 · y a p n · Esc: no, and stop the turn         │
+╰────────────────────────────────────────────────────────────────╯
 ```
+
+The box takes the place of the input until you answer, and the footer shows only the mode. Its title names the kind of call: `Bash command`, `Edit file`, `Create file`, `Fetch`, `Generate image`. Inside is the command once, or the file and its diff, the page or the prompt, and why the call is made when the model said so. Once answered, the box leaves one dim line in the transcript: `✓ allowed · bash npm run build` or `✗ declined · bash npm run build · use make`.
 
 Pick with the arrows and Enter, a digit or the letter.
 
@@ -83,8 +90,8 @@ Pick with the arrows and Enter, a digit or the letter.
   ```
 
   The key is the repository's top folder. wick changes only this table and leaves the rest of the file alone; when it can't do that safely (say, the table is written inline), it says so and the rule holds for the session only.
-- On an `edit` or a `write` in `ask` mode, Shift+Tab or the row "switch to auto-edit" runs this call and switches the mode, so the next edits of the same turn don't ask.
-- `n` refuses. Anything you type after `n` goes to the model as the reason, so it can pick another way.
+- On an `edit` or a `write` in `ask` mode, Shift+Tab or the row "allow all edits for the rest of the session" runs this call and switches to `auto-edit`, so the next edits of the same turn don't ask.
+- `n` refuses. Anything you type after `n` goes to the model as the reason, so it can pick another way. Esc refuses and stops the turn.
 
 A command outside the sandbox and a write outside the project offer only yes and no: no rule can skip those questions.
 

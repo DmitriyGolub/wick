@@ -14,6 +14,13 @@ const RULE: &str = "─";
 pub fn live(interface: &Interface) -> Live {
     let painter = interface.painter;
     let mut lines = activity_lines(interface);
+    if let Some(approval) = interface
+        .approval
+        .as_ref()
+        .filter(|open| !open.asking_reason)
+    {
+        return dialog_live(interface, approval, lines);
+    }
     let width = terminal_width();
     let rule = painter.paint(Color::Stem, &RULE.repeat(width.saturating_sub(1)));
     let most_rows = terminal_height().saturating_sub(4).max(1);
@@ -40,6 +47,23 @@ pub fn live(interface: &Interface) -> Live {
         lines,
         cursor_row,
         cursor_column,
+    }
+}
+
+/// A question waiting for an answer takes the place of the input; the footer keeps the mode.
+fn dialog_live(interface: &Interface, approval: &super::Approval, mut lines: Vec<String>) -> Live {
+    let (mut bottom, selected_row) = super::approval::dialog(interface, approval);
+    let mode = &interface.modes.current;
+    let color = super::mode::color(mode);
+    bottom.push(interface.painter.paint(color, &format!("  {mode}")));
+    let room = terminal_height().saturating_sub(1 + bottom.len());
+    fit_to_height(&mut lines, &mut Vec::new(), 0, room);
+    let cursor_row = lines.len() + selected_row;
+    lines.extend(bottom);
+    Live {
+        lines,
+        cursor_row,
+        cursor_column: 2,
     }
 }
 
@@ -189,8 +213,15 @@ fn status_line(interface: &Interface) -> Option<String> {
     if let Some(lines) = super::undo::question_lines(interface) {
         return Some(lines.join("\n"));
     }
-    if let Some(approval) = &interface.approval {
-        return Some(super::approval::lines(interface, approval).join("\n"));
+    if let Some(approval) = interface
+        .approval
+        .as_ref()
+        .filter(|open| open.asking_reason)
+    {
+        return Some(super::approval::dialog(interface, approval).0.join("\n"));
+    }
+    if interface.approval.is_some() {
+        return None;
     }
     super::working::working_lines(interface)
 }
