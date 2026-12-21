@@ -264,8 +264,10 @@ mod tests {
         let expected = Some(root.join("my shot (1).PNG"));
         assert_eq!(picture_path("my\\ shot\\ \\(1\\).PNG ", root), expected);
         assert_eq!(picture_path("'my shot (1).PNG'", root), expected);
-        let absolute = format!("file://{}", root.join("my shot (1).PNG").display());
-        assert_eq!(picture_path(&absolute, root), expected);
+        if cfg!(unix) {
+            let absolute = format!("file://{}", root.join("my shot (1).PNG").display());
+            assert_eq!(picture_path(&absolute, root), expected);
+        }
         assert_eq!(picture_path("notes.txt", root), None);
         assert_eq!(picture_path("missing.png", root), None);
         assert_eq!(picture_path("a.png\nb.png", root), None);

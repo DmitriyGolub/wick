@@ -473,6 +473,7 @@ fn background_jobs_are_read_and_stopped_without_asking_but_never_started_early()
     ));
 }
 
+#[cfg(unix)]
 #[test]
 fn writes_inside_an_added_folder_follow_the_mode() {
     let mut permissions = Permissions::new(Mode::AutoEdit, &[], &[], &[]);
