@@ -157,7 +157,12 @@ pub fn open_list(interface: &mut Interface) {
     ] {
         choices.push(Choice::new(name, hint));
     }
+    let first_hidden = choices
+        .iter()
+        .position(|choice| !choice.hint.starts_with('✓'))
+        .unwrap_or(0);
     interface.open_choices("/statusline", choices);
+    interface.completion.reopened_at = Some(first_hidden);
 }
 
 /// Shows or hides one item, saves the list and keeps the list open on it.
