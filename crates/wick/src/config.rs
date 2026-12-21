@@ -301,6 +301,10 @@ pub struct LimitConfig {
     /// Model requests at once, subagents included. Unset: the slots a local server reports, one
     /// when it does not say, and no limit for a cloud provider.
     pub parallel_requests: Option<usize>,
+    /// A turn stops once it made this many model requests.
+    pub turn_requests: Option<u64>,
+    /// A turn stops once it cost this many dollars, when the price is known.
+    pub turn_dollars: Option<f64>,
 }
 
 impl Default for LimitConfig {
@@ -313,6 +317,8 @@ impl Default for LimitConfig {
             compact_at: None,
             keep_sessions_days: 30,
             parallel_requests: None,
+            turn_requests: None,
+            turn_dollars: None,
         }
     }
 }

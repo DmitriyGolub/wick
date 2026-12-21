@@ -24,6 +24,8 @@ fn start_over(interface: &mut Interface) {
     interface.meter.spend = crate::pricing::Spend::default();
     interface.meter.context = 0;
     interface.meter.last_prompt = 0;
+    interface.meter.requests.count = 0;
+    interface.meter.requests.prompt_tokens = 0;
     interface.shell_notes.clear();
     super::plan_view::forget(interface);
 }

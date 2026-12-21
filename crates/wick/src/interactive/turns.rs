@@ -85,6 +85,7 @@ impl Interface {
         self.turn.last_delta = None;
         self.turn.first_delta = None;
         self.turn.running_tool = None;
+        self.turn_cost_starts();
         let mut content: Vec<ContentBlock> = self
             .mode_note(&session.agent.history)
             .map(|note| ContentBlock::Text { text: note.into() })

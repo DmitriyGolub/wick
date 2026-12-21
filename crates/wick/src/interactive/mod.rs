@@ -9,6 +9,7 @@ mod commands;
 mod compaction;
 mod completion;
 mod context;
+mod cost;
 mod diff;
 mod directories;
 mod doctor;
@@ -255,7 +256,10 @@ impl Interface {
                 full_thinking: config.interface.full_thinking(),
                 ..Stream::default()
             },
-            meter: Meter::default(),
+            meter: Meter {
+                requests: cost::Requests::from_config(&config),
+                ..Meter::default()
+            },
             services,
             hints: Hints::default(),
             session: Some(Session::start(agent, tools, mcp_servers)),

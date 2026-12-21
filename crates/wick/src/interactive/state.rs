@@ -109,6 +109,7 @@ pub struct Meter {
     pub reported: bool,
     /// The context passed the warning share and the warning was shown.
     pub warned: bool,
+    pub requests: super::cost::Requests,
 }
 
 impl Default for Meter {
@@ -122,6 +123,7 @@ impl Default for Meter {
             opened: Instant::now(),
             reported: false,
             warned: false,
+            requests: super::cost::Requests::default(),
         }
     }
 }

@@ -47,6 +47,7 @@ impl Interface {
                 self.meter.context = usage.input + usage.cache_read + usage.output;
                 self.meter.last_prompt = usage.input + usage.cache_read;
                 self.phone_usage();
+                self.request_answered(usage.input + usage.cache_read);
             }
             AgentEvent::ToolStart { name, summary, .. } => self.tool_started(name, summary),
             AgentEvent::ToolEnd { .. } => self.turn.running_tool = None,

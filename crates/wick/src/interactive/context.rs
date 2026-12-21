@@ -282,6 +282,14 @@ pub fn usage(interface: &mut Interface) {
             usage.cache_hit_rate() * 100.0
         ),
         format!("cost     {cost}"),
+        format!(
+            "requests {}",
+            interface
+                .meter
+                .requests
+                .summary(usage.cache_hit_rate())
+                .unwrap_or_else(|| "none yet".to_owned())
+        ),
         format!("turns    {}", interface.turn.count),
         format!("time     {minutes} min"),
         format!("changed  {changed}"),
