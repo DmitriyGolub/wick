@@ -40,6 +40,27 @@ fn the_same_call_with_the_same_result_warns_then_stops() {
 }
 
 #[test]
+fn writing_the_same_file_again_does_not_count_as_progress() {
+    let mut guard = LoopGuard::new(LoopLimits::default());
+    let write = [call(
+        "write",
+        r#"{"path":"src/input.ts","content":"import x from '../world'"}"#,
+    )];
+    let written = results("overwrote src/input.ts (84 lines)", false);
+    for _ in 0..2 {
+        assert_eq!(guard.after_calls(&write, &written), Verdict::Fine);
+    }
+    assert!(matches!(
+        guard.after_calls(&write, &written),
+        Verdict::Warn(_)
+    ));
+    assert!(matches!(
+        guard.after_calls(&write, &written),
+        Verdict::Stop(_)
+    ));
+}
+
+#[test]
 fn a_repeat_with_another_result_or_reordered_keys_is_judged_by_content() {
     let mut guard = LoopGuard::new(LoopLimits::default());
     let test = [call("bash", r#"{"command":"npm test","cwd":"."}"#)];

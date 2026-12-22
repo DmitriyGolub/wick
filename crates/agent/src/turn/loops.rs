@@ -75,13 +75,13 @@ impl LoopGuard {
         let mut repeated = None;
         for (call, (output, is_error)) in calls.iter().zip(result_texts(results)) {
             progress |= self.outputs.insert(fingerprint(&output));
-            if !is_error && CHANGING_TOOLS.contains(&call.name.as_str()) {
-                progress = true;
-                self.warned = false;
-            }
             let key = fingerprint(&(&call.name, canonical(&call.arguments), &output));
             let count = self.calls.entry(key).or_default();
             *count += 1;
+            if *count == 1 && !is_error && CHANGING_TOOLS.contains(&call.name.as_str()) {
+                progress = true;
+                self.warned = false;
+            }
             if self.limits.repeated_calls > 0 && *count >= self.limits.repeated_calls {
                 repeated = Some(repeated_call(&call.name, *count, is_error));
             }
