@@ -14,6 +14,8 @@ pub const CONTINUE: &str = "Understood. I will continue from this summary.";
 pub(super) const CHARACTERS_PER_TOKEN: usize = 4;
 const MASK_SMALLEST_CHARS: usize = 400;
 const MASKED_PREFIX: &str = "[output cleared to save context:";
+/// What stands in for a long argument of an old call, such as the content of a `write`.
+const CLEARED_ARGUMENT: &str = "[cleared to save context; read the file to see what is there now]";
 
 /// The conversation size before and after, in estimated tokens.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -121,6 +123,14 @@ impl Agent {
         let mut cleared = self.history.clone();
         for message in &mut cleared[..boundary] {
             for block in &mut message.content {
+                if let ContentBlock::ToolCall { arguments, .. } = block {
+                    let size = clear_long_arguments(arguments);
+                    if size > 0 {
+                        masked.outputs += 1;
+                        masked.tokens += (size / CHARACTERS_PER_TOKEN) as u64;
+                    }
+                    continue;
+                }
                 let ContentBlock::ToolResult {
                     call_id, content, ..
                 } = block
@@ -181,6 +191,24 @@ fn call_summaries(history: &[Message]) -> std::collections::HashMap<&str, String
             _ => None,
         })
         .collect()
+}
+
+/// Replaces the long string arguments of a call, such as a whole file given to `write` or the
+/// texts of an `edit`, with a short note; the characters cleared.
+fn clear_long_arguments(arguments: &mut Value) -> usize {
+    let Some(fields) = arguments.as_object_mut() else {
+        return 0;
+    };
+    let mut cleared = 0;
+    for value in fields.values_mut() {
+        if let Some(text) = value.as_str()
+            && text.len() >= MASK_SMALLEST_CHARS
+        {
+            cleared += text.len() - CLEARED_ARGUMENT.len();
+            *value = Value::String(CLEARED_ARGUMENT.into());
+        }
+    }
+    cleared
 }
 
 /// Loaded skills are lasting instructions, as the Agent Skills guide asks; they are not cleared.

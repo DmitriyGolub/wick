@@ -77,6 +77,38 @@ fn old_tool_outputs_are_cleared_but_the_last_two_turns_stay_whole() {
 }
 
 #[test]
+fn a_long_turn_also_sets_aside_what_old_calls_wrote() {
+    let mut agent = agent("http://unused".into(), Mode::Ask);
+    let file = "x".repeat(4000);
+    agent.history.push(Message::user_text("add the hero"));
+    for (index, path) in ["a.ts", "b.ts"].into_iter().enumerate() {
+        let mut pair = call_and_result(&format!("w{index}"), path, "created");
+        pair[0].content[0] = ContentBlock::ToolCall {
+            id: format!("w{index}"),
+            name: "write".into(),
+            arguments: json!({"path": path, "content": file}),
+        };
+        agent.history.extend(pair);
+    }
+    let masked = agent.mask_all_but(1200);
+    assert_eq!(masked.outputs, 1);
+    let Some(ContentBlock::ToolCall { arguments, .. }) = agent.history[1].content.first() else {
+        panic!("no call")
+    };
+    assert_eq!(arguments["path"], "a.ts");
+    assert!(
+        arguments["content"]
+            .as_str()
+            .unwrap()
+            .starts_with("[cleared")
+    );
+    let Some(ContentBlock::ToolCall { arguments, .. }) = agent.history[3].content.first() else {
+        panic!("no call")
+    };
+    assert_eq!(arguments["content"].as_str().unwrap().len(), 4000);
+}
+
+#[test]
 fn loaded_skills_are_not_cleared() {
     let mut agent = agent("http://unused".into(), Mode::Ask);
     let long = "x".repeat(4000);
