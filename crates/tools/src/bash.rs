@@ -30,6 +30,9 @@ pub fn run(arguments: &Value, context: &ToolContext) -> ToolOutput {
     if opens_a_page(command) {
         output.text.push_str(OPENS_A_PAGE);
     }
+    if cfg!(target_os = "macos") && bsd_sed_in_place(command) {
+        output.text.push_str(BSD_SED);
+    }
     output
 }
 
@@ -116,6 +119,20 @@ const BROAD_SEARCH: &str = "note: this searched the home folder or the whole dis
 
 /// Said after a command that hands a web address to the desktop: the model sees none of it.
 const OPENS_A_PAGE: &str = "\nnote: this opened the page in the user's browser, where you cannot see it; to look at it yourself, use the browser tool (open, then snapshot)";
+
+/// Said after `sed -i` without a backup suffix on macOS, where the next word becomes the suffix.
+const BSD_SED: &str = "\nnote: macOS sed takes the word after -i as a backup suffix, so this may have failed or left a backup file named with it; write `sed -i '' 'script' file`, or change source files with edit";
+
+/// `sed -i` whose next word is not the empty suffix `''` or `""`.
+fn bsd_sed_in_place(command: &str) -> bool {
+    command.split(['|', ';', '&', '\n']).any(|part| {
+        let words: Vec<&str> = part.split_whitespace().collect();
+        words.first() == Some(&"sed")
+            && words
+                .windows(2)
+                .any(|pair| pair[0] == "-i" && !matches!(pair[1], "''" | "\"\""))
+    })
+}
 
 /// `open`, `xdg-open` or `start` given a web address.
 fn opens_a_page(command: &str) -> bool {
@@ -514,6 +531,10 @@ mod tests {
         assert!(opens_a_page("open http://localhost:5173"));
         assert!(opens_a_page("sleep 2 && xdg-open 'https://example.com'"));
         assert!(!opens_a_page("open src/main.ts"));
+        assert!(bsd_sed_in_place("sed -i '40,92d' src/world/dungeon.ts"));
+        assert!(bsd_sed_in_place("cd x && sed -i -E 's/a/b/' f.ts"));
+        assert!(!bsd_sed_in_place("sed -i '' 's/a/b/' f.ts"));
+        assert!(!bsd_sed_in_place("sed -n '1,5p' f.ts"));
     }
 
     #[test]
