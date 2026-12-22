@@ -19,7 +19,7 @@ fn edit_needs_a_fresh_read() {
     assert!(
         run("edit", &edit, &context)
             .text
-            .contains("read a.txt before")
+            .contains("read a.txt with the read tool before")
     );
     run("read", &json!({"path": "a.txt"}), &context);
     std::thread::sleep(std::time::Duration::from_millis(20));

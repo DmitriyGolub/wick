@@ -218,7 +218,10 @@ impl ToolContext {
             .ok()
             .and_then(|reads| reads.get(path).copied());
         match known {
-            None => Err(format!("read {} before changing it", self.show(path))),
+            None => Err(format!(
+                "read {} with the read tool before changing it; output of bash does not count",
+                self.show(path)
+            )),
             Some(stamp) if stamp != now => Err(format!(
                 "{} changed since you read it; read it again",
                 self.show(path)
