@@ -2,6 +2,7 @@
 
 mod bash;
 pub mod browser;
+mod checker;
 mod context;
 mod edit;
 mod files;

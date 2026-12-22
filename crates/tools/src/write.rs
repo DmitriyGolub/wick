@@ -49,7 +49,9 @@ pub fn run(arguments: &Value, context: &ToolContext) -> ToolOutput {
         "created"
     };
     let note = crate::imports::check(&path, content, &context.root)
-        .map_or_else(String::new, |note| format!("\n{note}"));
+        .into_iter()
+        .chain(crate::checker::note(&path).map(str::to_owned))
+        .fold(String::new(), |text, note| format!("{text}\n{note}"));
     ToolOutput::ok(format!(
         "{verb} {} ({} lines){note}",
         context.show(&path),
