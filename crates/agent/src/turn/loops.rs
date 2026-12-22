@@ -18,6 +18,11 @@ const SHORTEST_REPEATED_LINE: usize = 20;
 const QUOTED_CHARACTERS: usize = 80;
 /// Tools whose success counts as progress even when their output was seen before.
 const CHANGING_TOOLS: [&str; 2] = ["edit", "write"];
+/// Changes in one turn after which a turn without a plan is asked for one: a small model given
+/// a big task in one sentence starts everything at once and loses track.
+const PLAN_AFTER_CHANGES: usize = 8;
+const PLAN_TOOL: &str = "plan";
+const PLAN_NOTE: &str = "[wick: this task is big. Before the next change, call `plan` with the parts that are left, then do one part at a time and check it (build, tests) before the next.]";
 
 /// When a turn counts as going round in circles; `[limits]` in the config sets them and 0
 /// turns one check off.
@@ -59,6 +64,8 @@ pub struct LoopGuard {
     outputs: HashSet<u64>,
     idle: usize,
     warned: bool,
+    changes: usize,
+    planned: bool,
 }
 
 impl LoopGuard {
@@ -81,7 +88,9 @@ impl LoopGuard {
             if *count == 1 && !is_error && CHANGING_TOOLS.contains(&call.name.as_str()) {
                 progress = true;
                 self.warned = false;
+                self.changes += 1;
             }
+            self.planned |= call.name == PLAN_TOOL;
             if self.limits.repeated_calls > 0 && *count >= self.limits.repeated_calls {
                 repeated = Some(repeated_call(&call.name, *count, is_error));
             }
@@ -103,6 +112,15 @@ impl LoopGuard {
             return self.escalate(pattern);
         }
         Verdict::Fine
+    }
+
+    /// The note asking for a plan, once, when the turn has made many changes without one.
+    pub fn plan_note(&mut self) -> Option<&'static str> {
+        if self.planned || self.changes < PLAN_AFTER_CHANGES {
+            return None;
+        }
+        self.planned = true;
+        Some(PLAN_NOTE)
     }
 
     /// A reply was cut because it said `line` again and again.

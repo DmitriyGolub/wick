@@ -165,3 +165,22 @@ fn the_note_rides_on_the_last_result() {
         "{text}"
     );
 }
+
+#[test]
+fn many_changes_without_a_plan_ask_for_one_once() {
+    let mut guard = LoopGuard::new(LoopLimits::default());
+    for index in 0..PLAN_AFTER_CHANGES {
+        let write = [call("write", &format!(r#"{{"path":"f{index}.ts"}}"#))];
+        guard.after_calls(&write, &results(&format!("created f{index}.ts"), false));
+        let expected = (index + 1 == PLAN_AFTER_CHANGES).then_some(PLAN_NOTE);
+        assert_eq!(guard.plan_note(), expected, "after {} changes", index + 1);
+    }
+    assert_eq!(guard.plan_note(), None);
+    let mut planned = LoopGuard::new(LoopLimits::default());
+    planned.after_calls(&[call("plan", "{}")], &results("plan set", false));
+    for index in 0..PLAN_AFTER_CHANGES {
+        let write = [call("write", &format!(r#"{{"path":"g{index}.ts"}}"#))];
+        planned.after_calls(&write, &results(&format!("created g{index}.ts"), false));
+    }
+    assert_eq!(planned.plan_note(), None);
+}

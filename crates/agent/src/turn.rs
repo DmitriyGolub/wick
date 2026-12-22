@@ -267,6 +267,12 @@ impl Agent {
             host.event(AgentEvent::Notice(format!("loop: {pattern}")));
             loops::add_note(&mut results, &loops::note_for_model(pattern));
         }
+        if self.tools.iter().any(|tool| tool.name == "plan")
+            && let Some(note) = guard.plan_note()
+        {
+            host.event(AgentEvent::Notice("asked the model for a plan".into()));
+            loops::add_note(&mut results, note);
+        }
         self.remember(results, None);
         self.show_hook_notices(host);
         if self.cancel.load(Ordering::Relaxed) {
