@@ -159,12 +159,22 @@ impl ToolContext {
         }
     }
 
+    /// The path in the project; a relative path that spells the project's own absolute path
+    /// without its first `/`, as `Users/me/app/src/a.ts`, which small models write, means
+    /// that absolute path.
     pub fn resolve(&self, path: &str) -> PathBuf {
         let path = Path::new(path);
         if path.is_absolute() {
-            path.to_path_buf()
-        } else {
-            self.root.join(path)
+            return path.to_path_buf();
+        }
+        let root_without_slash = self
+            .root
+            .strip_prefix(Path::new(std::path::MAIN_SEPARATOR_STR))
+            .ok()
+            .filter(|rest| rest.components().count() > 1);
+        match root_without_slash.and_then(|rest| path.strip_prefix(rest).ok()) {
+            Some(inside) => self.root.join(inside),
+            None => self.root.join(path),
         }
     }
 
@@ -219,5 +229,28 @@ impl ToolContext {
 
     pub fn show(&self, path: &Path) -> String {
         crate::slashed(path.strip_prefix(&self.root).unwrap_or(path))
+    }
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_project_path_without_its_first_slash_is_the_project_path() {
+        let context = ToolContext::new(PathBuf::from("/work/games/app"), PathBuf::from("/spill"));
+        assert_eq!(
+            context.resolve("work/games/app/src/a.ts"),
+            Path::new("/work/games/app/src/a.ts")
+        );
+        assert_eq!(
+            context.resolve("src/a.ts"),
+            Path::new("/work/games/app/src/a.ts")
+        );
+        assert_eq!(
+            context.resolve("work/other/a.ts"),
+            Path::new("/work/games/app/work/other/a.ts")
+        );
+        assert_eq!(context.resolve("/etc/hosts"), Path::new("/etc/hosts"));
     }
 }
