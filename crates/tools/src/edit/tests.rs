@@ -199,3 +199,22 @@ fn an_edit_that_changes_nothing_is_an_error() {
         output.text
     );
 }
+
+#[test]
+fn replacing_most_of_a_long_file_suggests_write() {
+    let lines = (1..=12).fold(String::new(), |text, number| {
+        text + &format!("line {number}\n")
+    });
+    let (directory, context) = setup(&lines);
+    context.remember_read(&directory.path().join("a.txt"));
+    let output = run(
+        &json!({"path": "a.txt", "old": lines.trim_end(), "new": "short"}),
+        &context,
+    );
+    assert!(output.text.contains("write it whole"), "{}", output.text);
+    let output = run(
+        &json!({"path": "a.txt", "old": "short", "new": "shorter"}),
+        &context,
+    );
+    assert!(!output.text.contains("write it whole"), "{}", output.text);
+}

@@ -15,6 +15,17 @@ const NO_CHANGE: &str =
     "old and new are the same, so nothing changed; put the corrected text in new";
 const STALE_NOTE: &str = "; the file had changed since you read it, those changes were kept";
 
+const MOST_OF_THE_FILE: &str = "note: old was most of the file, so the old text was sent \
+again in full; to change most of a file, write it whole with write";
+/// `old` at least this many quarters of the file counts as most of it.
+const MOST_QUARTERS: usize = 3;
+/// A shorter `old` costs little to send, so a short file is edited without the note.
+const LONG_OLD_LINES: usize = 10;
+
+fn most_of_the_file(text: &str, old: &str) -> bool {
+    old.lines().count() >= LONG_OLD_LINES && old.len() * 4 >= text.len() * MOST_QUARTERS
+}
+
 /// The file after the edit, where it starts and what the model should hear about it.
 struct Edited {
     text: String,
@@ -69,6 +80,7 @@ pub fn run(arguments: &Value, context: &ToolContext) -> ToolOutput {
     let imports = crate::imports::check(&path, &edited.text, &context.root)
         .into_iter()
         .chain(crate::checker::note(&path).map(str::to_owned))
+        .chain(most_of_the_file(&file.text, &old).then(|| MOST_OF_THE_FILE.to_owned()))
         .fold(String::new(), |text, note| format!("{text}\n{note}"));
     ToolOutput::ok(format!(
         "edited {}{}{stale_note}\n{}{imports}",
