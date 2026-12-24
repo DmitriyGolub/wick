@@ -8,6 +8,7 @@ const BASE_PROMPT: &str = include_str!("prompt.md");
 pub struct Environment {
     pub root: PathBuf,
     pub operating_system: String,
+    /// The shell the `bash` tool runs commands in.
     pub shell: String,
     pub date: String,
     /// `git status` and recent commits at the start of the session, empty outside a repository.
@@ -67,21 +68,13 @@ fn git_summary(root: &Path) -> String {
 impl Environment {
     /// The facts of this machine and project; `date` comes from the caller's clock.
     pub fn detect(root: PathBuf, date: String) -> Self {
-        let shell = std::env::var("SHELL")
-            .ok()
-            .and_then(|path| path.rsplit('/').next().map(str::to_owned));
+        let shell = if cfg!(windows) { "powershell" } else { "sh" };
         Self {
             git: git_summary(&root),
             files: top_files(&root),
             root,
             operating_system: std::env::consts::OS.into(),
-            shell: shell.unwrap_or_else(|| {
-                if cfg!(windows) {
-                    "powershell".into()
-                } else {
-                    "sh".into()
-                }
-            }),
+            shell: shell.into(),
             date,
         }
     }
