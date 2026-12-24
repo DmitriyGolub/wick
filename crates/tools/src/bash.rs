@@ -24,6 +24,11 @@ pub fn run(arguments: &Value, context: &ToolContext) -> ToolOutput {
         return ToolOutput::error("command is required");
     };
     let mut output = execute(command, arguments, context);
+    if output.is_error
+        && let Some(note) = crate::missing::note(&output.text)
+    {
+        output.text.push_str(&note);
+    }
     if broad_search(command) {
         output.text.insert_str(0, BROAD_SEARCH);
     }

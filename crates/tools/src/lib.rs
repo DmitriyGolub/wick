@@ -14,6 +14,7 @@ mod imports;
 mod jobs;
 mod login_path;
 mod media;
+mod missing;
 mod output;
 mod plan;
 mod process;

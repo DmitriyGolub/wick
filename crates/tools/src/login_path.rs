@@ -41,6 +41,11 @@ pub fn use_login_path(command: &mut Command) {
     }
 }
 
+/// The PATH the commands wick starts search.
+pub(crate) fn command_path() -> Option<OsString> {
+    login_path().cloned().or_else(|| std::env::var_os("PATH"))
+}
+
 fn login_path() -> Option<&'static OsString> {
     FOUND
         .get_or_init(|| {
