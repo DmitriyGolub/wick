@@ -12,6 +12,8 @@ pub struct Environment {
     pub date: String,
     /// `git status` and recent commits at the start of the session, empty outside a repository.
     pub git: String,
+    /// The names at the top of the project, folders ending in `/`, cut with [`fit_files`].
+    pub files: Vec<String>,
 }
 
 const GIT_STATUS_LINES: usize = 20;
@@ -70,6 +72,7 @@ impl Environment {
             .and_then(|path| path.rsplit('/').next().map(str::to_owned));
         Self {
             git: git_summary(&root),
+            files: top_files(&root),
             root,
             operating_system: std::env::consts::OS.into(),
             shell: shell.unwrap_or_else(|| {
@@ -84,13 +87,54 @@ impl Environment {
     }
 }
 
+/// The files and folders right under `root`, sorted, without `.git`: a model that sees them
+/// does not search folders around the project for its files or make up its own.
+fn top_files(root: &Path) -> Vec<String> {
+    let Ok(entries) = std::fs::read_dir(root) else {
+        return Vec::new();
+    };
+    let mut names: Vec<String> = entries
+        .flatten()
+        .filter_map(|entry| {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            let folder = entry.file_type().is_ok_and(|kind| kind.is_dir());
+            (name != ".git").then(|| if folder { format!("{name}/") } else { name })
+        })
+        .collect();
+    names.sort_by_key(|name| name.to_lowercase());
+    names
+}
+
+/// As many of `names` as fit in `characters`, and a last entry that counts the rest.
+pub fn fit_files(names: Vec<String>, characters: usize) -> Vec<String> {
+    let mut used = 0;
+    let fitting = names
+        .iter()
+        .take_while(|name| {
+            used += name.len() + 2;
+            used <= characters
+        })
+        .count();
+    let left = names.len() - fitting;
+    let mut kept: Vec<String> = names.into_iter().take(fitting).collect();
+    if left > 0 {
+        kept.push(format!("and {left} more"));
+    }
+    kept
+}
+
 /// The prompt for the whole session, built once so it stays the same from turn to turn. What
 /// changes most between sessions goes last: the rules and the skill list, then the git state.
 pub fn system_prompt(environment: &Environment, rules: &str, skills: &str) -> String {
     let mut prompt = String::from(BASE_PROMPT);
+    let files = if environment.files.is_empty() {
+        "(empty)".to_owned()
+    } else {
+        environment.files.join(", ")
+    };
     let _ = write!(
         prompt,
-        "\nProject: {}\nSystem: {}, shell {}, date {}\n",
+        "\nProject: {}\nIn the project: {files}\nSystem: {}, shell {}, date {}\n",
         environment.root.display(),
         environment.operating_system,
         environment.shell,
@@ -195,6 +239,7 @@ mod tests {
             shell: "zsh".into(),
             date: date.into(),
             git: git.into(),
+            files: vec!["src/".into(), "Cargo.toml".into()],
         }
     }
 
@@ -224,6 +269,21 @@ mod tests {
         assert!(prompt.contains("Project: /work/app\n") && prompt.ends_with("use tabs\n"));
         let with_skills = system_prompt(&environment, "use tabs", "Skills:\n- pdf: PDFs");
         assert!(with_skills.starts_with(&prompt) && with_skills.ends_with("- pdf: PDFs\n"));
+    }
+
+    #[test]
+    fn the_project_listing_names_folders_and_counts_what_did_not_fit() {
+        let folder = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(folder.path().join(".git")).unwrap();
+        std::fs::create_dir_all(folder.path().join("app")).unwrap();
+        std::fs::write(folder.path().join("sample.txt"), "a").unwrap();
+        std::fs::write(folder.path().join("Main.py"), "").unwrap();
+        let names = top_files(folder.path());
+        assert_eq!(names, ["app/", "Main.py", "sample.txt"]);
+        assert_eq!(fit_files(names.clone(), 100), names);
+        assert_eq!(fit_files(names, 15), ["app/", "Main.py", "and 1 more"]);
+        let prompt = system_prompt(&environment("2026-12-20", ""), "", "");
+        assert!(prompt.contains("Project: /work/app\nIn the project: src/, Cargo.toml\nSystem: "));
     }
 
     #[test]

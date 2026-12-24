@@ -6,7 +6,7 @@ use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, OnceLock};
 
 use serde_json::json;
-use wick_agent::environment::{Environment, system_prompt};
+use wick_agent::environment::{Environment, fit_files, system_prompt};
 use wick_agent::hooks::HookState;
 use wick_agent::permissions::{Mode, Permissions, default_deny};
 use wick_agent::rules::{RuleSources, rules};
@@ -56,7 +56,11 @@ pub fn prepare(options: &Options, interactive: bool) -> Result<Setup, String> {
     let web = Arc::new(Web::new(web_settings(&config)?));
     let media = start_media(&config, &target, &paths);
     let mut agent = new_agent(client, target, root, permissions, &config, interactive)?;
-    let environment = detected(detecting)?;
+    let mut environment = detected(detecting)?;
+    environment.files = fit_files(
+        std::mem::take(&mut environment.files),
+        listing_characters(agent.budget.window),
+    );
     equip(&mut agent, &environment, &skills, &web, &config, &paths);
     resume(&mut agent, options.resume.as_ref())?;
     let source = if agent.history.is_empty() {
@@ -131,6 +135,18 @@ fn detected(detecting: std::thread::JoinHandle<Environment>) -> Result<Environme
     detecting
         .join()
         .map_err(|_| "reading the project's git state failed".to_owned())
+}
+
+/// The share of the window the names at the top of the project may take: one in a hundred
+/// keeps a big folder's listing small next to the files the model will read.
+const LISTING_SHARE: u64 = 100;
+/// A window wick does not know yet is taken as a small one, so the listing never crowds it.
+const UNKNOWN_WINDOW: u64 = 32_768;
+const CHARACTERS_PER_TOKEN: u64 = 4;
+
+fn listing_characters(window: Option<u64>) -> usize {
+    let tokens = window.unwrap_or(UNKNOWN_WINDOW) / LISTING_SHARE;
+    usize::try_from(tokens * CHARACTERS_PER_TOKEN).unwrap_or(usize::MAX)
 }
 
 /// The system prompt with the rules and skills, and the tools the model may call.

@@ -205,6 +205,7 @@ fn a_resumed_session_sends_the_prompt_it_started_with() {
             shell: "zsh".into(),
             date: date.into(),
             git: git.into(),
+            files: Vec::new(),
         };
         system_prompt(&environment, "use tabs", "")
     };
