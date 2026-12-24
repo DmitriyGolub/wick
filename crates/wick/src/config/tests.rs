@@ -19,6 +19,9 @@ fn reads_providers_and_keeps_defaults() {
     assert_eq!(without.tools.bash_yield_secs, 120);
     let patient: Config = toml::from_str("[tools]\nbash_yield_secs = 3600\n").unwrap();
     assert_eq!(patient.tools.bash_yield_secs, 3600);
+    assert_eq!(patient.tools.small, None);
+    let full: Config = toml::from_str("[tools]\nsmall = false\n").unwrap();
+    assert_eq!(full.tools.small, Some(false));
 }
 
 #[test]

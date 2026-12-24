@@ -75,7 +75,8 @@ pub fn prepare(options: &Options, interactive: bool) -> Result<Setup, String> {
         trusted,
         &providers::key_variables(&config),
     );
-    let browser = Arc::new(crate::browser::browser(&config.browser, &paths));
+    let browser = crate::browser::browser(&config.browser, &paths, !small_tools(&config, &agent));
+    let browser = Arc::new(browser);
     let mut tools = ToolContext::new(agent.root.clone(), paths.spill())
         .with_cancel(Arc::clone(&agent.cancel))
         .with_sandbox(sandbox)
@@ -163,12 +164,22 @@ fn equip(
     crate::output_style::apply(&mut agent.system, crate::output_style::saved(paths));
     agent.tools = wick_tools::specs();
     agent.tools.extend(web.specs());
-    agent.tools.push(wick_agent::turn::subagent::spec());
+    if !small_tools(config, agent) {
+        agent.tools.push(wick_agent::turn::subagent::spec());
+    }
     agent.tools.extend(skills.spec());
     if config.tools.plan {
         agent.tools.push(wick_tools::plan_spec());
     }
     agent.permissions.set_skill_rules(skills.allowed_tools());
+}
+
+/// `[tools] small`, or else whether the model runs on a local server.
+fn small_tools(config: &Config, agent: &Agent) -> bool {
+    config
+        .tools
+        .small
+        .unwrap_or_else(|| providers::is_local(&agent.target.endpoint.base_url))
 }
 
 /// The user's rule files when `[rules] home` allows them, and the folders imports may reach.

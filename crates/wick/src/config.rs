@@ -73,6 +73,9 @@ pub struct HooksConfig {
 #[serde(default)]
 pub struct ToolsConfig {
     pub plan: bool,
+    /// Leaves out the `agent` and `browser` tools, which a small model rarely uses well and
+    /// whose descriptions it reads with every request. Unset, on for a model on a local server.
+    pub small: Option<bool>,
     /// Seconds a `bash` call waits before a command that still runs goes on as a job.
     pub bash_yield_secs: u64,
 }
@@ -81,6 +84,7 @@ impl Default for ToolsConfig {
     fn default() -> Self {
         Self {
             plan: true,
+            small: None,
             bash_yield_secs: 120,
         }
     }

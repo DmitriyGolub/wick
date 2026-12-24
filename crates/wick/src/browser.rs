@@ -34,10 +34,11 @@ impl Default for BrowserConfig {
     }
 }
 
-/// The browser with wick's own profile under the state folder, never the user's.
-pub fn browser(config: &BrowserConfig, paths: &Paths) -> Browser {
+/// The browser with wick's own profile under the state folder, never the user's; off when
+/// `allowed` is false, as with a small tool set.
+pub fn browser(config: &BrowserConfig, paths: &Paths, allowed: bool) -> Browser {
     Browser::new(BrowserSettings {
-        enabled: config.enabled,
+        enabled: config.enabled && allowed,
         program: config.path.as_deref().map(crate::trust::home_expanded),
         profile: paths.state.join("browser"),
         headless: config.headless,
