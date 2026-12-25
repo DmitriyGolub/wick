@@ -38,10 +38,13 @@
 - 要替换的文本和文件只差在缩进（制表符或空格）、引号和破折号的写法，或是从 `read` 复制来的行号时，编辑照样生效，新文本按文件的缩进写入。找不到要替换的文本时，回复里给出最相近的几行和行号。
 - 写入或编辑 JavaScript、TypeScript 文件后，检查每个相对导入指向的文件是否存在；不存在时，回复会给出实际的文件和应写的路径，如 `src/config.ts is '../config' from here`。
 - 编辑检查本身的配置（`eslint.config.*`、`tsconfig*.json`、`vitest.config.*` 等）后，告诉模型放宽检查只会掩盖问题，应当修改代码。
+- 编辑要替换的旧文本占了一个十行以上文件的大部分时，提示模型下次直接整文件写入，不必再发送旧文本。
 - 原子写入，保留换行符、BOM、权限和符号链接。
 - 不读取 `.env`、`*.pem`、`*.key`。像密钥的字符串不会写入会话日志。
 
 每条规则在 [crates/tools](crates/tools/src) 里都有测试。
+
+系统提示词写明项目文件夹、其顶层的文件和文件夹（最多约占上下文窗口的 1%，其余只给数量）、`bash` 所用的 shell、日期和 git 状态，让模型不用在项目里四处搜索就能找到任务提到的文件。本地服务器上的模型拿不到 `agent` 和 `browser` 工具：小模型很少用好它们，却要在每次请求里读它们的说明。`[tools] small = false` 恢复这两个工具，`small = true` 则对任何模型都去掉。
 
 ## 尚未证明的
 
@@ -345,7 +348,7 @@ wick 运行 Claude Code 格式的钩子，现有脚本无需修改：`SessionSta
 
 ## 权限
 
-任何可能改动项目的操作，wick 都会先询问，并在提问中显示 diff、新文件内容或完整命令。读取文件以及 `ls`、`git status`、`rg` 这类命令不需要确认。命令在操作系统沙箱中运行，只能写项目内的文件和已知的工具缓存，除 localhost 外无网络：macOS 用 Seatbelt，Linux 用 bubblewrap，Windows 暂无。沙箱中的命令只能停止它自己启动的程序，所以 `pkill node` 不会关掉你其他项目的服务器。提问会以边框对话框取代输入框，显示命令或 diff，以及一个列表：是；是，并在本次会话中不再询问（命令按 `npm run *`，修改按文件，抓取按域名）；同样的规则永久保存到本项目；切换到 auto-edit；否并说明原因。用方向键、数字或 `y a p n` 选择。项目授权写进你自己的配置，而不是仓库。长命令运行时会显示最后几行输出。wick 不会因为运行时间长而杀掉命令：`bash` 调用等待 120 秒（`[tools] bash_yield_secs`，或模型自己的 `wait`），然后返回目前的输出，命令作为 `/jobs` 条目继续运行，模型用 `bash_output` 读取；只有模型设置的 `timeout` 才会杀掉它。对 `~` 或 `/` 递归运行的 `grep`、`rg`、`find` 或 `du` 会收到提示，让模型换个更小的目录。带网址的 `open` 或 `xdg-open` 会收到提示，指向浏览器工具，因为模型看不到用户的浏览器。在 macOS 上，不带空后缀 `''` 的 `sed -i` 会收到提示：BSD sed 把下一个词当成了备份后缀。`run_in_background` 可让开发服务器在后台运行；wick 退出、收到 SIGTERM 或失去终端时，会停止它以及它留下的进程。命令先收到 SIGTERM，有一秒清理时间，然后是 SIGKILL。`bash_output` 可以等待 `ready` 这样的行，不必轮询；不带 id 时读取唯一的那个任务。模式、规则、沙箱和 `--no-ask` 见 [docs/permissions.md](docs/permissions.md)（英文）。
+任何可能改动项目的操作，wick 都会先询问，并在提问中显示 diff、新文件内容或完整命令。读取文件以及 `ls`、`git status`、`rg` 这类命令不需要确认。命令在操作系统沙箱中运行，只能写项目内的文件和已知的工具缓存，除 localhost 外无网络：macOS 用 Seatbelt，Linux 用 bubblewrap，Windows 暂无。沙箱中的命令只能停止它自己启动的程序，所以 `pkill node` 不会关掉你其他项目的服务器。提问会以边框对话框取代输入框，显示命令或 diff，以及一个列表：是；是，并在本次会话中不再询问（命令按 `npm run *`，修改按文件，抓取按域名）；同样的规则永久保存到本项目；切换到 auto-edit；否并说明原因。用方向键、数字或 `y a p n` 选择。项目授权写进你自己的配置，而不是仓库。长命令运行时会显示最后几行输出。wick 不会因为运行时间长而杀掉命令：`bash` 调用等待 120 秒（`[tools] bash_yield_secs`，或模型自己的 `wait`），然后返回目前的输出，命令作为 `/jobs` 条目继续运行，模型用 `bash_output` 读取；只有模型设置的 `timeout` 才会杀掉它。对 `~` 或 `/` 递归运行的 `grep`、`rg`、`find` 或 `du` 会收到提示，让模型换个更小的目录。带网址的 `open` 或 `xdg-open` 会收到提示，指向浏览器工具，因为模型看不到用户的浏览器。在 macOS 上，不带空后缀 `''` 的 `sed -i` 会收到提示：BSD sed 把下一个词当成了备份后缀。shell 找不到命令时，wick 会列出 PATH 里名字相近的命令，例如对 `python` 给出 `python3` 和 `python3.13`。`run_in_background` 可让开发服务器在后台运行；wick 退出、收到 SIGTERM 或失去终端时，会停止它以及它留下的进程。命令先收到 SIGTERM，有一秒清理时间，然后是 SIGKILL。`bash_output` 可以等待 `ready` 这样的行，不必轮询；不带 id 时读取唯一的那个任务。模式、规则、沙箱和 `--no-ask` 见 [docs/permissions.md](docs/permissions.md)（英文）。
 
 这些判断所依据的列表（只读命令、在沙箱内可联网的命令、需要在沙箱外运行的程序）放在同一个数据文件 [`defaults.toml`](crates/agent/src/permissions/defaults.toml) 中。配置可以追加条目，`/permissions` 会列出每一项及其来源：
 

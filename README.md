@@ -44,7 +44,7 @@ One file with no Node or Python installs by copying: to a server, a container, a
 
 Every rule has a test in [crates/tools](crates/tools/src).
 
-The system prompt names the project folder, the files and folders at its top (up to about 1% of the context window, the rest counted), the shell `bash` runs in, the date and the git state, so the model finds the files the task names without searching around the project.
+The system prompt names the project folder, the files and folders at its top (up to about 1% of the context window, the rest counted), the shell `bash` runs in, the date and the git state, so the model finds the files the task names without searching around the project. A model on a local server gets no `agent` and `browser` tools, which a small model rarely uses well and whose descriptions it would read with every request; `[tools] small = false` brings them back, `small = true` leaves them out for any model.
 
 ## Not proven yet
 
