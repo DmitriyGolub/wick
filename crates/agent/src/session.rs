@@ -30,6 +30,7 @@ pub struct Saved {
 /// the first entry, so a session nothing was said in leaves nothing behind.
 pub struct SessionLog {
     file: Option<File>,
+    lock: Option<File>,
     header: Option<Value>,
     pub path: PathBuf,
     last_entry: Option<String>,
@@ -51,6 +52,7 @@ impl SessionLog {
         header["id"] = json!(id);
         Ok(Self {
             file: None,
+            lock: None,
             header: Some(header),
             path,
             last_entry: None,
@@ -72,10 +74,11 @@ impl SessionLog {
             .filter_map(|entry| entry["id"].as_str()?.strip_prefix('e')?.parse::<u64>().ok())
             .max()
             .unwrap_or(0);
+        let lock = held_alone(path)?;
         let file = OpenOptions::new().append(true).open(path)?;
-        held_alone(&file)?;
         Ok(Self {
             file: Some(file),
+            lock: Some(lock),
             header: None,
             path: path.to_owned(),
             last_entry: (counter > 0).then(|| format!("e{counter}")),
@@ -150,11 +153,12 @@ impl SessionLog {
         if let Some(directory) = self.path.parent() {
             std::fs::create_dir_all(directory)?;
         }
+        let lock = held_alone(&self.path)?;
         let mut file = OpenOptions::new()
             .create_new(true)
             .append(true)
             .open(&self.path)?;
-        held_alone(&file)?;
+        self.lock = Some(lock);
         if let Some(header) = self.header.take() {
             write_synced(&mut file, &header)?;
         }
@@ -162,11 +166,18 @@ impl SessionLog {
     }
 }
 
-/// Locks the session file for this process while it writes to it, so a second wick that
-/// continues the same session cannot interleave its messages with this one's.
-fn held_alone(file: &File) -> std::io::Result<()> {
-    match file.try_lock() {
-        Ok(()) => Ok(()),
+/// Locks the session for this process while it writes to it, so a second wick that continues
+/// the same session cannot interleave its messages with this one's. The lock is a file beside
+/// the log, not the log itself: Windows locks are mandatory and would keep `/resume` and other
+/// readers out of a live session.
+fn held_alone(path: &Path) -> std::io::Result<File> {
+    let lock = OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(path.with_extension("lock"))?;
+    match lock.try_lock() {
+        Ok(()) => Ok(lock),
         Err(std::fs::TryLockError::WouldBlock) => Err(std::io::Error::new(
             std::io::ErrorKind::WouldBlock,
             "it is open in another wick; wait until that one ends, or start a new conversation",
@@ -306,10 +317,11 @@ pub fn fork(path: &Path, id: &str, name: &str) -> std::io::Result<PathBuf> {
     Ok(copy)
 }
 
-/// Removes a saved conversation and the file of turns `/undo` keeps next to it.
+/// Removes a saved conversation and the files of turns `/undo` and its lock kept next to it.
 pub fn delete(path: &Path) -> std::io::Result<()> {
     std::fs::remove_file(path)?;
     let _ = std::fs::remove_file(path.with_extension("undo.json"));
+    let _ = std::fs::remove_file(path.with_extension("lock"));
     Ok(())
 }
 
