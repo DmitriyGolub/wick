@@ -88,7 +88,11 @@ fn advice(specifier: &str, directory: &Path, root: &Path) -> String {
     let matches: Vec<String> = same_named_files(root, name)
         .iter()
         .filter_map(|target| {
-            let shown = target.strip_prefix(root).unwrap_or(target).display();
+            let shown = target
+                .strip_prefix(root)
+                .unwrap_or(target)
+                .to_string_lossy()
+                .replace('\\', "/");
             let written = relative(
                 directory,
                 &target.with_extension(if keeps_js { "js" } else { "" }),
