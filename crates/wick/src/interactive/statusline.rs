@@ -14,8 +14,10 @@ use super::footer::{DEFAULT_ITEMS, ITEMS};
 use super::host::Message;
 use crate::paths::Paths;
 
-/// How long the command may take before it is stopped and its line kept as it was.
-const COMMAND_TIMEOUT: Duration = Duration::from_secs(2);
+/// How long the command may take before it is stopped and its line kept as it was. It runs
+/// on its own thread, so waiting never holds the screen; a cold PowerShell alone can take two
+/// seconds to start on Windows.
+const COMMAND_TIMEOUT: Duration = Duration::from_secs(5);
 /// Lines of the command's output the footer shows at most.
 const MOST_LINES: usize = 4;
 /// The least time between two runs while the facts keep changing.
